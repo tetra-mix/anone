@@ -3,6 +3,8 @@
 mod commands;
 mod credentials;
 mod menu;
+#[cfg(all(feature = "native", any(target_os = "linux", target_os = "macos")))]
+mod native;
 mod stage;
 mod windows;
 
@@ -68,7 +70,7 @@ impl App {
 
     fn begin(&self, handle: &AppHandle, account: &Account, saved: bool) {
         let api = Api::new(&self.server, &account.token);
-        let engine = Arc::new(Engine::start(api, stage::WebStage::new(handle.clone())));
+        let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
         *self.session.lock().unwrap() = Some(Session { engine, saved });
 
@@ -141,10 +143,11 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("the app could not start")
-        .run(|_, event| {
+        .run(|_, event| match event {
             // Closing the last window is not quitting. `quit` exits with a code.
-            if let RunEvent::ExitRequested { code: None, api, .. } = event {
-                api.prevent_exit();
-            }
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            #[cfg(all(feature = "native", any(target_os = "linux", target_os = "macos")))]
+            RunEvent::Exit => native::stop(),
+            _ => {}
         });
 }

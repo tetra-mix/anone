@@ -2,7 +2,7 @@ use crate::types::Pin;
 use serde::Serialize;
 use uuid::Uuid;
 
-/// Where scenes are shown. The stand-in draws them in a web view. The Ambit renderer goes behind the same trait.
+/// Where scenes are shown.
 pub trait Stage: Send + 'static {
     /// Shows exactly this. What was there before and is not in `scene` is gone when it returns.
     fn show(&mut self, scene: &Scene);
@@ -51,6 +51,15 @@ pub struct Cue {
 pub enum Motion {
     Peek,
     SlowNod,
+}
+
+impl Motion {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Peek => "Peek",
+            Self::SlowNod => "SlowNod",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

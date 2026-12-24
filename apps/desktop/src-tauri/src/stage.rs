@@ -11,6 +11,7 @@ use std::{
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
+use tokio::sync::Notify;
 
 use crate::App;
 
@@ -24,23 +25,33 @@ pub struct Shared {
     /// x, y, width and height of what takes clicks, in logical pixels of the window.
     pub hits: Mutex<Vec<[f64; 4]>>,
     put_away: AtomicBool,
+    /// Whether Ambit draws the mascots, and not the web view.
+    pub native: AtomicBool,
+    /// Wakes who draws natively.
+    pub changed: Notify,
     /// Where the person wants the window.
     position: Mutex<Option<PhysicalPosition<i32>>>,
 }
 
-/// Draws the scene in a transparent web view, until the Ambit renderer takes over. Unlike a native stage it is only told
-/// what to show and shows it a moment later, which the margin of a lease covers.
-pub struct WebStage {
+impl Shared {
+    pub fn is_visible(&self) -> bool {
+        *self.scene.lock().unwrap() != Scene::default() && !self.put_away.load(Ordering::Relaxed)
+    }
+}
+
+/// A transparent window with a web view, and with the feature `native` the picture of Ambit behind it. Both are only told
+/// what to show and show it a moment later, which the margin of a lease covers.
+pub struct WindowStage {
     app: AppHandle,
 }
 
-impl WebStage {
+impl WindowStage {
     pub fn new(app: AppHandle) -> Self {
         Self { app }
     }
 }
 
-impl Stage for WebStage {
+impl Stage for WindowStage {
     fn show(&mut self, scene: &Scene) {
         *self.app.state::<Shared>().scene.lock().unwrap() = scene.clone();
         let _ = self.app.emit_to("stage", "scene", scene);
@@ -56,9 +67,8 @@ pub fn put_away(app: &AppHandle, away: bool) {
 
 fn refresh(app: &AppHandle) {
     let shared = app.state::<Shared>();
-    let visible = *shared.scene.lock().unwrap() != Scene::default() && !shared.put_away.load(Ordering::Relaxed);
     let Some(window) = app.get_webview_window("stage") else { return };
-    if !visible {
+    if !shared.is_visible() {
         let _ = window.hide();
     } else if !window.is_visible().unwrap_or(false) {
         let _ = window.show();
@@ -67,6 +77,7 @@ fn refresh(app: &AppHandle) {
             let _ = window.set_position(position);
         }
     }
+    shared.changed.notify_one();
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
@@ -89,6 +100,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         *app.state::<Shared>().position.lock().unwrap() = Some(position);
     }
     tauri::async_runtime::spawn(watch(window));
+    #[cfg(all(feature = "native", any(target_os = "linux", target_os = "macos")))]
+    crate::native::start(app);
     Ok(())
 }
 

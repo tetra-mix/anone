@@ -4,9 +4,10 @@ import { PinIcon, useLeft } from './ui.tsx'
 
 const DRAG_FROM = 6
 
-/** The stand-in for the Ambit renderer: a drawing for each mascot. */
+/** What is around the mascots, and a drawing for each of them where Ambit does not draw it behind this. */
 export function StageView() {
   const scene = useHost('scene', host.scene)
+  const native = useHost('native', host.native)
   const root = useRef<HTMLDivElement>(null)
 
   // Clicks anywhere else go through to what is behind the window.
@@ -28,7 +29,7 @@ export function StageView() {
     <div ref={root} className="relative h-full select-none" onContextMenu={openMenu}>
       {scene?.notice && <NoticeBubble notice={scene.notice} />}
       {scene?.actors.map((actor) => (
-        <Mascot key={`${actor.place}-${actor.mascotId}`} actor={actor} />
+        <Mascot key={`${actor.place}-${actor.mascotId}`} actor={actor} drawn={native === false} />
       ))}
       {scene?.cushion && <Cushion {...scene.cushion} />}
     </div>
@@ -57,35 +58,13 @@ function NoticeBubble({ notice }: { notice: NonNullable<Scene['notice']> }) {
 
 const SIDE = { own: 'right-2', guest: 'left-2' }
 
-function Mascot({ actor }: { actor: Actor }) {
-  const color = colorOf(actor.mascotId)
+function Mascot({ actor, drawn }: { actor: Actor; drawn: boolean }) {
   return (
     <div className={`absolute bottom-0 h-[170px] w-[150px] ${SIDE[actor.place]}`}>
       <div key={actor.cue?.id} className={actor.cue ? `cue-${actor.cue.motion}` : ''}>
-        <svg viewBox="0 0 150 140" className="breathe block h-[140px] w-[150px]" aria-hidden>
-          <ellipse cx="75" cy="132" rx="42" ry="6" fill="#000" opacity=".12" />
-          <path d="M42 48 36 22l22 14M108 48l6-26-22 14" fill={color} stroke={color} strokeWidth="8" strokeLinejoin="round" />
-          <path d="M75 30c34 0 48 26 48 54s-18 46-48 46-48-18-48-46 14-54 48-54Z" fill={color} />
-          <ellipse cx="75" cy="104" rx="27" ry="21" fill="#fff" opacity=".55" />
-          <g fill="#2b2a28">
-            <ellipse cx="57" cy="74" rx="4.5" ry={actor.thinking ? 1.5 : 6} />
-            <ellipse cx="93" cy="74" rx="4.5" ry={actor.thinking ? 1.5 : 6} />
-          </g>
-          <path d="M69 85q6 5 12 0" fill="none" stroke="#2b2a28" strokeWidth="2.5" strokeLinecap="round" />
-          <g fill="#f08a8a" opacity=".5">
-            <circle cx="46" cy="86" r="6" />
-            <circle cx="104" cy="86" r="6" />
-          </g>
-          {actor.thinking && (
-            <g fill="#8a8d88">
-              <circle cx="112" cy="22" r="4" />
-              <circle cx="124" cy="14" r="5" />
-              <circle cx="138" cy="10" r="6" />
-            </g>
-          )}
-        </svg>
+        <div className="h-[140px]">{drawn && <Drawing {...actor} />}</div>
         {actor.pin && (
-          <span className="absolute top-[88px] left-[88px] rounded-full bg-white/90 p-0.5 shadow">
+          <span className={`absolute rounded-full bg-white/90 p-0.5 shadow ${drawn ? 'top-[88px] left-[88px]' : 'top-[112px] left-[84px]'}`}>
             <PinIcon pin={actor.pin} size={24} />
           </span>
         )}
@@ -95,6 +74,34 @@ function Mascot({ actor }: { actor: Actor }) {
         {actor.ownerName ? `${actor.ownerName}の${actor.name}` : actor.name}
       </p>
     </div>
+  )
+}
+
+function Drawing({ mascotId, thinking }: Actor) {
+  const color = colorOf(mascotId)
+  return (
+    <svg viewBox="0 0 150 140" className="breathe block h-[140px] w-[150px]" aria-hidden>
+      <ellipse cx="75" cy="132" rx="42" ry="6" fill="#000" opacity=".12" />
+      <path d="M42 48 36 22l22 14M108 48l6-26-22 14" fill={color} stroke={color} strokeWidth="8" strokeLinejoin="round" />
+      <path d="M75 30c34 0 48 26 48 54s-18 46-48 46-48-18-48-46 14-54 48-54Z" fill={color} />
+      <ellipse cx="75" cy="104" rx="27" ry="21" fill="#fff" opacity=".55" />
+      <g fill="#2b2a28">
+        <ellipse cx="57" cy="74" rx="4.5" ry={thinking ? 1.5 : 6} />
+        <ellipse cx="93" cy="74" rx="4.5" ry={thinking ? 1.5 : 6} />
+      </g>
+      <path d="M69 85q6 5 12 0" fill="none" stroke="#2b2a28" strokeWidth="2.5" strokeLinecap="round" />
+      <g fill="#f08a8a" opacity=".5">
+        <circle cx="46" cy="86" r="6" />
+        <circle cx="104" cy="86" r="6" />
+      </g>
+      {thinking && (
+        <g fill="#8a8d88">
+          <circle cx="112" cy="22" r="4" />
+          <circle cx="124" cy="14" r="5" />
+          <circle cx="138" cy="10" r="6" />
+        </g>
+      )}
+    </svg>
   )
 }
 

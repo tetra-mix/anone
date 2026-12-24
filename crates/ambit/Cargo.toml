@@ -1,0 +1,15 @@
+[package]
+name = "ambit"
+description = "The native renderer of ambit-character-engine, for Rust"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+links = "ambit_renderer"
+
+[lib]
+# Its tests are in tests/, which are left out when there is nothing to link with.
+test = false
+doctest = false
+
+[build-dependencies]
+cmake = "0.1"

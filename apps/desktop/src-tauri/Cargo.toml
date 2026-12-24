@@ -8,6 +8,7 @@ publish.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+ambit = { path = "../../../crates/ambit", optional = true }
 anone-core = { path = "../../../crates/anone-core" }
 keyring = "4"
 serde.workspace = true
@@ -16,5 +17,16 @@ tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-pn
 tokio.workspace = true
 uuid.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.19", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", optional = true }
+objc2-foundation = { version = "0.3", optional = true }
+objc2-quartz-core = { version = "0.3", optional = true }
+
 [features]
+# Draws the mascots with Ambit, which `pnpm ambit` gets. Without it they are drawings in the web view.
+native = ["dep:ambit", "dep:gtk", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-quartz-core"]
 custom-protocol = ["tauri/custom-protocol"]
