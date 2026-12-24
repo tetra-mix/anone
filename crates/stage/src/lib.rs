@@ -1,0 +1,40 @@
+//! The mascots on the desktop: a transparent window above all others, with nothing of the web in it. Everything belongs to
+//! the main thread.
+
+#[cfg(feature = "ambit")]
+mod artist;
+#[cfg(feature = "ambit")]
+mod cast;
+mod input;
+mod overlay;
+mod stage;
+#[cfg_attr(target_os = "linux", path = "window/linux.rs")]
+#[cfg_attr(target_os = "macos", path = "window/macos.rs")]
+#[cfg_attr(target_os = "windows", path = "window/windows.rs")]
+mod window;
+
+pub use input::{Event, Target};
+pub use stage::{Options, Stage};
+pub use window::Window;
+
+/// The size of the window in logical pixels.
+const SIZE: (f64, f64) = (330.0, 230.0);
+
+/// A place on the desktop, from the top left of the main screen. It counts as the system does: in physical pixels on
+/// Windows, and in logical ones elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Frame {
+    pub fn contains(&self, other: &Frame) -> bool {
+        other.x >= self.x
+            && other.y >= self.y
+            && other.x + other.width <= self.x + self.width
+            && other.y + other.height <= self.y + self.height
+    }
+}

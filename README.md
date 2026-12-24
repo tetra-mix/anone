@@ -47,14 +47,14 @@ ANONE_PROFILE=ren pnpm dev:desktop:second
 
 ```sh
 pnpm ambit    # ambit.json の版を vendor/ambit に取り込む
-ANONE_PROFILE=aki pnpm dev:desktop --features native
-ANONE_PROFILE=ren pnpm dev:desktop:second --features native
+ANONE_PROFILE=aki pnpm dev:desktop --features ambit
+ANONE_PROFILE=ren pnpm dev:desktop:second --features ambit
 ```
 
 配布用に固めるときは、モデルも入れます。
 
 ```sh
-pnpm --filter @anone/desktop tauri build --features native --config src-tauri/tauri.native.conf.json
+pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tauri.ambit.conf.json
 ```
 
 ## 確認
@@ -62,6 +62,6 @@ pnpm --filter @anone/desktop tauri build --features native --config src-tauri/ta
 ```sh
 pnpm check        # 型と TypeScript のテスト
 cargo test        # Rust のテスト
-cargo test -p anone-desktop --features native    # Ambit を使う部分（pnpm ambit の後）
+cargo test -p anone-stage --features ambit    # Ambit を使う部分（pnpm ambit の後）
 pnpm test:e2e     # サーバーを立て、二台分の端末で一往復を通す
 ```

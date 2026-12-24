@@ -1,0 +1,339 @@
+//! What is around the mascots: names, pins, messages and the cushion. It changes rarely, so it is an SVG that is painted to
+//! memory when it does, and the window only shows the picture.
+
+use crate::{
+    SIZE,
+    input::{Hit, Target},
+};
+use anone_core::{Actor, Cushion, Notice, Place, Scene, types::Pin};
+use resvg::{
+    tiny_skia::{Pixmap, Transform},
+    usvg::{self, FontdbResolver, Resolvers, Tree, fontdb::Database},
+};
+use std::fmt::Write;
+
+const PAPER: &str = "#faf9f6";
+const INK: &str = "#252622";
+const LINE: &str = "#e2e0d8";
+const FONTS: &str = "Hiragino Sans, Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, sans-serif";
+
+/// The box of a mascot, with its name at the bottom.
+const BOX_WIDTH: f64 = 150.0;
+const BOX_TOP: f64 = 60.0;
+fn box_left(place: Place) -> f64 {
+    match place {
+        Place::Own => 172.0,
+        Place::Guest => 8.0,
+    }
+}
+
+const LABEL_HEIGHT: f64 = 20.0;
+const LABEL_TOP: f64 = SIZE.1 - LABEL_HEIGHT - 4.0;
+const MARGIN: f64 = 8.0;
+
+pub struct Overlay {
+    pub width: u32,
+    pub height: u32,
+    /// RGBA with premultiplied alpha, top row first.
+    pub pixels: Vec<u8>,
+    pub hits: Vec<Hit>,
+}
+
+pub struct Painter {
+    options: usvg::Options,
+    fonts: FontdbResolver,
+}
+
+impl Painter {
+    pub fn new() -> Self {
+        let fonts = FontdbResolver::new(|| {
+            let mut fonts = Database::new();
+            fonts.load_system_fonts();
+            fonts
+        });
+        Self { options: usvg::Options { languages: vec!["ja".into()], ..Default::default() }, fonts }
+    }
+
+    /// `scale` is physical pixels for each logical one, and `bodies` says whether to draw the mascots too.
+    pub fn paint(&self, scene: &Scene, now: i64, scale: f64, bodies: bool) -> Overlay {
+        let (width, height) = ((SIZE.0 * scale).round() as u32, (SIZE.1 * scale).round() as u32);
+        let mut sheet = Sheet { painter: self, svg: String::new(), hits: Vec::new() };
+        for actor in &scene.actors {
+            sheet.mascot(actor, bodies);
+        }
+        if let Some(cushion) = &scene.cushion {
+            sheet.cushion(cushion, now);
+        }
+        // Last, so that it is above a mascot that it reaches.
+        if let Some(notice) = &scene.notice {
+            sheet.notice(notice);
+        }
+        let Sheet { svg, hits, .. } = sheet;
+
+        let mut pixmap = Pixmap::new(width, height).expect("the window has a size");
+        let tree = self.parse(&svg);
+        resvg::render(&tree, Transform::from_scale(scale as f32, scale as f32), &mut pixmap.as_mut());
+        Overlay { width, height, pixels: pixmap.take(), hits }
+    }
+
+    fn parse(&self, content: &str) -> Tree {
+        let (width, height) = SIZE;
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="{FONTS}">{content}</svg>"#
+        );
+        let resolvers = Resolvers { font: &self.fonts, ..Default::default() };
+        Tree::from_str(&svg, &self.options, &resolvers).expect("all text in it is escaped")
+    }
+
+    fn width(&self, text: &str, size: f64) -> f64 {
+        let tree = self.parse(&format!(r#"<text id="t" font-size="{size}">{}</text>"#, escape(text)));
+        tree.node_by_id("t").and_then(|node| node.abs_bounding_box()).map_or(0.0, |area| f64::from(area.width()))
+    }
+
+    /// Breaks a text into at most `lines` lines that are no wider than `width`. What does not fit ends in an ellipsis.
+    fn wrap(&self, text: &str, size: f64, width: f64, lines: usize) -> Vec<String> {
+        let mut rest: Vec<char> = text.trim().chars().collect();
+        let mut result = Vec::new();
+        while !rest.is_empty() && result.len() < lines {
+            let fits = |count: usize, end: &str| {
+                let line: String = rest[..count].iter().collect();
+                self.width(&(line + end), size) <= width
+            };
+            if fits(rest.len(), "") {
+                result.push(rest.iter().collect());
+                break;
+            }
+            let end = if result.len() + 1 == lines { "…" } else { "" };
+            // The longest beginning that fits, and at least one character so that it ends.
+            let (mut low, mut high) = (1, rest.len());
+            while low < high {
+                let middle = (low + high).div_ceil(2);
+                if fits(middle, end) { low = middle } else { high = middle - 1 }
+            }
+            result.push(rest.drain(..low).chain(end.chars()).collect());
+        }
+        result
+    }
+}
+
+struct Sheet<'a> {
+    painter: &'a Painter,
+    svg: String,
+    hits: Vec<Hit>,
+}
+
+impl Sheet<'_> {
+    fn add(&mut self, svg: std::fmt::Arguments) {
+        self.svg.write_fmt(svg).expect("a string takes everything");
+    }
+
+    fn hit(&mut self, x: f64, y: f64, width: f64, height: f64, target: Target) {
+        self.hits.push(Hit { x, y, width, height, target });
+    }
+
+    fn mascot(&mut self, actor: &Actor, body: bool) {
+        let left = box_left(actor.place);
+        if body {
+            self.body(actor, left);
+        }
+        if let Some(pin) = actor.pin {
+            // On the cheek of the drawing, and below the bigger face of the model.
+            let (x, y) = if body { (left + 88.0, 148.0) } else { (left + 84.0, 172.0) };
+            let shape = pin_shape(pin);
+            self.add(format_args!(
+                r##"<circle cx="{0}" cy="{1}" r="14.5" fill="#000" opacity=".12"/><circle cx="{0}" cy="{2}" r="14" fill="#fff" opacity=".95"/>
+                <g transform="translate({3} {4})" stroke-width="1.5" stroke-linejoin="round">{shape}</g>"##,
+                x + 14.0,
+                y + 15.0,
+                y + 14.0,
+                x + 2.0,
+                y + 2.0,
+            ));
+        }
+        let name = match &actor.owner_name {
+            Some(owner) => format!("{owner}の{}", actor.name),
+            None => actor.name.clone(),
+        };
+        self.label(&name, left + BOX_WIDTH / 2.0, BOX_WIDTH);
+        self.hit(left + 18.0, BOX_TOP + 22.0, 114.0, 108.0, Target::Mascot(actor.mascot_id));
+    }
+
+    /// A stand-in for the model. Its color tells mascots apart.
+    fn body(&mut self, actor: &Actor, left: f64) {
+        const COLORS: [&str; 6] = ["#f2c9a1", "#b9d7ea", "#cfe3b4", "#e6c3dc", "#f3dd8f", "#c9c3ec"];
+        let color = COLORS[actor.mascot_id.as_bytes()[0] as usize % COLORS.len()];
+        let eye = if actor.thinking { 1.5 } else { 6.0 };
+        self.add(format_args!(
+            r##"<g transform="translate({left} {BOX_TOP})">
+            <ellipse cx="75" cy="132" rx="42" ry="6" fill="#000" opacity=".12"/>
+            <path d="M42 48 36 22l22 14M108 48l6-26-22 14" fill="{color}" stroke="{color}" stroke-width="8" stroke-linejoin="round"/>
+            <path d="M75 30c34 0 48 26 48 54s-18 46-48 46-48-18-48-46 14-54 48-54Z" fill="{color}"/>
+            <ellipse cx="75" cy="104" rx="27" ry="21" fill="#fff" opacity=".55"/>
+            <ellipse cx="57" cy="74" rx="4.5" ry="{eye}" fill="#2b2a28"/><ellipse cx="93" cy="74" rx="4.5" ry="{eye}" fill="#2b2a28"/>
+            <path d="M69 85q6 5 12 0" fill="none" stroke="#2b2a28" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="46" cy="86" r="6" fill="#f08a8a" opacity=".5"/><circle cx="104" cy="86" r="6" fill="#f08a8a" opacity=".5"/>"##
+        ));
+        if actor.thinking {
+            self.add(format_args!(
+                r##"<g fill="#8a8d88"><circle cx="112" cy="22" r="4"/><circle cx="124" cy="14" r="5"/><circle cx="138" cy="10" r="6"/></g>"##
+            ));
+        }
+        self.add(format_args!("</g>"));
+    }
+
+    /// A small line of text at the bottom, around `center` but inside the window. Says where it begins and how wide it is.
+    fn label(&mut self, text: &str, center: f64, room: f64) -> (f64, f64) {
+        const FONT: f64 = 12.0;
+        const PADDING: f64 = 12.0;
+        let text = self.painter.wrap(text, FONT, room - 2.0 * PADDING, 1).concat();
+        let width = self.painter.width(&text, FONT) + 2.0 * PADDING;
+        let left = (center - width / 2.0).min(SIZE.0 - MARGIN - width);
+        self.add(format_args!(
+            r#"<rect x="{left}" y="{LABEL_TOP}" width="{width}" height="{LABEL_HEIGHT}" rx="10" fill="{PAPER}" opacity=".92"/>"#
+        ));
+        self.text(&text, left + width / 2.0, LABEL_TOP + 14.2, FONT, "middle");
+        (left, width)
+    }
+
+    fn text(&mut self, text: &str, x: f64, y: f64, size: f64, anchor: &str) {
+        let text = escape(text);
+        self.add(format_args!(
+            r#"<text x="{x}" y="{y}" font-size="{size}" text-anchor="{anchor}" fill="{INK}">{text}</text>"#
+        ));
+    }
+
+    fn cushion(&mut self, cushion: &Cushion, now: i64) {
+        let text = match cushion.until {
+            Some(until) => format!("{}のところ・{}", cushion.host_name, time_left(until, now)),
+            None => "移動中".into(),
+        };
+        let center = box_left(Place::Own) + BOX_WIDTH / 2.0;
+        let (left, width) = self.label(&text, center, SIZE.0 - 2.0 * MARGIN);
+        let (x, y) = (center - 32.0, LABEL_TOP - 34.0);
+        self.add(format_args!(
+            r##"<g transform="translate({x} {y})"><ellipse cx="32" cy="18" rx="30" ry="11" fill="#b9705d"/>
+            <ellipse cx="32" cy="14" rx="28" ry="9" fill="#d48f78"/><circle cx="32" cy="14" r="2" fill="#8f4d3d"/></g>"##
+        ));
+        self.hit(x, y, 64.0, 34.0, Target::Home);
+        self.hit(left, LABEL_TOP, width, LABEL_HEIGHT, Target::Home);
+    }
+
+    fn notice(&mut self, notice: &Notice) {
+        const FONT: f64 = 14.0;
+        const PADDING: f64 = 16.0;
+        const ROW: f64 = 21.0;
+        let text = match notice {
+            Notice::WantsToCome { owner_name, mascot_name } => format!("{owner_name}の{mascot_name}が遊びに来たいって"),
+            Notice::Invited { host_name } => format!("{host_name}が「うちに来ない？」って"),
+        };
+        let lines = self.painter.wrap(&text, FONT, 300.0 - 2.0 * PADDING, 2);
+        let widest = lines.iter().map(|line| self.painter.width(line, FONT)).fold(0.0, f64::max);
+        let (width, height) = (widest + 2.0 * PADDING, lines.len() as f64 * ROW + 16.0);
+        let (left, top) = (SIZE.0 - MARGIN - width, 4.0);
+        self.add(format_args!(
+            r#"<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="18" fill="{PAPER}" stroke="{LINE}"/>"#
+        ));
+        for (row, line) in lines.iter().enumerate() {
+            self.text(line, left + PADDING, top + 23.5 + row as f64 * ROW, FONT, "start");
+        }
+        // It may lie on a mascot, and is in front there.
+        self.hits.insert(0, Hit { x: left, y: top, width, height, target: Target::Home });
+    }
+}
+
+/// The time until `until`, in words.
+pub fn time_left(until: i64, now: i64) -> String {
+    match (until - now + 59_999).div_euclid(60_000) {
+        ..=0 => "もうすぐ".into(),
+        minutes @ 1..60 => format!("あと{minutes}分"),
+        minutes => format!("あと{}時間", minutes / 60),
+    }
+}
+
+fn escape(text: &str) -> String {
+    // Control characters are not allowed in XML at all.
+    let text: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// The same shapes as in ui.tsx, 24 pixels wide.
+fn pin_shape(pin: Pin) -> &'static str {
+    match pin {
+        Pin::PaperPlane => r##"<path d="M4 12 20 5l-5 14-3.5-5.5L4 12Zm7.5 1.5L20 5" fill="#fff" stroke="#3f6fa8"/>"##,
+        Pin::Star => {
+            r##"<path d="m12 4 2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8L7 19l1.1-5.5L4 9.7 9.6 9 12 4Z" fill="#f6c945" stroke="#a97908"/>"##
+        }
+        Pin::Leaf => r##"<path d="M5 19C4 10 10 5 20 4c0 10-5 16-13 14m-2 1 9-9" fill="#8fce8a" stroke="#2f6b3a"/>"##,
+        Pin::Coffee => {
+            r##"<path d="M5 8h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V8Zm11 2h1.5a2 2 0 0 1 0 5H16" fill="#c98d5f" stroke="#6b4021"/>"##
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    fn actor(place: Place, name: &str) -> Actor {
+        Actor {
+            mascot_id: Uuid::from_u128(1),
+            place,
+            name: name.into(),
+            owner_name: None,
+            pin: None,
+            thinking: false,
+            cue: None,
+        }
+    }
+
+    /// How many pixels are dark, as only text is.
+    fn dark(overlay: &Overlay) -> usize {
+        overlay.pixels.chunks(4).filter(|p| p[3] > 200 && p[0] < 90 && p[1] < 90 && p[2] < 90).count()
+    }
+
+    #[test]
+    fn writes_names_as_they_are() {
+        let painter = Painter::new();
+        let paint = |name: &str| {
+            let scene = Scene { actors: vec![actor(Place::Own, name)], ..Scene::default() };
+            painter.paint(&scene, 0, 2.0, false)
+        };
+        assert_eq!((paint("ミモ").width, paint("ミモ").height), (660, 460));
+        // The system has a font with Japanese: different letters give different pictures, and not the same empty box.
+        assert!(dark(&paint("ミモ")) > 20);
+        assert_ne!(paint("ミモ").pixels, paint("ポポ").pixels);
+        // What means something in SVG is only text here.
+        assert!(dark(&paint("<&\"'>\u{1}")) > 20);
+        assert!(dark(&paint("")) == 0);
+    }
+
+    #[test]
+    fn keeps_long_texts_inside() {
+        let painter = Painter::new();
+        let long = "とてもとてもとても長い名前".repeat(4);
+        let label = painter.wrap(&long, 12.0, 126.0, 1);
+        assert!(label.len() == 1 && label[0].ends_with('…') && painter.width(&label[0], 12.0) <= 126.0);
+        let lines = painter.wrap("レンのポポが遊びに来たいってとてもとてもとても", 14.0, 200.0, 2);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(painter.wrap("ミモ", 12.0, 126.0, 1), ["ミモ"]);
+
+        let scene = Scene {
+            cushion: Some(Cushion { host_name: long.clone(), until: Some(60_000) }),
+            notice: Some(Notice::Invited { host_name: long }),
+            ..Scene::default()
+        };
+        for hit in painter.paint(&scene, 0, 1.0, true).hits {
+            assert!(hit.x >= 0.0 && hit.x + hit.width <= SIZE.0 && hit.y + hit.height <= SIZE.1, "{hit:?}");
+        }
+    }
+
+    #[test]
+    fn tells_the_time_left() {
+        assert_eq!(time_left(0, 0), "もうすぐ");
+        assert_eq!(time_left(1, 0), "あと1分");
+        assert_eq!(time_left(30 * 60_000, 0), "あと30分");
+        assert_eq!(time_left(60 * 60_000, 0), "あと1時間");
+        assert_eq!(time_left(0, 90_000), "もうすぐ");
+    }
+}

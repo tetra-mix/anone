@@ -1,38 +1,59 @@
-use anone_core::{View, types::VisitState};
+use anone_core::{Place, Scene, View, types::VisitState};
+use muda::IsMenuItem;
 use tauri::{
-    AppHandle, Manager, WebviewWindow, Wry,
+    AppHandle, Manager, Wry,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
 };
 
 use crate::{commands, quit, stage, windows};
 
-/// The menu of the tray and of the mascots. Everything that ends a visit is here too, for when no window opens.
+const HOME: &str = "家を開く";
+const NOBODY: &str = "いまは留守";
+const NO_GUEST: &str = "お客さんはいない";
+const RECALL: &str = "呼び戻す";
+const DISMISS: &str = "お客さんを帰してあげる";
+const PUT_AWAY: &str = "画面から隠す";
+const QUIT: &str = "終了";
+
+/// What changes in the menu of the tray. Everything that ends a visit is here too, for when no window opens.
 struct Items {
-    menu: Menu<Wry>,
+    talk_to_own: MenuItem<Wry>,
+    talk_to_guest: MenuItem<Wry>,
     recall: MenuItem<Wry>,
     dismiss: MenuItem<Wry>,
     put_away: CheckMenuItem<Wry>,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let home = MenuItem::with_id(app, "home", "家を開く", true, None::<&str>)?;
-    let recall = MenuItem::with_id(app, "recall", "呼び戻す", false, None::<&str>)?;
-    let dismiss = MenuItem::with_id(app, "dismiss", "お客さんを帰してあげる", false, None::<&str>)?;
-    let put_away = CheckMenuItem::with_id(app, "put_away", "画面から隠す", true, false, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
+    let home = MenuItem::with_id(app, "home", HOME, true, None::<&str>)?;
+    // The mascots take clicks, but no keys and no screen reader. This does.
+    let talk_to_own = MenuItem::with_id(app, "talk_to_own", NOBODY, false, None::<&str>)?;
+    let talk_to_guest = MenuItem::with_id(app, "talk_to_guest", NO_GUEST, false, None::<&str>)?;
+    let recall = MenuItem::with_id(app, "recall", RECALL, false, None::<&str>)?;
+    let dismiss = MenuItem::with_id(app, "dismiss", DISMISS, false, None::<&str>)?;
+    let put_away = CheckMenuItem::with_id(app, "put_away", PUT_AWAY, true, false, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", QUIT, true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&home, &recall, &dismiss, &put_away, &line, &quit_item])?;
+    let menu =
+        Menu::with_items(app, &[&home, &talk_to_own, &talk_to_guest, &recall, &dismiss, &put_away, &line, &quit_item])?;
 
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "home" => {
             let _ = windows::open_home(app);
         }
+        "talk_to_own" => talk(app, Place::Own),
+        "talk_to_guest" => talk(app, Place::Guest),
         "recall" => commands::end_visit(app, true),
         "dismiss" => commands::end_visit(app, false),
         "put_away" => {
             let away = app.state::<Items>().put_away.is_checked().unwrap_or(false);
             stage::put_away(app, away);
+        }
+        // From the menu of a mascot, which is out of sight then. The tray brings it back.
+        "hide" => {
+            let _ = app.state::<Items>().put_away.set_checked(true);
+            stage::put_away(app, true);
         }
         "quit" => quit(app),
         _ => {}
@@ -46,12 +67,44 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = tray.build(app) {
         eprintln!("there is no tray: {error}");
     }
-    app.manage(Items { menu, recall, dismiss, put_away });
+    app.manage(Items { talk_to_own, talk_to_guest, recall, dismiss, put_away });
     Ok(())
 }
 
-pub fn show(window: &WebviewWindow) -> tauri::Result<()> {
-    window.popup_menu(&window.state::<Items>().menu)
+fn talk(app: &AppHandle, place: Place) {
+    if let Some(mascot) = stage::mascot_at(app, place) {
+        let _ = windows::open_chat(app, mascot);
+    }
+}
+
+/// Opens the menu of the mascots at the pointer, and returns when it is closed. Call it on the main thread.
+pub fn show(app: &AppHandle) {
+    let items = app.state::<Items>();
+    let item = |id: &str, text: &str, enabled: bool| muda::MenuItem::with_id(id, text, enabled, None);
+    let entries: [&dyn IsMenuItem; 6] = [
+        &item("home", HOME, true),
+        &item("recall", RECALL, items.recall.is_enabled().unwrap_or(false)),
+        &item("dismiss", DISMISS, items.dismiss.is_enabled().unwrap_or(false)),
+        &item("hide", PUT_AWAY, true),
+        &muda::PredefinedMenuItem::separator(),
+        &item("quit", QUIT, true),
+    ];
+    match muda::Menu::with_items(&entries) {
+        Ok(menu) => stage::with_window(|window| window.show_menu(&menu)),
+        Err(error) => eprintln!("there is no menu: {error}"),
+    }
+}
+
+/// Keeps the tray in step with who is on the desktop.
+pub fn name_mascots(app: &AppHandle, scene: &Scene) {
+    let items = app.state::<Items>();
+    for (item, place, nobody) in
+        [(&items.talk_to_own, Place::Own, NOBODY), (&items.talk_to_guest, Place::Guest, NO_GUEST)]
+    {
+        let actor = scene.actors.iter().find(|actor| actor.place == place);
+        let _ = item.set_text(actor.map_or(nobody.into(), |actor| format!("{}と話す", actor.name)));
+        let _ = item.set_enabled(actor.is_some());
+    }
 }
 
 pub fn update(app: &AppHandle, view: &View) {

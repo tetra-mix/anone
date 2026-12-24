@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
 
-// The shapes that only the app's own Rust side sends. See anone-core's `View` and `Scene`.
+// The shape that only the app's own Rust side sends. See anone-core's `View`.
 export interface Snapshot {
   signedIn: boolean
   /** Whether the system keeps the sign-in after the app is closed. */
@@ -16,34 +16,9 @@ export interface Snapshot {
   turns: Record<string, Turn[]>
 }
 
-export interface Actor {
-  mascotId: string
-  place: 'own' | 'guest'
-  name: string
-  ownerName: string | null
-  pin: Pin | null
-  thinking: boolean
-  cue: { id: number; motion: 'Peek' | 'SlowNod' } | null
-}
-
-export interface Scene {
-  actors: Actor[]
-  cushion: { hostName: string; until: number | null } | null
-  notice: { kind: 'wantsToCome'; ownerName: string; mascotName: string } | { kind: 'invited'; hostName: string } | null
-}
-
-export type Rect = [x: number, y: number, width: number, height: number]
-
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
-  scene: () => invoke<Scene>('scene'),
-  /** Whether Ambit draws the mascots, behind this window's web view. */
-  native: () => invoke<boolean>('native'),
-  setHits: (hits: Rect[]) => invoke<void>('set_hits', { hits }),
-  drag: () => invoke<void>('drag'),
-  showMenu: () => invoke<void>('show_menu'),
   openHome: () => invoke<void>('open_home'),
-  openChat: (mascotId: string) => invoke<void>('open_chat', { mascotId }),
   chatWith: () => invoke<string | null>('chat_with'),
   close: () => invoke<void>('close_window'),
   join: (name: string, mascotName: string, code: string) => invoke<void>('join', { name, mascotName, code }),

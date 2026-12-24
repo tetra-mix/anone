@@ -1,7 +1,12 @@
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, Position, WebviewUrl, WebviewWindowBuilder,
+};
 use uuid::Uuid;
 
-use crate::App;
+use crate::{
+    App,
+    stage::{self, Around},
+};
 
 const CHAT: (f64, f64) = (340.0, 460.0);
 const GAP: f64 = 8.0;
@@ -36,7 +41,7 @@ pub fn open_chat(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
         .skip_taskbar(true)
         .visible(false)
         .build()?;
-    if let Some(position) = app.get_webview_window("stage").and_then(|stage| beside(&stage)) {
+    if let Some(position) = stage::around(app).map(beside) {
         window.set_position(position)?;
     }
     window.show()?;
@@ -44,25 +49,21 @@ pub fn open_chat(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
 }
 
 /// Next to the mascots: above, below, left or right, wherever there is room.
-fn beside(stage: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
-    let monitor = stage.current_monitor().ok()??;
-    let scale = monitor.scale_factor();
-    let px = |logical: f64| (logical * scale) as i32;
-    let (at, size, area) = (stage.outer_position().ok()?, stage.outer_size().ok()?, monitor.work_area());
-    let (width, height, gap) = (px(CHAT.0), px(CHAT.1), px(GAP));
-    let (left, top) = (area.position.x, area.position.y);
+fn beside(Around { window: at, area, units }: Around) -> Position {
+    let (width, height, gap) = (CHAT.0 * units, CHAT.1 * units, GAP * units);
     // The furthest places at which the chat is still whole.
-    let (right, bottom) = (left + area.size.width as i32 - width, top + area.size.height as i32 - height);
-    let x = (at.x + size.width as i32 - width).min(right).max(left);
-    let y = (at.y + size.height as i32 - height).min(bottom).max(top);
+    let (right, bottom) = (area.x + area.width - width, area.y + area.height - height);
+    let x = (at.x + at.width - width).min(right).max(area.x);
+    let y = (at.y + at.height - height).min(bottom).max(area.y);
 
-    let places = [
-        (x, at.y - height - gap),
-        (x, at.y + size.height as i32 + gap),
-        (at.x - width - gap, y),
-        (at.x + size.width as i32 + gap, y),
-    ];
-    let fits = |(x, y): &(i32, i32)| (left..=right).contains(x) && (top..=bottom).contains(y);
+    let places =
+        [(x, at.y - height - gap), (x, at.y + at.height + gap), (at.x - width - gap, y), (at.x + at.width + gap, y)];
+    let fits = |&(x, y): &(f64, f64)| (area.x..=right).contains(&x) && (area.y..=bottom).contains(&y);
     let (x, y) = places.into_iter().find(fits).unwrap_or((x, y));
-    Some(PhysicalPosition::new(x, y))
+    // As the system counts. See `Frame`.
+    if cfg!(target_os = "windows") {
+        PhysicalPosition::new(x as i32, y as i32).into()
+    } else {
+        LogicalPosition::new(x, y).into()
+    }
 }

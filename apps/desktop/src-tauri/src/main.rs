@@ -3,8 +3,6 @@
 mod commands;
 mod credentials;
 mod menu;
-#[cfg(all(feature = "native", any(target_os = "linux", target_os = "macos")))]
-mod native;
 mod stage;
 mod windows;
 
@@ -146,8 +144,7 @@ fn main() {
         .run(|_, event| match event {
             // Closing the last window is not quitting. `quit` exits with a code.
             RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
-            #[cfg(all(feature = "native", any(target_os = "linux", target_os = "macos")))]
-            RunEvent::Exit => native::stop(),
+            RunEvent::Exit => stage::close(),
             _ => {}
         });
 }
