@@ -15,8 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 use tao::{
-    event::Event as LoopEvent,
+    dpi::{LogicalPosition, LogicalSize},
+    event::{ElementState, Event as LoopEvent, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
+    window::WindowBuilder,
 };
 use uuid::Uuid;
 
@@ -110,6 +112,15 @@ fn main() {
             std::thread::sleep(Duration::from_millis(15));
         }
     });
+    // Shows what is to be seen through the window, and counts the clicks that go through it.
+    let behind = WindowBuilder::new()
+        .with_title("behind")
+        .with_decorations(false)
+        .with_inner_size(LogicalSize::new(2000.0, 1200.0))
+        .with_position(LogicalPosition::new(0.0, 0.0))
+        .build(&events)
+        .unwrap();
+    let mut through = 0;
     let (tell, told) = mpsc::channel();
     #[cfg(feature = "ambit")]
     let catalog = ambit::DEV_CATALOG.into();
@@ -128,8 +139,13 @@ fn main() {
     let mut done = false;
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
-        if !matches!(event, LoopEvent::UserEvent(())) {
-            return;
+        let _ = &behind;
+        match event {
+            LoopEvent::WindowEvent { event: WindowEvent::MouseInput { state: ElementState::Pressed, .. }, .. } => {
+                through += 1
+            }
+            LoopEvent::UserEvent(()) => {}
+            _ => return,
         }
         if Instant::now() >= tick {
             tick = Instant::now() + stage.tick(&scene, false).unwrap_or(Duration::from_secs(1));
@@ -141,7 +157,7 @@ fn main() {
             match steps.pop_front() {
                 Some(step) => step(&mut mouse, stage.window().frame()),
                 None if done => {
-                    finish(&clicks, start, stage.window().frame());
+                    finish(&clicks, through, start, stage.window().frame());
                     *flow = ControlFlow::Exit;
                 }
                 // Time for the last of it to arrive.
@@ -154,11 +170,11 @@ fn main() {
     });
 }
 
-fn finish(clicks: &[Event], start: Frame, end: Frame) {
+fn finish(clicks: &[Event], through: usize, start: Frame, end: Frame) {
     let own = Uuid::from_u128(1 << 120);
     let moved = (end.x - start.x, end.y - start.y);
-    println!("clicks: {clicks:?}, moved by {moved:?}");
-    let right = clicks == [Event::Click(Target::Mascot(own)), Event::Click(Target::Home)];
+    println!("clicks: {clicks:?}, through: {through}, moved by {moved:?}");
+    let right = clicks == [Event::Click(Target::Mascot(own)), Event::Click(Target::Home)] && through == 1;
     let near = |a: f64, b: i32| (a - f64::from(b)).abs() <= 12.0;
     if !right || !near(moved.0, DRAG.0) || !near(moved.1, DRAG.1) {
         println!("FAIL");

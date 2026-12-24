@@ -86,6 +86,12 @@ impl Window {
             on.tell(Event::Changed);
             false
         });
+        let on = input.clone();
+        // Some window managers put a frame around the window, and give it the shape only if they hear of it after that.
+        window.connect_map_event(move |window, _| {
+            shape(window, &on);
+            glib::Propagation::Proceed
+        });
         window.realize();
         Ok(Self(Rc::new(Inner { window, input, layers })))
     }
@@ -125,7 +131,6 @@ impl Window {
 
     pub fn show(&self) {
         self.0.window.show();
-        self.shape();
     }
 
     pub fn hide(&self) {
@@ -136,18 +141,8 @@ impl Window {
         let Overlay { width, height, pixels, hits } = overlay;
         self.0.layers.overlay.replace(surface(pixels, width as i32, height as i32).ok());
         self.0.input.hits.replace(hits);
-        self.shape();
+        shape(&self.0.window, &self.0.input);
         self.0.window.queue_draw();
-    }
-
-    /// Clicks anywhere else go to what is behind the window.
-    fn shape(&self) {
-        let region = cairo::Region::create();
-        for hit in self.0.input.hits.borrow().iter() {
-            let area = cairo::RectangleInt::new(hit.x as i32, hit.y as i32, hit.width as i32, hit.height as i32);
-            let _ = region.union_rectangle(&area);
-        }
-        self.0.window.input_shape_combine_region(Some(&region));
     }
 
     /// The system knows from the shape which clicks to let through.
@@ -195,6 +190,16 @@ impl Drop for Inner {
         // SAFETY: nothing else keeps the window.
         unsafe { self.window.destroy() };
     }
+}
+
+/// Clicks outside of what takes them go to what is behind the window.
+fn shape(window: &gtk::Window, input: &Input) {
+    let region = cairo::Region::create();
+    for hit in input.hits.borrow().iter() {
+        let area = cairo::RectangleInt::new(hit.x as i32, hit.y as i32, hit.width as i32, hit.height as i32);
+        let _ = region.union_rectangle(&area);
+    }
+    window.input_shape_combine_region(Some(&region));
 }
 
 fn paint(layers: &Layers, context: &cairo::Context, scale: f64) -> Result<(), cairo::Error> {

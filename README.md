@@ -2,7 +2,7 @@
 
 自分と暮らす一体のマスコットが、友達のデスクトップへ遊びに行き、友達が選んだピンをつけて帰ってくるアプリです。
 
-いまは最初の一往復（招待 → 訪問 → ピン → 帰宅）を試すための版です。返事は決まった文です。マスコットは仮の絵か、Ambit のネイティブ描画（macOS と Linux）で出ます。
+いまは最初の一往復（招待 → 訪問 → ピン → 帰宅）を試すための版です。返事は決まった文です。マスコットは仮の絵か、Ambit のネイティブ描画で出ます。
 
 - 設計: [docs/design/architecture.md](docs/design/architecture.md)
 - 描画エンジン: [ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine)（別リポジトリ）
@@ -15,7 +15,8 @@
 | `apps/server` | Cloudflare Workers と Durable Objects |
 | `crates/anone-core` | 端末側の状態、通信、表示の権利。画面に依存しない |
 | `crates/ambit` | Ambit の描画ライブラリを Rust から呼ぶ層 |
-| `apps/desktop` | Tauri 2 のアプリと React の画面 |
+| `crates/stage` | マスコットの窓。WebView を使わない |
+| `apps/desktop` | Tauri 2 のアプリと、会話・家の React の画面 |
 
 ## 手元で動かす
 
@@ -41,9 +42,9 @@ ANONE_PROFILE=ren pnpm dev:desktop:second
 
 1人目は `.dev.vars` の `SIGNUP_CODE` で始めます。2人目は、1人目が「家」で作った招待コードで始めます。
 
-### Ambit で描く（macOS、Linux）
+### Ambit で描く
 
-ほかに要るもの: CMake 3.24 以上と、[ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine) を読める git の設定。macOS では Xcode Command Line Tools、Linux では `libgl-dev` と `libegl-dev` も。
+ほかに要るもの: CMake 3.24 以上と、[ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine) を読める git の設定。macOS では Xcode Command Line Tools、Windows では Visual Studio の C++、Linux では `libgl-dev` と `libegl-dev` も。
 
 ```sh
 pnpm ambit    # ambit.json の版を vendor/ambit に取り込む
@@ -63,5 +64,6 @@ pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tau
 pnpm check        # 型と TypeScript のテスト
 cargo test        # Rust のテスト
 cargo test -p anone-stage --features ambit    # Ambit を使う部分（pnpm ambit の後）
+cargo run -p anone-stage --example check    # 窓を出し、本物のマウスを動かして確かめる
 pnpm test:e2e     # サーバーを立て、二台分の端末で一往復を通す
 ```
