@@ -1,0 +1,13 @@
+{
+  "name": "anone",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev:server": "pnpm --filter @anone/server dev",
+    "dev:desktop": "pnpm --filter @anone/desktop tauri dev",
+    "dev:desktop:second": "cargo run -p anone-desktop",
+    "check": "pnpm -r check && pnpm -r test",
+    "test:e2e": "node scripts/e2e.mjs"
+  }
+}

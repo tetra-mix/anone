@@ -1,0 +1,195 @@
+use anone_core::{Engine, Error, Scene, types::*};
+use std::sync::Arc;
+use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
+use uuid::Uuid;
+
+use crate::{App, Snapshot, menu, stage::Shared, windows};
+
+/// What the windows get when something fails: a code they have words for.
+type Answer<T = ()> = Result<T, String>;
+
+fn code(error: Error) -> String {
+    match error {
+        Error::Refused(code) => {
+            serde_json::to_value(code).ok().and_then(|v| v.as_str().map(Into::into)).unwrap_or_default()
+        }
+        Error::Offline => "OFFLINE".into(),
+        Error::Protocol => "PROTOCOL".into(),
+    }
+}
+
+fn engine(app: &App) -> Answer<Arc<Engine>> {
+    app.engine().ok_or_else(|| "UNAUTHORIZED".into())
+}
+
+/// Runs a call and then looks at what it changed.
+async fn change<T>(app: &App, call: impl AsyncFnOnce(&anone_core::Api) -> Result<T, Error>) -> Answer<T> {
+    let engine = engine(app)?;
+    let result = call(engine.api()).await;
+    engine.refresh().await;
+    result.map_err(code)
+}
+
+pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        snapshot,
+        scene,
+        set_hits,
+        drag,
+        show_menu,
+        open_home,
+        open_chat,
+        chat_with,
+        close_window,
+        join,
+        sign_out,
+        create_invite,
+        redeem_invite,
+        set_receive,
+        unfriend,
+        set_worn,
+        request_visit,
+        act,
+        give_pin,
+        say,
+        clear_turns,
+        draft,
+        set_draft,
+    ]
+}
+
+/// Recalls the own mascot, or sends the guest home.
+pub fn end_visit(handle: &AppHandle, mine: bool) {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let app = handle.state::<App>();
+        let Some(state) = app.engine().and_then(|e| e.view().borrow().state.clone()) else { return };
+        let visit =
+            state.visits.iter().find(|v| v.state == VisitState::Active && (v.owner_id == state.me.user_id) == mine);
+        let action = if mine { VisitAction::Recall } else { VisitAction::Dismiss };
+        if let Some(visit) = visit
+            && change(&app, async |api| api.act(visit.mascot_id, visit.id, action).await).await.is_err()
+        {
+            // The home window shows where the mascot is, and can try again.
+            let _ = windows::open_home(&handle);
+        }
+    });
+}
+
+#[tauri::command]
+fn snapshot(app: State<App>) -> Snapshot {
+    app.snapshot()
+}
+
+#[tauri::command]
+fn scene(shared: State<Shared>) -> Scene {
+    shared.scene.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn set_hits(shared: State<Shared>, hits: Vec<[f64; 4]>) {
+    *shared.hits.lock().unwrap() = hits;
+}
+
+#[tauri::command]
+fn drag(window: WebviewWindow) -> Answer {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn show_menu(window: WebviewWindow) -> Answer {
+    menu::show(&window).map_err(|e| e.to_string())
+}
+
+// Building a window in a command that is not async blocks for good on Windows.
+#[tauri::command]
+async fn open_home(handle: AppHandle) -> Answer {
+    windows::open_home(&handle).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_chat(handle: AppHandle, mascot_id: Uuid) -> Answer {
+    windows::open_chat(&handle, mascot_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn chat_with(app: State<App>) -> Option<Uuid> {
+    *app.chat_with.lock().unwrap()
+}
+
+#[tauri::command]
+fn close_window(window: WebviewWindow) -> Answer {
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn join(handle: AppHandle, app: State<'_, App>, name: &str, mascot_name: &str, code: &str) -> Answer {
+    app.join(&handle, name, mascot_name, code.trim()).await.map_err(self::code)
+}
+
+#[tauri::command]
+async fn sign_out(handle: AppHandle, app: State<'_, App>) -> Answer {
+    app.sign_out(&handle).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn create_invite(app: State<'_, App>) -> Answer<Invite> {
+    change(&app, async |api| api.create_invite().await).await
+}
+
+#[tauri::command]
+async fn redeem_invite(app: State<'_, App>, code: &str) -> Answer {
+    change(&app, async |api| api.redeem_invite(code).await).await
+}
+
+#[tauri::command]
+async fn set_receive(app: State<'_, App>, friend: Uuid, receive: Receive) -> Answer {
+    change(&app, async |api| api.set_receive(friend, receive).await).await
+}
+
+#[tauri::command]
+async fn unfriend(app: State<'_, App>, friend: Uuid) -> Answer {
+    change(&app, async |api| api.unfriend(friend).await).await
+}
+
+#[tauri::command]
+async fn set_worn(app: State<'_, App>, visit: Uuid, worn: bool) -> Answer {
+    change(&app, async |api| api.set_worn(visit, worn).await).await
+}
+
+#[tauri::command]
+async fn request_visit(app: State<'_, App>, mascot: Uuid, host: Uuid, minutes: u32, note: Option<String>) -> Answer {
+    let request = RequestVisit { id: Uuid::new_v4(), host_id: host, minutes, note };
+    change(&app, async |api| api.request_visit(mascot, &request).await).await.map(drop)
+}
+
+#[tauri::command]
+async fn act(app: State<'_, App>, mascot: Uuid, visit: Uuid, action: VisitAction) -> Answer {
+    change(&app, async |api| api.act(mascot, visit, action).await).await.map(drop)
+}
+
+#[tauri::command]
+async fn give_pin(app: State<'_, App>, mascot: Uuid, visit: Uuid, pin: Pin) -> Answer {
+    change(&app, async |api| api.give_pin(mascot, visit, pin).await).await.map(drop)
+}
+
+#[tauri::command]
+async fn say(app: State<'_, App>, mascot: Uuid, text: String) -> Answer {
+    engine(&app)?.say(mascot, text).await.map(drop).map_err(code)
+}
+
+#[tauri::command]
+async fn clear_turns(app: State<'_, App>, mascot: Uuid) -> Answer {
+    engine(&app)?.clear_turns(mascot).await.map_err(code)
+}
+
+#[tauri::command]
+fn draft(app: State<App>, mascot: Uuid) -> String {
+    app.drafts.lock().unwrap().get(&mascot).cloned().unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_draft(app: State<App>, mascot: Uuid, text: String) {
+    app.drafts.lock().unwrap().insert(mascot, text);
+}

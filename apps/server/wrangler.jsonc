@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "anone",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "HOMES", "class_name": "Home" },
+      { "name": "MASCOTS", "class_name": "Mascot" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Home", "Mascot"] }],
+  // Bodies and names never go to the logs. See src/index.ts for what does.
+  "observability": { "enabled": true }
+}

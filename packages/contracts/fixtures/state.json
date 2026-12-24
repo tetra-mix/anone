@@ -1,0 +1,73 @@
+{
+  "protocol": 1,
+  "revision": 12,
+  "serverTime": 1798144200000,
+  "me": {
+    "userId": "00000002-0000-4000-8000-000000000000",
+    "name": "レン",
+    "mascotId": "00000004-0000-4000-8000-000000000000",
+    "mascotName": "ポポ"
+  },
+  "friends": [
+    {
+      "userId": "00000001-0000-4000-8000-000000000000",
+      "name": "アキ",
+      "mascotId": "00000003-0000-4000-8000-000000000000",
+      "mascotName": "ミモ",
+      "receive": "ask"
+    }
+  ],
+  "visits": [
+    {
+      "id": "00000005-0000-4000-8000-000000000000",
+      "mascotId": "00000003-0000-4000-8000-000000000000",
+      "mascotName": "ミモ",
+      "ownerId": "00000001-0000-4000-8000-000000000000",
+      "ownerName": "アキ",
+      "hostId": "00000002-0000-4000-8000-000000000000",
+      "hostName": "レン",
+      "startedBy": "owner",
+      "state": "active",
+      "ownerOk": true,
+      "hostOk": true,
+      "minutes": 30,
+      "note": "紙飛行機の続き、気になってるんだって",
+      "deadline": 1798146000000,
+      "reason": null,
+      "pin": "paper-plane",
+      "version": 4
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000000",
+      "mascotId": "00000003-0000-4000-8000-000000000000",
+      "mascotName": "ミモ",
+      "ownerId": "00000001-0000-4000-8000-000000000000",
+      "ownerName": "アキ",
+      "hostId": "00000002-0000-4000-8000-000000000000",
+      "hostName": "レン",
+      "startedBy": "owner",
+      "state": "closed",
+      "ownerOk": true,
+      "hostOk": true,
+      "minutes": 30,
+      "note": null,
+      "deadline": 1798146000000,
+      "reason": "time_up",
+      "pin": null,
+      "version": 6
+    }
+  ],
+  "memories": [
+    {
+      "visitId": "00000006-0000-4000-8000-000000000000",
+      "mascotId": "00000003-0000-4000-8000-000000000000",
+      "mascotName": "ミモ",
+      "giverId": "00000002-0000-4000-8000-000000000000",
+      "giverName": "レン",
+      "ownerId": "00000001-0000-4000-8000-000000000000",
+      "pin": "star",
+      "worn": true,
+      "at": 1798140000000
+    }
+  ]
+}

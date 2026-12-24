@@ -1,0 +1,159 @@
+use crate::types::*;
+use reqwest::{Client, Method, StatusCode};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::json;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+use uuid::Uuid;
+
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the server refused: {0:?}")]
+    Refused(ErrorCode),
+    #[error("the server cannot be reached")]
+    Offline,
+    #[error("the server speaks another version")]
+    Protocol,
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_decode() { Self::Protocol } else { Self::Offline }
+    }
+}
+
+/// The server, for one person.
+#[derive(Clone)]
+pub struct Api {
+    http: Client,
+    base: Arc<str>,
+    token: Arc<str>,
+    revision: Arc<AtomicU64>,
+}
+
+impl Api {
+    pub fn new(base: &str, token: &str) -> Self {
+        Self { http: client(), base: base.trim_end_matches('/').into(), token: token.into(), revision: Arc::default() }
+    }
+
+    /// Makes a new account. `code` is a friend's invite or the operator's code.
+    pub async fn join(base: &str, name: &str, mascot_name: &str, code: &str) -> Result<Account, Error> {
+        let api = Self::new(base, "");
+        api.call(Method::POST, "/v1/accounts", json!({ "name": name, "mascotName": mascot_name, "code": code })).await
+    }
+
+    /// The highest revision the server has mentioned.
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Relaxed)
+    }
+
+    pub async fn state(&self) -> Result<State, Error> {
+        let state: State = self.call(Method::GET, "/v1/state", ()).await?;
+        if state.protocol == PROTOCOL { Ok(state) } else { Err(Error::Protocol) }
+    }
+
+    pub async fn create_invite(&self) -> Result<Invite, Error> {
+        self.call(Method::POST, "/v1/invites", ()).await
+    }
+
+    pub async fn redeem_invite(&self, code: &str) -> Result<(), Error> {
+        self.call(Method::POST, "/v1/friends", json!({ "code": code })).await
+    }
+
+    pub async fn set_receive(&self, friend: Uuid, receive: Receive) -> Result<(), Error> {
+        self.call(Method::PATCH, &format!("/v1/friends/{friend}"), json!({ "receive": receive })).await
+    }
+
+    pub async fn unfriend(&self, friend: Uuid) -> Result<(), Error> {
+        self.call(Method::DELETE, &format!("/v1/friends/{friend}"), ()).await
+    }
+
+    pub async fn set_worn(&self, visit: Uuid, worn: bool) -> Result<(), Error> {
+        self.call(Method::PATCH, &format!("/v1/memories/{visit}"), json!({ "worn": worn })).await
+    }
+
+    pub async fn request_visit(&self, mascot: Uuid, request: &RequestVisit) -> Result<Visit, Error> {
+        self.call(Method::POST, &format!("/v1/mascots/{mascot}/visits"), request).await
+    }
+
+    pub async fn act(&self, mascot: Uuid, visit: Uuid, action: VisitAction) -> Result<Visit, Error> {
+        let path = format!("/v1/mascots/{mascot}/visits/{visit}/actions");
+        self.call(Method::POST, &path, json!({ "action": action })).await
+    }
+
+    pub async fn give_pin(&self, mascot: Uuid, visit: Uuid, pin: Pin) -> Result<Visit, Error> {
+        self.call(Method::PUT, &format!("/v1/mascots/{mascot}/visits/{visit}/pin"), json!({ "pin": pin })).await
+    }
+
+    pub async fn claim(&self, mascot: Uuid) -> Result<Lease, Error> {
+        self.call(Method::POST, &format!("/v1/mascots/{mascot}/lease/claim"), ()).await
+    }
+
+    pub async fn renew(&self, mascot: Uuid, epoch: u64) -> Result<Lease, Error> {
+        self.call(Method::POST, &format!("/v1/mascots/{mascot}/lease/renew"), json!({ "epoch": epoch })).await
+    }
+
+    pub async fn release(&self, mascot: Uuid, epoch: u64) -> Result<(), Error> {
+        self.call(Method::POST, &format!("/v1/mascots/{mascot}/lease/release"), json!({ "epoch": epoch })).await
+    }
+
+    pub async fn say(&self, turn: &SendTurn) -> Result<Turn, Error> {
+        self.call(Method::POST, "/v1/turns", turn).await
+    }
+
+    pub async fn turns(&self, mascot: Uuid) -> Result<Vec<Turn>, Error> {
+        let Turns { turns } = self.call(Method::GET, &format!("/v1/mascots/{mascot}/turns"), ()).await?;
+        Ok(turns)
+    }
+
+    pub async fn clear_turns(&self, mascot: Uuid) -> Result<(), Error> {
+        self.call(Method::DELETE, &format!("/v1/mascots/{mascot}/turns"), ()).await
+    }
+
+    pub(crate) fn events_url(&self) -> String {
+        // http becomes ws and https becomes wss.
+        format!("ws{}/v1/events", self.base.strip_prefix("http").unwrap_or(&self.base))
+    }
+
+    pub(crate) fn authorization(&self) -> String {
+        format!("Bearer {}", self.token)
+    }
+
+    async fn call<T: DeserializeOwned>(&self, method: Method, path: &str, body: impl Serialize) -> Result<T, Error> {
+        let mut request = self
+            .http
+            .request(method.clone(), format!("{}{path}", self.base))
+            .header("authorization", self.authorization());
+        if method != Method::GET {
+            request = request.json(&body);
+        }
+        let response = request.send().await?;
+        let revision = response.headers().get(REVISION_HEADER).and_then(|v| v.to_str().ok()?.parse().ok());
+        if let Some(revision) = revision {
+            self.revision.fetch_max(revision, Ordering::Relaxed);
+        }
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response.json().await?);
+        }
+        match response.json::<ApiError>().await {
+            Ok(error) => Err(Error::Refused(error.code)),
+            Err(_) if status == StatusCode::NOT_FOUND => Err(Error::Protocol),
+            // Something between us and the server answered.
+            Err(_) => Err(Error::Offline),
+        }
+    }
+}
+
+fn client() -> Client {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .build()
+        .expect("the system has TLS")
+}

@@ -1,0 +1,485 @@
+import type { Event, Friend, Invite, Memory, ReceiveMode, SendTurn, State, Turn, Visit } from '@anone/contracts'
+import { PROTOCOL } from '@anone/contracts'
+import { DurableObject } from 'cloudflare:workers'
+import { type Env, homeOf, mascotOf } from './env.ts'
+import { ScriptedResponder } from './responder.ts'
+import { type Result, fail, ok } from './result.ts'
+import { digest, homeIdOf, makeCode } from './secret.ts'
+
+const DAY = 24 * 3_600_000
+const INVITE_MS = DAY
+const MAX_INVITES_PER_DAY = 10
+const MAX_FRIENDS = 50
+const KEEP_CLOSED_MS = DAY
+const KEEP_TURNS_MS = 30 * DAY
+const TURNS_PER_MINUTE = 10
+const TURNS_PER_DAY = 200
+const CONTEXT_TURNS = 12
+const REPLY_MS = 30_000
+
+export interface Person {
+  userId: string
+  name: string
+  mascotId: string
+  mascotName: string
+}
+
+interface Room {
+  visitId: string
+  until: number
+}
+
+type TurnRow = {
+  id: string
+  mascot_id: string
+  visit_id: string | null
+  prompt: string
+  answer: string
+  status: Turn['status']
+  at: number
+}
+
+/** One person: who they are, their friends, their guest, their memories and what they said. */
+export class Home extends DurableObject<Env> {
+  private readonly sql = this.ctx.storage.sql
+  private readonly responder = new ScriptedResponder()
+  /** Tests replace it. */
+  now = () => Date.now()
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
+  }
+
+  async init(me: Person, token: string) {
+    this.sql.exec(`
+      create table friends (user_id text primary key, data text not null);
+      create table invites (digest text primary key, created_at integer not null, used integer not null default 0);
+      create table visits (id text primary key, state text not null, updated_at integer not null, data text not null);
+      create table memories (visit_id text primary key, peer_id text not null, at integer not null, data text not null);
+      create table turns (
+        id text primary key, mascot_id text not null, visit_id text, prompt text not null, answer text not null,
+        status text not null, at integer not null
+      );
+      create index recent_turns on turns(at);
+      create table farewells (peer_id text primary key, mascot_id text not null, tries integer not null, due_at integer not null);
+    `)
+    this.ctx.storage.kv.put('me', me)
+    this.ctx.storage.kv.put('token', await digest(token))
+  }
+
+  /** Undoes `init` when the invite turned out to be used. */
+  async discard() {
+    await this.ctx.storage.deleteAll()
+  }
+
+  async authenticate(token: string): Promise<{ me: Person; revision: number } | null> {
+    const me = this.me()
+    if (!me || this.ctx.storage.kv.get('token') !== (await digest(token))) return null
+    return { me, revision: this.revision() }
+  }
+
+  state(): State {
+    const rows = <T>(query: string) =>
+      this.sql
+        .exec<{ data: string }>(query)
+        .toArray()
+        .map((row): T => JSON.parse(row.data))
+    return {
+      protocol: PROTOCOL,
+      revision: this.revision(),
+      serverTime: this.now(),
+      me: this.me()!,
+      friends: rows<Friend>('select data from friends order by user_id'),
+      visits: rows<Visit>('select data from visits order by updated_at, id'),
+      memories: rows<Memory>('select data from memories order by at desc limit 200'),
+    }
+  }
+
+  // ---- Events ----
+
+  override async fetch(): Promise<Response> {
+    const { 0: client, 1: server } = new WebSocketPair()
+    this.ctx.acceptWebSocket(server)
+    server.send(JSON.stringify({ type: 'changed', revision: this.revision() } satisfies Event))
+    this.ctx.waitUntil(this.wakeGuests())
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  override webSocketMessage() {}
+
+  private send(event: Event) {
+    for (const socket of this.ctx.getWebSockets()) {
+      try {
+        socket.send(JSON.stringify(event))
+      } catch {
+        // It is closing. The app reads the state again when it is back.
+      }
+    }
+  }
+
+  private changed() {
+    const revision = this.revision() + 1
+    this.ctx.storage.kv.put('revision', revision)
+    this.send({ type: 'changed', revision })
+  }
+
+  // ---- Friends ----
+
+  async createInvite(): Promise<Result<Invite>> {
+    const now = this.now()
+    const code = makeCode(this.me()!.userId)
+    const hash = await digest(code)
+    this.sql.exec('delete from invites where created_at < ?', now - INVITE_MS)
+    const { count } = this.sql.exec<{ count: number }>('select count(*) count from invites').one()
+    if (count >= MAX_INVITES_PER_DAY) return fail('TOO_MANY')
+    this.sql.exec('insert into invites (digest, created_at) values (?, ?)', hash, now)
+    return ok({ code, expiresAt: now + INVITE_MS })
+  }
+
+  /** Someone brings a code of this home. It works once. */
+  async welcome(code: string, guest: Person): Promise<Person | null> {
+    const me = this.me()
+    const hash = await digest(code)
+    if (!me || guest.userId === me.userId) return null
+    const used = this.sql.exec(
+      'update invites set used = 1 where digest = ? and used = 0 and created_at > ? returning digest',
+      hash,
+      this.now() - INVITE_MS,
+    )
+    if (!used.toArray().length || !this.addFriend(guest)) return null
+    return me
+  }
+
+  async redeem(code: string): Promise<Result<null>> {
+    const me = this.me()!
+    const peerId = homeIdOf(code)
+    if (!peerId || peerId === me.userId) return fail('BAD_CODE')
+    if (this.friendCount() >= MAX_FRIENDS) return fail('TOO_MANY')
+    const peer = await homeOf(this.env, peerId).welcome(code, me)
+    if (!peer) return fail('BAD_CODE')
+    this.addFriend(peer)
+    return ok(null)
+  }
+
+  addFriend(person: Person): boolean {
+    if (!this.friend(person.userId)) {
+      if (this.friendCount() >= MAX_FRIENDS) return false
+      const { userId, name, mascotId, mascotName } = person
+      this.saveFriend({ userId, name, mascotId, mascotName, receive: 'ask' })
+    }
+    return true
+  }
+
+  setReceive(peerId: string, receive: ReceiveMode): Result<null> {
+    const friend = this.friend(peerId)
+    if (!friend) return fail('NOT_FOUND')
+    this.saveFriend({ ...friend, receive })
+    return ok(null)
+  }
+
+  /** Ends it for both, together with the visits and the memories of the two. */
+  async unfriend(peerId: string): Promise<Result<null>> {
+    const friend = this.friend(peerId)
+    if (!friend) return ok(null)
+    this.sql.exec('insert or replace into farewells values (?, ?, 0, ?)', peerId, friend.mascotId, this.now())
+    this.forget(peerId)
+    await this.sayFarewells()
+    return ok(null)
+  }
+
+  /** The other one ended it. */
+  forget(peerId: string) {
+    if (!this.friend(peerId)) return
+    this.sql.exec('delete from friends where user_id = ?', peerId)
+    this.sql.exec('delete from memories where peer_id = ?', peerId)
+    this.changed()
+  }
+
+  private async sayFarewells() {
+    const me = this.me()!
+    const due = this.sql
+      .exec<{ peer_id: string; mascot_id: string; tries: number }>('select * from farewells where due_at <= ?', this.now())
+      .toArray()
+    for (const { peer_id, mascot_id, tries } of due) {
+      try {
+        await homeOf(this.env, peer_id).forget(me.userId)
+        await mascotOf(this.env, me.mascotId).unfriend(peer_id)
+        await mascotOf(this.env, mascot_id).unfriend(me.userId)
+        this.sql.exec('delete from farewells where peer_id = ?', peer_id)
+      } catch {
+        const wait = Math.min(5_000 * 2 ** tries, 600_000)
+        this.sql.exec('update farewells set tries = tries + 1, due_at = ? where peer_id = ?', this.now() + wait, peer_id)
+      }
+    }
+    await this.schedule()
+  }
+
+  // ---- Guests ----
+
+  /** What a mascot's home base learns before it asks for a visit. null when the two are no friends. */
+  describeTo(ownerId: string): { name: string; receive: ReceiveMode } | null {
+    const friend = this.friend(ownerId)
+    return friend ? { name: this.me()!.name, receive: friend.receive } : null
+  }
+
+  /** Keeps the one place for a guest, when someone is here to see it. Asking again for the same visit is fine. */
+  holdRoom(visitId: string, ownerId: string, until: number): boolean {
+    const friend = this.friend(ownerId)
+    if (!friend || friend.receive === 'deny' || !this.ctx.getWebSockets().length) return false
+    const room = this.room()
+    if (room && room.visitId !== visitId) return false
+    this.ctx.storage.kv.put<Room>('room', { visitId, until })
+    return true
+  }
+
+  releaseRoom(visitId: string) {
+    if (this.room()?.visitId !== visitId) return
+    this.ctx.storage.kv.delete('room')
+    this.ctx.waitUntil(this.wakeGuests())
+  }
+
+  /** The mascot's home base tells what became of a visit. It may tell twice, or late. */
+  async visitChanged(visit: Visit) {
+    const me = this.me()
+    if (!me) return
+    const [row] = this.sql.exec<{ data: string }>('select data from visits where id = ?', visit.id).toArray()
+    if (row && (JSON.parse(row.data) as Visit).version >= visit.version) return
+    this.sql.exec(
+      'insert or replace into visits values (?, ?, ?, ?)',
+      visit.id,
+      visit.state,
+      this.now(),
+      JSON.stringify(visit),
+    )
+    if (visit.state === 'closed') {
+      this.releaseRoom(visit.id)
+      this.remember(me, visit)
+      await this.schedule()
+    }
+    this.changed()
+  }
+
+  setWorn(visitId: string, worn: boolean): Result<null> {
+    const memories = this.memoriesOfMine()
+    const chosen = memories.find((m) => m.visitId === visitId)
+    if (!chosen) return fail('NOT_FOUND')
+    // There is one place for a pin.
+    if (worn) for (const other of memories) if (other.worn) this.saveMemory({ ...other, worn: false })
+    this.saveMemory({ ...chosen, worn })
+    this.changed()
+    return ok(null)
+  }
+
+  /** Whoever waits for this person to be here, or for room, may come now. */
+  private async wakeGuests() {
+    const waiting = this.sql
+      .exec<{ data: string }>("select data from visits where state = 'requested' order by updated_at")
+      .toArray()
+      .map((row): Visit => JSON.parse(row.data))
+      .filter((v) => v.hostId === this.me()?.userId && v.ownerOk && v.hostOk)
+    for (const visit of waiting) {
+      if (this.room()) return
+      try {
+        await mascotOf(this.env, visit.mascotId).hostIsBack()
+      } catch {
+        // The next connection tries again.
+      }
+    }
+  }
+
+  private remember(me: Person, visit: Visit) {
+    if (!visit.pin || visit.reason === 'unfriended') return
+    const mine = visit.ownerId === me.userId
+    const peerId = mine ? visit.hostId : visit.ownerId
+    if (!this.friend(peerId)) return
+    this.saveMemory(
+      {
+        visitId: visit.id,
+        mascotId: visit.mascotId,
+        mascotName: visit.mascotName,
+        giverId: visit.hostId,
+        giverName: visit.hostName,
+        ownerId: visit.ownerId,
+        pin: visit.pin,
+        worn: mine && !this.memoriesOfMine().some((m) => m.worn),
+        at: this.now(),
+      },
+      peerId,
+    )
+  }
+
+  // ---- Conversation ----
+
+  async say(input: SendTurn): Promise<Result<Turn>> {
+    const known = this.turn(input.id)
+    if (known) return ok(toTurn(known))
+    const me = this.me()!
+    const audience = await mascotOf(this.env, input.mascotId).audience(me.userId, input.epoch)
+    if (!audience) return fail('LEASE_LOST')
+
+    const now = this.now()
+    const again = this.turn(input.id)
+    if (again) return ok(toTurn(again))
+    const said = (since: number) =>
+      this.sql.exec<{ count: number }>('select count(*) count from turns where at > ?', since).one().count
+    if (said(now - 60_000) >= TURNS_PER_MINUTE || said(now - DAY) >= TURNS_PER_DAY) return fail('TOO_MANY')
+
+    const row: TurnRow = {
+      id: input.id,
+      mascot_id: input.mascotId,
+      visit_id: audience.visitId,
+      prompt: input.text,
+      answer: '',
+      status: 'pending',
+      at: now,
+    }
+    const history = this.history(row.mascot_id, row.visit_id, CONTEXT_TURNS)
+      .filter((t) => t.status === 'done')
+      .map(({ prompt, answer }) => ({ prompt, answer }))
+    this.sql.exec('insert into turns values (?, ?, ?, ?, ?, ?, ?)', ...Object.values(row))
+    await this.schedule()
+    this.ctx.waitUntil(this.reply(row, audience.mascotName, history, input.epoch))
+    return ok(toTurn(row))
+  }
+
+  turns(mascotId: string): Turn[] {
+    this.failStuckTurns()
+    const visit = this.sql
+      .exec<{ id: string }>(
+        "select id from visits where state = 'active' and json_extract(data, '$.mascotId') = ? and json_extract(data, '$.hostId') = ?",
+        mascotId,
+        this.me()!.userId,
+      )
+      .toArray()[0]
+    if (!visit && mascotId !== this.me()!.mascotId) return []
+    return this.history(mascotId, visit?.id ?? null, 50).map(toTurn)
+  }
+
+  clearTurns(mascotId: string) {
+    this.sql.exec('delete from turns where mascot_id = ?', mascotId)
+  }
+
+  private async reply(row: TurnRow, mascotName: string, history: { prompt: string; answer: string }[], epoch: number) {
+    const signal = AbortSignal.timeout(REPLY_MS)
+    const common = { mascotName, prompt: row.prompt }
+    const conversation = row.visit_id
+      ? { ...common, place: 'visit' as const, hostTurns: history }
+      : { ...common, place: 'home' as const, turns: history }
+    let answer = ''
+    let status: Turn['status'] = 'failed'
+    try {
+      for await (const piece of this.responder.reply(conversation, signal)) {
+        answer += piece
+        // On a visit the answer is held back until it is clear that the mascot is still here.
+        if (!row.visit_id) this.send({ type: 'turn', turn: toTurn({ ...row, answer }) })
+      }
+      const still = await mascotOf(this.env, row.mascot_id).audience(this.me()!.userId, epoch)
+      if (!signal.aborted && answer && (!row.visit_id || still?.visitId === row.visit_id)) status = 'done'
+    } catch {
+      // The answer stays failed. The person can ask again.
+    }
+    const final = { ...row, status, answer: status === 'done' ? answer : '' }
+    // Cleared in the meantime: there is nothing to answer any more.
+    const kept = this.sql
+      .exec('update turns set answer = ?, status = ? where id = ? returning id', final.answer, final.status, row.id)
+      .toArray()
+    if (kept.length) this.send({ type: 'turn', turn: toTurn(final) })
+  }
+
+  private history(mascotId: string, visitId: string | null, limit: number): TurnRow[] {
+    return this.sql
+      .exec<TurnRow>(
+        'select * from turns where mascot_id = ? and visit_id is ? order by at desc, rowid desc limit ?',
+        mascotId,
+        visitId,
+        limit,
+      )
+      .toArray()
+      .reverse()
+  }
+
+  private failStuckTurns() {
+    this.sql.exec("update turns set status = 'failed' where status = 'pending' and at < ?", this.now() - REPLY_MS - 5_000)
+  }
+
+  private turn(id: string): TurnRow | undefined {
+    return this.sql.exec<TurnRow>('select * from turns where id = ?', id).toArray()[0]
+  }
+
+  // ---- Housekeeping ----
+
+  override async alarm() {
+    const now = this.now()
+    this.sql.exec("delete from visits where state = 'closed' and updated_at <= ?", now - KEEP_CLOSED_MS)
+    this.sql.exec('delete from turns where at <= ?', now - KEEP_TURNS_MS)
+    await this.sayFarewells()
+  }
+
+  private async schedule() {
+    const { next } = this.sql
+      .exec<{ next: number | null }>(
+        `select min(at) next from (
+          select min(due_at) at from farewells
+          union all select min(updated_at) + ${KEEP_CLOSED_MS} from visits where state = 'closed'
+          union all select min(at) + ${KEEP_TURNS_MS} from turns
+        )`,
+      )
+      .one()
+    if (next) await this.ctx.storage.setAlarm(Math.max(next, this.now()))
+  }
+
+  private room(): Room | null {
+    const room = this.ctx.storage.kv.get<Room>('room')
+    return room && room.until > this.now() ? room : null
+  }
+
+  private friend(userId: string): Friend | null {
+    if (!this.me()) return null
+    const [row] = this.sql.exec<{ data: string }>('select data from friends where user_id = ?', userId).toArray()
+    return row ? JSON.parse(row.data) : null
+  }
+
+  private saveFriend(friend: Friend) {
+    this.sql.exec('insert or replace into friends values (?, ?)', friend.userId, JSON.stringify(friend))
+    this.changed()
+  }
+
+  private friendCount() {
+    return this.sql.exec<{ count: number }>('select count(*) count from friends').one().count
+  }
+
+  private memoriesOfMine(): Memory[] {
+    return this.sql
+      .exec<{ data: string }>("select data from memories where json_extract(data, '$.ownerId') = ?", this.me()!.userId)
+      .toArray()
+      .map((row) => JSON.parse(row.data))
+  }
+
+  private saveMemory(memory: Memory, peerId = memory.giverId) {
+    this.sql.exec(
+      'insert or replace into memories values (?, ?, ?, ?)',
+      memory.visitId,
+      peerId,
+      memory.at,
+      JSON.stringify(memory),
+    )
+  }
+
+  private me() {
+    return this.ctx.storage.kv.get<Person>('me')
+  }
+
+  private revision() {
+    return this.ctx.storage.kv.get<number>('revision') ?? 1
+  }
+}
+
+const toTurn = ({ id, mascot_id, prompt, answer, status, at }: TurnRow): Turn => ({
+  id,
+  mascotId: mascot_id,
+  prompt,
+  answer,
+  status,
+  at,
+})

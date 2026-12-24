@@ -1,0 +1,5 @@
+{
+  "epoch": 3,
+  "validForMs": 60000,
+  "renewAfterMs": 20000
+}

@@ -1,0 +1,76 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans CJK JP', 'Noto Sans JP', system-ui, sans-serif;
+  --color-paper: #faf9f6;
+  --color-card: #ffffff;
+  --color-line: #e2e0d8;
+  --color-ink: #252622;
+  --color-soft: #565c57;
+  --color-leaf: #246451;
+  --color-on-leaf: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #202320;
+    --color-card: #2a2e2a;
+    --color-line: #3d433d;
+    --color-ink: #f6f6f1;
+    --color-soft: #b4bbb4;
+    --color-leaf: #9de0c2;
+    --color-on-leaf: #17362b;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply overflow-hidden font-sans text-[15px] leading-[1.55] text-ink;
+}
+:focus-visible {
+  outline: 2px solid var(--color-leaf);
+  outline-offset: 2px;
+}
+
+@keyframes breathe {
+  50% {
+    transform: scale(1.02, 0.98);
+  }
+}
+@keyframes peek {
+  0%,
+  35% {
+    transform: translateX(-70%) rotate(8deg);
+  }
+  0% {
+    opacity: 0;
+  }
+}
+@keyframes slow-nod {
+  30%,
+  70% {
+    transform: translateY(6px) rotate(3deg);
+  }
+  50% {
+    transform: none;
+  }
+}
+.breathe {
+  animation: breathe 4s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+.cue-Peek {
+  animation: peek 1.2s ease-out;
+}
+.cue-SlowNod {
+  animation: slow-nod 1.6s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+  }
+}
