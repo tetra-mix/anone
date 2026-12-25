@@ -15,6 +15,7 @@ pub struct Surface {
 pub const VERSION: u32 = 1;
 
 pub const OK: i32 = 0;
+pub const UNSUPPORTED: i32 = 3;
 pub const BLOCKED: i32 = 4;
 pub const GPU_ERROR: i32 = 5;
 pub const NO_TARGET: i32 = 6;
@@ -68,6 +69,7 @@ unsafe extern "C" {
     pub fn anr_face(ctx: *mut Context, actor: u64, generation: u64, yaw: f64, pitch: f64) -> i32;
     pub fn anr_bend(ctx: *mut Context, actor: u64, generation: u64, roll: f64, stretch: f64) -> i32;
     pub fn anr_express(ctx: *mut Context, actor: u64, generation: u64, key: Str, weight: f64) -> i32;
+    pub fn anr_react(ctx: *mut Context, actor: u64, generation: u64, reaction: u32, strength: f64) -> i32;
     pub fn anr_frame(ctx: *mut Context, placements: *const Placement, count: usize, dt: f64) -> i32;
     pub fn anr_unload(ctx: *mut Context, actor: u64, generation: u64);
     pub fn anr_destroy(ctx: *mut *mut Context);

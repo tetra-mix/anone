@@ -10,6 +10,7 @@ use self::{
 use crate::{
     Heed,
     body::{Body, Manner, Pose},
+    gesture::{Gesture, Reaction},
     lines,
     marks::{Mark, Sign},
     overlay::{HEAD, box_of},
@@ -142,7 +143,7 @@ pub struct Director {
     roams: Roams,
     ground: Option<Ground>,
     /// Gestures that are due later, the next one first.
-    beats: Vec<(Instant, Place, &'static str)>,
+    beats: Vec<(Instant, Place, Gesture)>,
     gestures: usize,
     /// The guest has said that it leaves soon.
     farewell: bool,
@@ -534,8 +535,15 @@ impl Director {
         self.room.errands_done()
     }
 
-    fn beat(&mut self, at: Instant, place: Place, motion: &'static str) {
-        self.beats.push((at, place, motion));
+    /// How it feels about a hand, as openly as it shows such things.
+    fn react(&mut self, at: Instant, place: Place, reaction: Reaction) {
+        let Some(mind) = self.room.mind(place) else { return };
+        let strength = (mind.traits.expressiveness / 100.0).clamp(0.0, 1.0);
+        self.beat(at, place, Gesture::Reacts(reaction, strength));
+    }
+
+    fn beat(&mut self, at: Instant, place: Place, gesture: impl Into<Gesture>) {
+        self.beats.push((at, place, gesture.into()));
         // Those of the same moment stay in the order they were given.
         self.beats.sort_by_key(|(at, ..)| *at);
     }
@@ -666,7 +674,7 @@ impl Director {
         if !self.still {
             self.beat(now, place, "SlowToOpen");
             for (at, motion) in motions {
-                self.beat(now + WAKES + ms(*at), place, motion);
+                self.beat(now + WAKES + ms(*at), place, *motion);
             }
         }
         self.busy_until = Some(now + ASKS);
@@ -691,7 +699,7 @@ impl Director {
     }
 
     /// Moves on to `now`, and says who is to play what.
-    pub fn advance(&mut self, now: Instant) -> Vec<(Place, &'static str)> {
+    pub fn advance(&mut self, now: Instant) -> Vec<(Place, Gesture)> {
         let before = self.advanced.replace(now);
         self.passed = before.map_or(Duration::ZERO, |before| now - before);
         if self.passed > MISSED {
@@ -747,10 +755,10 @@ impl Director {
         }
         self.give_way(now);
         let due = self.beats.partition_point(|(at, ..)| *at <= now);
-        let hops = self.trip.iter_mut().flat_map(|trip| trip.hops(now)).map(|place| (place, "LittleHop"));
+        let hops = self.trip.iter_mut().flat_map(|trip| trip.hops(now)).map(|place| (place, "LittleHop".into()));
         let mut plays: Vec<_> = hops.collect();
         let beats = self.beats.drain(..due).filter(|(at, ..)| now - *at <= STALE);
-        let beats: Vec<_> = beats.map(|(_, place, motion)| (place, motion)).collect();
+        let beats: Vec<_> = beats.map(|(_, place, gesture)| (place, gesture)).collect();
         plays.extend(beats.into_iter().filter(|(place, _)| self.member(*place).is_some()));
         if !plays.is_empty() {
             self.last_beat = Some(now);
@@ -1169,6 +1177,14 @@ mod tests {
         heard: Vec<(Place, &'static str)>,
     }
 
+    /// Of a motion, or of what it feels.
+    fn name(gesture: Gesture) -> &'static str {
+        match gesture {
+            Gesture::Plays(motion) => motion,
+            Gesture::Reacts(reaction, _) => format!("{reaction:?}").leak(),
+        }
+    }
+
     fn actor(place: Place, mascot: u128, entrance: Option<Entrance>) -> Actor {
         Actor {
             mascot_id: Uuid::from_u128(mascot),
@@ -1221,13 +1237,14 @@ mod tests {
             self.start + self.at
         }
 
+        /// Goes on by one picture, and returns the names of what is played and felt.
         pub fn step(&mut self) -> Vec<(Place, &'static str)> {
             let now = self.now();
             let ground =
                 Ground { x: self.x, min: 500.0, max: 1000.0, home: self.home, side: 1000.0, ends: (0.0, 1000.0) };
             self.director.set(&self.scene, self.heed, None, self.still, now);
             self.director.set_ground(Roams::Often, Some(ground), self.near);
-            let plays = self.director.advance(now);
+            let plays = self.director.advance(now).into_iter().map(|(place, gesture)| (place, name(gesture))).collect();
             self.x = self.director.x(now).unwrap_or(self.x);
             if let Some((place, line)) = self.director.line()
                 && self.heard.last().is_none_or(|last| *last != (place, &*line))

@@ -14,6 +14,8 @@ pub enum Error {
     Blocked,
     /// The system has no buffer to draw to right now. Try again with the next frame.
     NoTarget,
+    /// The character cannot do or show this. Another one may.
+    Unsupported(String),
     /// Drop the renderer and make a new one.
     Gpu(String),
     /// Something was asked that cannot be done.
@@ -25,7 +27,7 @@ impl fmt::Display for Error {
         match self {
             Self::Blocked => f.write_str("the motion cannot start now"),
             Self::NoTarget => f.write_str("there is nothing to draw to right now"),
-            Self::Gpu(why) | Self::Refused(why) => f.write_str(why),
+            Self::Unsupported(why) | Self::Gpu(why) | Self::Refused(why) => f.write_str(why),
         }
     }
 }
@@ -37,6 +39,7 @@ pub type Result<T = ()> = std::result::Result<T, Error>;
 fn check(status: i32) -> Result {
     match status {
         ffi::OK => Ok(()),
+        ffi::UNSUPPORTED => Err(Error::Unsupported(last_error())),
         ffi::BLOCKED => Err(Error::Blocked),
         ffi::NO_TARGET => Err(Error::NoTarget),
         ffi::GPU_ERROR => Err(Error::Gpu(last_error())),
@@ -51,6 +54,21 @@ fn last_error() -> String {
     unsafe { ffi::anr_get_error(text.as_mut_ptr().cast(), size, &mut size) };
     text.pop();
     String::from_utf8_lossy(&text).into_owned()
+}
+
+/// What an actor feels about something that happens to it. The numbers are those of the header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Reaction {
+    Enjoy = 1,
+    Notice = 2,
+    Dislike = 3,
+    /// It wants more of what has just ended.
+    Ask = 4,
+    /// It does not know where something has gone, or why.
+    Wonder = 5,
+    /// It is over, and it takes a breath.
+    Relax = 6,
 }
 
 /// In physical pixels, from the top left of the surface.
@@ -155,6 +173,13 @@ impl Renderer {
 
     pub fn play(&mut self, actor: u64, motion: &str) -> Result {
         self.apply(actor, ffi::PLAY, motion, "")
+    }
+
+    /// Shows a feeling once, from 0 to 1 strong, with a motion that Ambit picks. Under reduced motion there may be nothing to
+    /// be seen of it.
+    pub fn react(&mut self, actor: u64, reaction: Reaction, strength: f64) -> Result {
+        let generation = self.generation(actor)?;
+        check(unsafe { ffi::anr_react(self.context, actor, generation, reaction as u32, strength) })
     }
 
     /// Turns an actor, in degrees to the right of the picture (up to 45) and down (up to 15). It stays so whatever it plays.

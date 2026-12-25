@@ -1,4 +1,7 @@
-use crate::body::Body;
+use crate::{
+    body::Body,
+    gesture::{Gesture, Reaction},
+};
 use ambit::{Error, Rect, Renderer, Result};
 use anone_core::{
     Actor, Place, Scene,
@@ -35,8 +38,8 @@ struct Member {
     /// How strong each of [`EXPRESSIONS`] is held.
     held: [Option<f64>; 4],
     gestures: bool,
-    /// A motion that has not started yet, and until when it may.
-    waiting: Option<(&'static str, Instant)>,
+    /// What has not started yet, and until when it may.
+    waiting: Option<(Gesture, Instant)>,
 }
 
 /// The number of an actor. There is one for each place, so that a mascot that follows another takes it over.
@@ -82,7 +85,7 @@ impl Cast {
                 let preset = actor.look.as_ref().map_or_else(|| FIRST_LOOK.into(), Look::preset);
                 match renderer.dress(number, &preset) {
                     // This app may be older than the look. The mascot is still the same one.
-                    Err(Error::Refused(why)) => eprintln!("a look cannot be shown: {why}"),
+                    Err(Error::Refused(why) | Error::Unsupported(why)) => eprintln!("a look cannot be shown: {why}"),
                     result => result?,
                 }
                 member.look.clone_from(&actor.look);
@@ -96,10 +99,10 @@ impl Cast {
         Ok(())
     }
 
-    /// Lets a mascot play a motion, as soon as it can.
-    pub fn play(&mut self, place: Place, motion: &'static str, now: Instant) {
+    /// Lets a mascot do something, as soon as it can.
+    pub fn play(&mut self, place: Place, gesture: Gesture, now: Instant) {
         if let Some(member) = self.members.iter_mut().find(|m| m.place == place) {
-            member.waiting = Some((motion, now + PLAY_WAITS));
+            member.waiting = Some((gesture, now + PLAY_WAITS));
         }
     }
 
@@ -138,7 +141,7 @@ impl Cast {
             if *held != weight {
                 match self.renderer.express(number, name, weight) {
                     // The parts it wears have no such face.
-                    Ok(()) | Err(Error::Refused(_)) => *held = weight,
+                    Ok(()) | Err(Error::Unsupported(_)) => *held = weight,
                     Err(error) => return Err(error),
                 }
             }
@@ -155,16 +158,33 @@ impl Cast {
         for member in &mut self.members {
             // It may have waited where nothing was drawn.
             member.waiting.take_if(|(_, until)| now >= *until);
-            let Some((motion, until)) = member.waiting else { continue };
-            match self.renderer.play(number(member.place), motion) {
+            let Some((gesture, until)) = member.waiting else { continue };
+            let number = number(member.place);
+            let result = match gesture {
+                Gesture::Plays(motion) => self.renderer.play(number, motion),
+                Gesture::Reacts(reaction, strength) => self.renderer.react(number, felt(reaction), strength.into()),
+            };
+            match result {
                 Err(Error::Blocked) if now < until => {}
-                Ok(()) | Err(Error::Blocked) => member.waiting = None,
+                // The parts it wears may not be able to show it.
+                Ok(()) | Err(Error::Blocked | Error::Unsupported(_)) => member.waiting = None,
                 Err(error) => return Err(error),
             }
         }
         let mut placements: Vec<_> = self.members.iter().map(|m| (number(m.place), place(m.place))).collect();
         placements.sort_by_key(|(number, _)| std::cmp::Reverse(*number));
         self.renderer.frame(&placements, step)
+    }
+}
+
+fn felt(reaction: Reaction) -> ambit::Reaction {
+    match reaction {
+        Reaction::Enjoy => ambit::Reaction::Enjoy,
+        Reaction::Notice => ambit::Reaction::Notice,
+        Reaction::Dislike => ambit::Reaction::Dislike,
+        Reaction::Ask => ambit::Reaction::Ask,
+        Reaction::Wonder => ambit::Reaction::Wonder,
+        Reaction::Relax => ambit::Reaction::Relax,
     }
 }
 
@@ -272,20 +292,33 @@ mod tests {
         drop(show);
 
         // The same time has passed for all of these, so only what was asked for makes a difference.
-        let run = |actor: &Actor, ask: fn(&mut Cast, Instant)| {
+        let run = |actor: &Actor, ask: &dyn Fn(&mut Cast, Instant)| {
             let mut show = Show::new();
             let actors = std::slice::from_ref(actor);
             show.frames(actors, 1);
             ask(&mut show.cast, show.now);
             (show.frames(actors, 15), show.cast.members[0].waiting.is_some())
         };
-        let (without, _) = run(&own, |_, _| {});
-        let (nods, waiting) = run(&own, |cast, now| cast.play(Place::Own, "SlowNod", now));
+        let (without, _) = run(&own, &|_, _| {});
+        let (nods, waiting) = run(&own, &|cast, now| cast.play(Place::Own, "SlowNod".into(), now));
         assert_ne!(nods, without);
         assert!(!waiting);
-        let (turned, _) = run(&own, |cast, _| cast.pose(Place::Own, (-30.0, 0.0), false).unwrap());
+        // What it feels looks like the motion that suits it.
+        let feels = |gesture: Gesture| run(&own, &|cast, now| cast.play(Place::Own, gesture, now)).0;
+        for (reaction, strength, motion) in [
+            (Reaction::Enjoy, 0.59, "EyeSmile"),
+            (Reaction::Enjoy, 0.6, "PerkLittleHop"),
+            (Reaction::Notice, 1.0, "DoubleBlink"),
+            (Reaction::Dislike, 1.0, "LittleShiver"),
+            (Reaction::Ask, 0.0, "PerkLittleHop"),
+            (Reaction::Wonder, 1.0, "CuriousTilt"),
+            (Reaction::Relax, 1.0, "SquishAndStretch"),
+        ] {
+            assert!(feels(Gesture::Reacts(reaction, strength)) == feels(motion.into()), "{motion}");
+        }
+        let (turned, _) = run(&own, &|cast, _| cast.pose(Place::Own, (-30.0, 0.0), false).unwrap());
         assert_ne!(turned, without);
-        let (dozing, _) = run(&own, |cast, _| cast.pose(Place::Own, (0.0, 0.0), true).unwrap());
+        let (dozing, _) = run(&own, &|cast, _| cast.pose(Place::Own, (0.0, 0.0), true).unwrap());
         assert_ne!(dozing, without);
         let look = |hair: &str| Look {
             version: 2,
@@ -296,7 +329,7 @@ mod tests {
             accessories: Default::default(),
         };
         let bob = Actor { look: Some(look("hair-bob@1")), ..own.clone() };
-        let (dressed, _) = run(&bob, |_, _| {});
+        let (dressed, _) = run(&bob, &|_, _| {});
         assert!(dressed != without);
         // It can be changed and taken off again, and one that this app does not know leaves the mascot as it was.
         let mut show = Show::new();
@@ -305,18 +338,18 @@ mod tests {
         assert!(seen[0] != seen[1]);
         drop(show);
         let unknown = Actor { look: Some(look("hair-of-tomorrow@1")), ..own.clone() };
-        assert_eq!(run(&unknown, |_, _| {}).0, without);
+        assert_eq!(run(&unknown, &|_, _| {}).0, without);
         // An accessory shows, in the color that was chosen for it, and one of tomorrow does not.
         let wears = |asset: &str, color: Option<&str>| {
             let materials = color.map(|color| ("Main".into(), Material { color: color.into() })).into_iter().collect();
             let accessories = [("headwear".into(), Accessory { asset: asset.into(), materials })].into();
             let actor = Actor { look: Some(Look { accessories, ..look("hair-bob@1") }), ..own.clone() };
-            run(&actor, |_, _| {}).0
+            run(&actor, &|_, _| {}).0
         };
         let (red, green) = (wears("beanie", None), wears("beanie", Some("#7cb56b")));
         assert!(red != dressed && green != dressed && red != green);
         assert_eq!(wears("hat-of-tomorrow", None), without);
         let thinking = Actor { thinking: true, ..own.clone() };
-        assert_ne!(run(&thinking, |cast, _| cast.pose(Place::Own, (0.0, 0.0), true).unwrap()).0, dozing);
+        assert_ne!(run(&thinking, &|cast, _| cast.pose(Place::Own, (0.0, 0.0), true).unwrap()).0, dozing);
     }
 }

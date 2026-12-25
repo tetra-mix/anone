@@ -145,7 +145,7 @@ impl Director {
                 self.sign(place, Sign::Sweat, now, BREATHES);
                 self.glance(place, Toward::Person, now + GETS_UP, GLIMPSE);
                 if !self.still {
-                    self.beat(now + BREATHES, place, "SquishAndStretch");
+                    self.react(now + BREATHES, place, Reaction::Relax);
                 }
             }
         }
@@ -205,7 +205,7 @@ mod tests {
             flattest = play.director.body(Own).stretch().min(flattest);
         }
         assert!(flattest < 0.85, "{flattest}");
-        assert!(play.goes_on(3000).contains(&(Own, "SquishAndStretch")));
+        assert!(play.goes_on(3000).contains(&(Own, "Relax")));
         assert_eq!((play.yaw(Own), play.director.shift(Own, play.now()).1), (0.0, 0.0));
     }
 

@@ -211,6 +211,7 @@ Windows だけ二つなのは、Ambit の描画に要る `WS_EX_NOREDIRECTIONBIT
 |---|---|
 | 個体が増えた・減った | `anr_load` / `anr_unload`（世代を上げる） |
 | 仕草、考え中 | `anr_apply`（`ANR_PLAY`、`ANR_ACTIVITY`）。すぐ始められない仕草は 2 秒まで待つ |
+| 手への反応 | `anr_react`。うれしい、気づいた、いや、もっと、あれ、ひと息、のどれかと、表に出やすさを渡す。どの仕草で見せるかは Ambit が決める |
 | 向き | `anr_face`。仕草の間も保たれる |
 | 位置と毎フレーム | `anr_frame` |
 | ピン | まだ手前の絵で、動く顔とずれないように名札に付ける。Ambit にピンのモデルができたら `ANR_EQUIP` に替える |
