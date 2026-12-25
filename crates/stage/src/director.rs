@@ -268,10 +268,14 @@ impl Director {
             self.held = None;
             self.farewell = false;
         }
+        if changed && self.own.is_some() && self.guest.is_some() && !self.hushed {
+            // The guest may have gone for a walk when it was alone here.
+            self.errand = Some(Errand::Home);
+        }
         if had_guest && self.guest.is_none() && self.has(Place::Own, Habit::LookAfter) {
             self.glance(Place::Own, Toward::Other, now, LINGERS);
         }
-        self.notice_topics(scene);
+        self.notice_topics(scene, now);
 
         // One that thinks about an answer has the person waiting for it, or reading it.
         let thinks = scene.actors.iter().find(|a| a.thinking).map(|a| a.place).or(answers);
@@ -425,22 +429,49 @@ impl Director {
     }
 
     /// Looks for what a guest could talk about.
-    fn notice_topics(&mut self, scene: &Scene) {
+    fn notice_topics(&mut self, scene: &Scene, now: Instant) {
         let guest = scene.actors.iter().find(|a| a.place == Place::Guest);
         let (Some(actor), Some(member)) = (guest, &mut self.guest) else { return };
         if std::mem::replace(&mut member.has_pin, actor.pin.is_some()) != actor.pin.is_some() && actor.pin.is_some() {
             self.room.happens(Place::Guest, Topic::Pin);
         }
+        let mut leaves = false;
         let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         if !self.farewell && actor.leaves_at.is_some_and(|at| at - clock <= LEAVES_SOON) {
             self.farewell = true;
+            leaves = true;
+        }
+        if !leaves {
+        } else if self.own.is_some() {
             self.room.happens(Place::Guest, Topic::LeavesSoon);
+        } else if !self.hushed {
+            self.say(Place::Guest, lines::LEAVES, false, now);
+        }
+    }
+
+    /// A guest that finds only the cushion.
+    fn miss_the_host(&mut self, now: Instant) {
+        self.beat(now, Place::Guest, "Peek");
+        self.beat(now + ms(2000), Place::Guest, "LookAround");
+        self.glance(Place::Guest, Toward::Other, now + ms(4500), LINGERS);
+        self.busy_until = Some(now + ms(4500));
+        if !self.hushed {
+            self.say(Place::Guest, lines::NOBODY_HOME, false, now + ms(3000));
         }
     }
 
     fn enter(&mut self, place: Place, entrance: Entrance, now: Instant) {
         match entrance {
+            Entrance::FirstVisit | Entrance::VisitAgain if self.own.is_none() => self.miss_the_host(now),
             Entrance::Born => self.wake(place, now),
+            Entrance::CameHome if self.guest.is_some() => {
+                self.room.happens(place, Topic::CameBack);
+                self.beat(now, place, "PerkLittleHop");
+                self.beat(now + FOLLOWS, Place::Guest, "Wave");
+                self.glance(place, Toward::Other, now, GLANCES);
+                self.glance(Place::Guest, Toward::Other, now + FOLLOWS, GLANCES);
+                self.busy_until = Some(now + ms(2700));
+            }
             Entrance::CameHome => self.beat(now, place, "SlowNod"),
             Entrance::SetsOut => {
                 self.stop_moving();
@@ -454,13 +485,11 @@ impl Director {
             Entrance::FirstVisit => {
                 self.room.happens(place, Topic::FirstVisit);
                 self.beat(now, place, "Peek");
-                if self.own.is_some() {
-                    self.steps_out = (!self.still).then_some(now + LOOKS_OUT);
-                    if self.has(Place::Own, Habit::ShyOfStrangers) {
-                        self.glances(Place::Own, now + LOOKS_OUT, &SHY);
-                    } else if self.heeded.is_none_or(|(heeded, _)| heeded != Place::Own) {
-                        self.beat(now + LOOKS_OUT, Place::Own, "LookAround");
-                    }
+                self.steps_out = (!self.still).then_some(now + LOOKS_OUT);
+                if self.has(Place::Own, Habit::ShyOfStrangers) {
+                    self.glances(Place::Own, now + LOOKS_OUT, &SHY);
+                } else if self.heeded.is_none_or(|(heeded, _)| heeded != Place::Own) {
+                    self.beat(now + LOOKS_OUT, Place::Own, "LookAround");
                 }
                 if self.has(place, Habit::ShyOfStrangers) {
                     self.glances(place, now + LOOKS_OUT + STEPS_OUT, &SHY);
@@ -588,7 +617,11 @@ impl Director {
     }
 
     fn walkers(&self) -> &'static [Place] {
-        if self.guest.is_some() { &BOTH } else { &[Place::Own] }
+        match (&self.own, &self.guest) {
+            (Some(_), Some(_)) => &BOTH,
+            (None, Some(_)) => &[Place::Guest],
+            _ => &[Place::Own],
+        }
     }
 
     /// What comes a moment after something else.
@@ -676,13 +709,14 @@ impl Director {
     }
 
     fn plan(&self, now: Instant) -> Option<Trip> {
-        self.own.as_ref()?;
+        self.own.as_ref().or(self.guest.as_ref())?;
         Trip::plan(self.ground?, self.walkers(), self.trips, now)
     }
 
     /// Ends a trip that is over, and begins one that is due.
     fn travel(&mut self, now: Instant) {
-        if self.trip.take_if(|trip| trip.is_over(now)).is_some() && self.sets_off.is_none() && self.guest.is_some() {
+        if self.trip.take_if(|trip| trip.is_over(now)).is_some() && self.sets_off.is_none() && self.walkers().len() > 1
+        {
             for place in BOTH {
                 self.beat(now + ms(500), place, "EyeSmile");
             }
@@ -917,6 +951,39 @@ mod tests {
         play.scene.actors.push(actor(Guest, 2, Some(Entrance::FirstVisit)));
         assert_eq!(play.goes_on(3000), [(Guest, "Peek")]);
         assert_eq!(play.yaw(Own), 0.0);
+    }
+
+    #[test]
+    fn a_guest_that_nobody_is_home_for_lives_as_if_it_were_home() {
+        let alone = |mascot| Play::new(vec![actor(Guest, mascot, Some(Entrance::VisitAgain))]);
+        let mut play = alone(1);
+        play.goes_on(6000);
+        assert_eq!(play.heard, [(Guest, lines::NOBODY_HOME)]);
+        assert!(play.yaw(Guest) > 0.0, "it looks at the cushion");
+
+        let mut play = find(alone, |play| play.x < 900.0);
+        // Then the own one comes home, where the guest is. They greet each other, and go back together.
+        play.goes_on(20_000);
+        let away = play.x;
+        play.scene.actors.push(actor(Own, 500, Some(Entrance::CameHome)));
+        assert!(play.goes_on(1000).contains(&(Guest, "Wave")));
+        assert_eq!(play.x, away);
+        assert!(play.waits_for(|play| play.x == play.home));
+        let meets = |mascot| {
+            let mut play = alone(mascot);
+            play.goes_on(20_000);
+            play.scene.actors.push(actor(Own, mascot + 500, Some(Entrance::CameHome)));
+            play
+        };
+        find(meets, |play| play.heard.contains(&(Own, "あ、来てたの？")));
+    }
+
+    #[test]
+    fn a_guest_that_is_alone_says_that_it_leaves() {
+        let mut play = Play::new(vec![actor(Guest, 1, None)]);
+        play.scene.actors[0].leaves_at = Some(0);
+        play.goes_on(3000);
+        assert_eq!(play.heard, [(Guest, lines::LEAVES)]);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use anone_behavior::Heard;
 use anone_core::{Scene, types::Deed};
 use std::{
     path::PathBuf,
+    rc::Rc,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -59,6 +60,9 @@ pub struct Wishes {
 /// The window, and all that is in it.
 pub struct Stage {
     window: Window,
+    /// What the own mascot has left stays where it is, and a guest may walk away from it. So it gets a window of its own then.
+    cushion: Option<Left>,
+    tell: Rc<dyn Fn(Event)>,
     painter: Painter,
     speech: Speech,
     scene: Scene,
@@ -79,6 +83,9 @@ pub struct Stage {
     artist: crate::artist::Artist,
 }
 
+/// How long the system may take to report a move.
+const REPORTED: Duration = Duration::from_secs(1);
+
 /// A move of the window that is not from the person. The system may report it a little later.
 #[cfg(feature = "ambit")]
 struct Way {
@@ -86,6 +93,15 @@ struct Way {
     to: f64,
     y: f64,
     until: Instant,
+}
+
+/// The window with nothing but the cushion.
+struct Left {
+    window: Window,
+    painted: Painted,
+    place: (f64, f64),
+    /// Until when the system may still report where it was before.
+    settles: Instant,
 }
 
 /// What the overlay was painted from.
@@ -101,7 +117,8 @@ struct Painted {
 impl Stage {
     /// `tell` is called on the main thread, and must not call back right away.
     pub fn new(options: Options, tell: impl Fn(Event) + 'static) -> Result<Self, String> {
-        let window = Window::new(Box::new(tell))?;
+        let tell: Rc<dyn Fn(Event)> = Rc::new(tell);
+        let window = open(&tell)?;
         if let Some((x, y)) = options.position {
             window.move_to(x, y);
         }
@@ -111,6 +128,8 @@ impl Stage {
         let Frame { x, y, .. } = window.frame();
         Ok(Self {
             window,
+            cushion: None,
+            tell,
             painter: Painter::new(),
             speech: Speech::default(),
             scene: Scene::default(),
@@ -151,7 +170,9 @@ impl Stage {
     pub fn moved(&mut self) -> Option<(f64, f64)> {
         self.moved.filter(|at| at.elapsed() >= SETTLED)?;
         self.moved = None;
-        self.home = self.place;
+        if self.cushion.is_none() {
+            self.home = self.place;
+        }
         Some(self.home)
     }
 
@@ -178,6 +199,7 @@ impl Stage {
             self.scene = scene.clone();
         }
         if wishes.put_away || self.scene == Scene::default() {
+            self.cushion = None;
             if self.shown {
                 self.window.hide();
                 // Or it would be there for a moment when the window comes back.
@@ -199,7 +221,10 @@ impl Stage {
             self.shown = true;
         }
 
-        let mut pauses = [None; 5];
+        if self.scene.actors.is_empty() {
+            self.go_home();
+        }
+        let mut pauses = [None; 6];
         #[cfg(feature = "ambit")]
         {
             let is_ours = wishes.writing || wishes.heed.is_some_and(|heed| heed.at.elapsed() < WITH_THEM);
@@ -214,8 +239,12 @@ impl Stage {
         }
         let Frame { x, y, .. } = self.window.frame();
         if self.place != (x, y) {
-            self.place = (x, y);
+            let before = std::mem::replace(&mut self.place, (x, y));
             if !self.goes_there_itself(x, y) {
+                // Whoever moves the guest moves the place where it is at home meanwhile.
+                if self.cushion.is_some() {
+                    self.home = (self.home.0 + x - before.0, self.home.1 + y - before.1);
+                }
                 self.moved = Some(Instant::now());
                 #[cfg(feature = "ambit")]
                 self.artist.disturb();
@@ -223,6 +252,7 @@ impl Stage {
         }
         #[cfg(feature = "ambit")]
         self.go();
+        pauses[5] = self.keep_cushion(wishes.asked);
         pauses[1] = self.moved.map(|_| SETTLED);
         pauses[2] = self.window.follow_pointer().then_some(LOOK);
         pauses[3] = wishes.asked.and_then(|at| TELLS.checked_sub(at.elapsed()));
@@ -248,7 +278,6 @@ impl Stage {
     /// Takes the window along with the mascots.
     #[cfg(feature = "ambit")]
     fn go(&mut self) {
-        const REPORTED: Duration = Duration::from_secs(1);
         let Some(x) = self.artist.x().map(|x| x * self.window.units()) else { return };
         let now = Instant::now();
         let (from, y) = match &self.way {
@@ -261,7 +290,7 @@ impl Stage {
         self.way = Some(Way { from, to: x, y, until: now + REPORTED });
     }
 
-    /// Where the mascots may go. None while there is something in the window that is to be read.
+    /// Where the mascots may go. None while the person moves the window.
     #[cfg(feature = "ambit")]
     fn ground(&self) -> Option<Ground> {
         /// How far they go from home, along the bottom of the screen and higher up.
@@ -269,7 +298,7 @@ impl Stage {
         const NEAR: f64 = 130.0;
         /// This close to the bottom is at the bottom.
         const BOTTOM: f64 = 60.0;
-        if self.scene.cushion.is_some() || self.moved.is_some() {
+        if self.moved.is_some() {
             return None;
         }
         let (frame, area, units) = self.surroundings();
@@ -288,6 +317,68 @@ impl Stage {
         })
     }
 
+    /// Whether the cushion lies somewhere without its mascot, but with a guest beside it.
+    fn is_left(&self) -> bool {
+        self.scene.cushion.is_some() && !self.scene.actors.is_empty()
+    }
+
+    /// A guest may have left from somewhere else, and so may the own mascot. What stays is at home.
+    fn go_home(&mut self) {
+        #[cfg(feature = "ambit")]
+        if self.moved.is_none() && self.place != self.home {
+            let (x, y) = self.home;
+            self.window.move_to(x, y);
+            let from = std::mem::replace(&mut self.place, self.home).0;
+            self.way = Some(Way { from, to: x, y, until: Instant::now() + REPORTED });
+        }
+    }
+
+    /// Shows the cushion at home while a guest goes about. Says when to look at it again.
+    fn keep_cushion(&mut self, asked: Option<Instant>) -> Option<Duration> {
+        if !self.is_left() {
+            self.cushion = None;
+            return None;
+        }
+        let painted = |scale| Painted {
+            scene: Scene { actors: Vec::new(), cushion: self.scene.cushion.clone() },
+            words: None,
+            asked: is_asked(asked),
+            scale,
+            bodies: false,
+        };
+        let paint = |window: &Window, painted: &Painted| {
+            window.set_overlay(self.painter.paint(&painted.scene, None, painted.asked, painted.scale, false));
+        };
+        let now = Instant::now();
+        let Some(left) = &mut self.cushion else {
+            let window = open(&self.tell).inspect_err(|error| eprintln!("the cushion got no window: {error}")).ok()?;
+            window.move_to(self.home.0, self.home.1);
+            let painted = painted(window.scale());
+            paint(&window, &painted);
+            window.show();
+            // Some window managers find a place of their own for a window that comes up.
+            window.move_to(self.home.0, self.home.1);
+            self.cushion = Some(Left { window, painted, place: self.home, settles: now + REPORTED });
+            return Some(LOOK);
+        };
+        let wanted = painted(left.window.scale());
+        if left.painted != wanted {
+            paint(&left.window, &wanted);
+            left.painted = wanted;
+        }
+        if left.place != self.home {
+            left.window.move_to(self.home.0, self.home.1);
+            (left.place, left.settles) = (self.home, now + REPORTED);
+        }
+        let Frame { x, y, .. } = left.window.frame();
+        if left.place != (x, y) && now >= left.settles {
+            // The person has moved it, and that is where the mascots are at home.
+            (left.place, self.home) = ((x, y), (x, y));
+            self.moved = Some(now);
+        }
+        left.window.follow_pointer().then_some(LOOK)
+    }
+
     /// An answer to the person comes before what the mascots say to each other.
     fn words(&mut self) -> Option<Words> {
         if let Some((place, text)) = self.speech.tick(&self.scene, &self.painter, Instant::now()) {
@@ -303,9 +394,9 @@ impl Stage {
 
     fn paint(&mut self, asked: Option<Instant>) {
         let wanted = Painted {
-            scene: self.scene.clone(),
+            scene: Scene { cushion: self.scene.cushion.clone().filter(|_| !self.is_left()), ..self.scene.clone() },
             words: self.words(),
-            asked: asked.is_some_and(|at| at.elapsed() < TELLS),
+            asked: is_asked(asked),
             scale: self.window.scale(),
             #[cfg(feature = "ambit")]
             bodies: self.artist.has_given_up(),
@@ -323,6 +414,15 @@ impl Stage {
             self.painted = Some(wanted);
         }
     }
+}
+
+fn open(tell: &Rc<dyn Fn(Event)>) -> Result<Window, String> {
+    let tell = tell.clone();
+    Window::new(Box::new(move |event| tell(event)))
+}
+
+fn is_asked(at: Option<Instant>) -> bool {
+    at.is_some_and(|at| at.elapsed() < TELLS)
 }
 
 fn is_on_screen(window: &Window) -> bool {

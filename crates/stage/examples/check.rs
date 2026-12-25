@@ -1,7 +1,7 @@
 //! Opens the window with two mascots, takes hold of the real mouse and looks at what arrives. `check <picture.png>` also
 //! lets the screenshot command of the system make a picture of the screen.
 
-use anone_core::{Actor, Place, Scene, types::Pin};
+use anone_core::{Actor, Cushion, Place, Scene, types::Pin};
 use anone_stage::{Event, Frame, Options, Stage, Target, Wishes};
 use enigo::{
     Button, Coordinate,
@@ -9,8 +9,10 @@ use enigo::{
     Enigo, Mouse, Settings,
 };
 use std::{
+    cell::RefCell,
     collections::VecDeque,
     process::Command,
+    rc::Rc,
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -49,17 +51,24 @@ fn scene() -> Scene {
 /// Where the pointer goes, in logical pixels from the top left of the window.
 const OWN: (f64, f64) = (247.0, 180.0);
 const GUEST: (f64, f64) = (83.0, 180.0);
+const CUSHION: (f64, f64) = (247.0, 235.0);
 const BETWEEN: (f64, f64) = (165.0, 150.0);
 const DRAG: (i32, i32) = (-200, -150);
 
 type Step = Box<dyn FnOnce(&mut Enigo, Frame)>;
+
+/// The own mascot goes out, and the guest stays.
+fn go_out(scene: &mut Scene) {
+    scene.actors.remove(0);
+    scene.cushion = Some(Cushion { host_name: "アキ".into(), called: None });
+}
 
 fn point(frame: Frame, (x, y): (f64, f64)) -> (i32, i32) {
     let units = frame.width / 330.0;
     ((frame.x + x * units).round() as i32, (frame.y + y * units).round() as i32)
 }
 
-fn steps(picture: Option<String>) -> VecDeque<Step> {
+fn steps(picture: Option<String>, scene: Rc<RefCell<Scene>>) -> VecDeque<Step> {
     let go = |at| -> Step {
         Box::new(move |mouse, frame| {
             let (x, y) = point(frame, at);
@@ -81,6 +90,11 @@ fn steps(picture: Option<String>) -> VecDeque<Step> {
         }));
     }
     steps.push_back(button(Release));
+    // The cushion is in a window of its own then.
+    let wait = || -> Step { Box::new(|_, _| {}) };
+    steps.extend([wait(), wait()]);
+    steps.push_back(Box::new(move |_, _| go_out(&mut scene.borrow_mut())));
+    steps.extend([wait(), wait(), go(CUSHION), button(Press), button(Release)]);
     steps
 }
 
@@ -131,12 +145,12 @@ fn main() {
     #[cfg(not(feature = "ambit"))]
     let catalog = Default::default();
     let mut stage = Stage::new(Options { catalog, position: None }, move |event| tell.send(event).unwrap()).unwrap();
-    let scene = scene();
+    let scene = Rc::new(RefCell::new(scene()));
     let start = stage.window().frame();
     println!("the window is at {start:?} on {:?}", stage.window().areas());
 
     let mut mouse = Enigo::new(&Settings::default()).unwrap();
-    let mut steps = steps(std::env::args().nth(1));
+    let mut steps = steps(std::env::args().nth(1), scene.clone());
     let mut clicks = Vec::new();
     let mut next = Instant::now() + Duration::from_secs(3);
     let mut tick = Instant::now();
@@ -152,8 +166,9 @@ fn main() {
             _ => return,
         }
         if Instant::now() >= tick {
-            tick = Instant::now() + stage.tick(&scene, Wishes::default()).unwrap_or(Duration::from_secs(1));
+            tick = Instant::now() + stage.tick(&scene.borrow(), Wishes::default()).unwrap_or(Duration::from_secs(1));
         }
+        stage.moved();
         clicks.extend(told.try_iter().filter(|event| *event != Event::Changed));
         let now = Instant::now();
         if now >= next {
@@ -178,7 +193,7 @@ fn finish(clicks: &[Event], through: usize, start: Frame, end: Frame) {
     let mascot = |id: u128| Event::Click(Target::Mascot(Uuid::from_u128(id << 120)));
     let moved = (end.x - start.x, end.y - start.y);
     println!("clicks: {clicks:?}, through: {through}, moved by {moved:?}");
-    let right = clicks == [mascot(1), mascot(2)] && through == 1;
+    let right = clicks == [mascot(1), mascot(2), Event::Click(Target::Cushion)] && through == 1;
     let near = |a: f64, b: i32| (a - f64::from(b)).abs() <= 12.0;
     if !right || !near(moved.0, DRAG.0) || !near(moved.1, DRAG.1) {
         println!("FAIL");

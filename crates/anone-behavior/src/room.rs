@@ -28,6 +28,8 @@ pub enum Topic {
     /// The person at this PC has given the guest a pin.
     Pin,
     LeavesSoon,
+    /// The own mascot comes home, and finds a guest there.
+    CameBack,
     /// The number goes up with each game.
     Played {
         count: usize,
@@ -159,6 +161,11 @@ impl Room {
         self.seat(place).as_mut().map(|(_, mind)| mind)
     }
 
+    /// The one who has the place to itself.
+    fn alone(&self) -> Option<Place> {
+        BOTH.into_iter().find(|place| self.mind(*place).is_some() && self.mind(other(*place)).is_none())
+    }
+
     fn is_shared(&self) -> bool {
         self.own.is_some() && self.guest.is_some()
     }
@@ -288,9 +295,11 @@ impl Room {
             }
             self.happens(first, topic);
         }
-        if let Some(mind) = self.mind_mut(Place::Own).filter(|mind| mind.activity() == Activity::Wander) {
+        if let Some(place) = self.alone()
+            && let Some(mind) = self.mind_mut(place).filter(|mind| mind.activity() == Activity::Wander)
+        {
             let next = mind.arrives();
-            acts.push(Act::Begins(Place::Own, next));
+            acts.push(Act::Begins(place, next));
             self.mutter(Activity::Wander, acts);
         }
     }
@@ -354,12 +363,10 @@ impl Room {
 
     fn mutter(&mut self, about: Activity, acts: &mut Vec<Act>) {
         let [last, before] = self.muttered;
-        if self.is_shared() || last < steps(MUTTERS) || before < steps(HOUR) {
-            return;
-        }
-        if self.mind_mut(Place::Own).is_some_and(Mind::mutters) {
+        let Some(place) = self.alone().filter(|_| last >= steps(MUTTERS) && before >= steps(HOUR)) else { return };
+        if self.mind_mut(place).is_some_and(Mind::mutters) {
             self.muttered = [0, last];
-            acts.push(Act::Mutters(Place::Own, about));
+            acts.push(Act::Mutters(place, about));
         }
     }
 
@@ -380,12 +387,11 @@ impl Room {
             let free = shared && self.talk.is_none() && !around.is_loud && around.heeded.is_none() && !around.is_hushed;
             let awake = |room: &Self| room.mind(other(place)).is_some_and(|mind| mind.activity() != Activity::Rest);
             let chances = Chances {
-                together: shared,
+                // A guest that nobody is home for stays by the cushion.
+                together: shared || (place == Place::Guest && !around.is_away),
                 speak: free && self.quiet == 0 && !around.is_typing,
                 play: free && self.quiet == 0 && !around.is_still && !around.is_typing && awake(self),
-                wander: around.roams.filter(|_| {
-                    !shared && place == Place::Own && !around.is_still && !around.is_loud && !around.is_hushed
-                }),
+                wander: around.roams.filter(|_| !shared && !around.is_still && !around.is_loud && !around.is_hushed),
                 away: around.is_away,
                 hushed: around.is_hushed,
             };
