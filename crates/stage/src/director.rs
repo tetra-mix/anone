@@ -38,6 +38,8 @@ const REST: f32 = 14.0;
 const AHEAD: f32 = 40.0;
 const WATCH: f32 = 34.0;
 const AWAY: f32 = 40.0;
+/// Degrees to the side and up or down that Ambit can turn a mascot. It refuses to draw one that is turned further.
+const FARTHEST: (f32, f32) = (45.0, 15.0);
 
 /// How long a mascot goes on looking at the person after the last sign of them.
 const HEEDS: Duration = Duration::from_secs(20);
@@ -1023,7 +1025,9 @@ impl Director {
             return face;
         }
         let gaze = self.member(place).map_or((0.0, 0.0), |member| member.gaze.at);
-        let strays = |(right, down): (f32, f32)| (right + gaze.0, down + gaze.1);
+        let strays = |(right, down): (f32, f32)| {
+            ((right + gaze.0).clamp(-FARTHEST.0, FARTHEST.0), (down + gaze.1).clamp(-FARTHEST.1, FARTHEST.1))
+        };
         match (self.regards(place), mind.activity()) {
             (Some(Toward::Person), _) => (0.0, 0.0),
             (Some(Toward::Up), _) => (0.0, -12.0),

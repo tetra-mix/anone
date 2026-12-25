@@ -222,6 +222,8 @@ mod tests {
                     play.step();
                     let gaze = play.director.member(Own).unwrap().gaze.at;
                     assert!(gaze.0.abs() <= 20.0 && gaze.1.abs() <= 9.0);
+                    let face = play.director.face(Own);
+                    assert!(face.0.abs() <= FARTHEST.0 && face.1.abs() <= FARTHEST.1, "{face:?}");
                     turns += usize::from(std::mem::replace(&mut last, gaze) != gaze);
                 }
             }
