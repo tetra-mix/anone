@@ -7,7 +7,7 @@ use anone_behavior::Heard;
 use anone_core::{Place, Scene};
 use std::{
     path::PathBuf,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const IDLE: Duration = Duration::from_millis(66);
@@ -56,7 +56,10 @@ struct Picture {
 
 impl Artist {
     pub fn new(catalog: PathBuf) -> Self {
-        Self { catalog, picture: None, director: Director::default(), failures: 0, retry_at: None }
+        let mut director = Director::default();
+        let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
+        director.begins_with(clock as usize % 10_000);
+        Self { catalog, picture: None, director, failures: 0, retry_at: None }
     }
 
     /// After several failures in a row, someone else has to draw the mascots.
@@ -288,7 +291,12 @@ impl Picture {
             Rect { x, y, width: edge(left + SIDE) - x, height: edge(top + SIDE) - y }
         };
         let step = self.drawn.map_or(Duration::ZERO, |drawn| now - drawn);
-        match self.cast.draw(place, step, now) {
+        let props = director.props(now).into_iter().map(|prop| {
+            let (left, top) = (prop.at.0 - prop.side / 2.0, prop.at.1 - prop.side / 2.0);
+            let (x, y) = (edge(left), edge(top));
+            (prop, Rect { x, y, width: edge(left + prop.side) - x, height: edge(top + prop.side) - y })
+        });
+        match self.cast.draw(place, &props.collect::<Vec<_>>(), step, now) {
             Ok(()) => window.show_picture(self.cast.renderer())?,
             Err(Error::NoTarget) => {}
             Err(error) => return Err(error),
