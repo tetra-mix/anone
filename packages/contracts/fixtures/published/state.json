@@ -1,0 +1,164 @@
+{
+  "protocol": 1,
+  "revision": 12,
+  "serverTime": 1798144200000,
+  "me": {
+    "userId": "00000002-0000-4000-8000-000000000000",
+    "name": "レン",
+    "mascotId": "00000004-0000-4000-8000-000000000000",
+    "mascotName": "ポポ",
+    "look": null,
+    "nature": {
+      "shifts": {
+        "extraversion": 0,
+        "openness": 0,
+        "agreeableness": 0,
+        "neuroticism": 0,
+        "conscientiousness": 0
+      },
+      "habits": []
+    },
+    "restUntil": null,
+    "fondness": "close",
+    "loose": true
+  },
+  "friends": [
+    {
+      "userId": "00000001-0000-4000-8000-000000000000",
+      "name": "アキ",
+      "mascotId": "00000003-0000-4000-8000-000000000000",
+      "mascotName": "ミモ",
+      "receive": "auto",
+      "note": null
+    }
+  ],
+  "visits": [
+    {
+      "id": "00000005-0000-4000-8000-000000000000",
+      "mascotId": "00000003-0000-4000-8000-000000000000",
+      "mascotName": "ミモ",
+      "look": {
+        "version": 2,
+        "characterId": "human-v1",
+        "parts": {
+          "hair": "hair-bob@1",
+          "nose": null
+        },
+        "morphs": {
+          "faceWidth": 0.4
+        },
+        "materials": {
+          "hair": {
+            "color": "#5a4238"
+          }
+        }
+      },
+      "nature": {
+        "shifts": {
+          "extraversion": 0,
+          "openness": 0,
+          "agreeableness": 4,
+          "neuroticism": -4,
+          "conscientiousness": 0
+        },
+        "habits": [
+          "look_up"
+        ]
+      },
+      "ownerId": "00000001-0000-4000-8000-000000000000",
+      "ownerName": "アキ",
+      "hostId": "00000002-0000-4000-8000-000000000000",
+      "hostName": "レン",
+      "state": "active",
+      "note": "紙飛行機の続き、気になってるんだって",
+      "deadline": 1798146000000,
+      "called": null,
+      "reason": null,
+      "pin": "paper-plane",
+      "version": 4,
+      "bond": "close",
+      "reply": null,
+      "loose": false
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000000",
+      "mascotId": "00000003-0000-4000-8000-000000000000",
+      "mascotName": "ミモ",
+      "look": {
+        "version": 2,
+        "characterId": "human-v1",
+        "parts": {
+          "hair": "hair-bob@1",
+          "nose": null
+        },
+        "morphs": {
+          "faceWidth": 0.4
+        },
+        "materials": {
+          "hair": {
+            "color": "#5a4238"
+          }
+        }
+      },
+      "nature": {
+        "shifts": {
+          "extraversion": 0,
+          "openness": 0,
+          "agreeableness": 4,
+          "neuroticism": -4,
+          "conscientiousness": 0
+        },
+        "habits": [
+          "look_up"
+        ]
+      },
+      "ownerId": "00000001-0000-4000-8000-000000000000",
+      "ownerName": "アキ",
+      "hostId": "00000002-0000-4000-8000-000000000000",
+      "hostName": "レン",
+      "state": "closed",
+      "note": null,
+      "deadline": 1798146000000,
+      "called": null,
+      "reason": "went_home",
+      "pin": null,
+      "version": 6,
+      "bond": "close",
+      "reply": null,
+      "loose": false
+    }
+  ],
+  "memories": [
+    {
+      "visitId": "00000006-0000-4000-8000-000000000000",
+      "mascotId": "00000003-0000-4000-8000-000000000000",
+      "mascotName": "ミモ",
+      "giverId": "00000002-0000-4000-8000-000000000000",
+      "giverName": "レン",
+      "ownerId": "00000001-0000-4000-8000-000000000000",
+      "pin": "star",
+      "worn": true,
+      "at": 1798140000000
+    }
+  ],
+  "tales": [
+    {
+      "visitId": "00000005-0000-4000-8000-000000000000",
+      "kind": "played",
+      "hostName": "アキ",
+      "hostMascotName": "ミモ",
+      "text": null,
+      "asked": false,
+      "at": 1798144200000
+    },
+    {
+      "visitId": "00000005-0000-4000-8000-000000000000",
+      "kind": "message",
+      "hostName": "アキ",
+      "hostMascotName": "ミモ",
+      "text": "また来てね",
+      "asked": false,
+      "at": 1798144200000
+    }
+  ]
+}

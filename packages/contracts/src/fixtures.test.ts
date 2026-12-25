@@ -36,3 +36,22 @@ test.each(Object.entries(schemas))('%s.json matches its schema', (name, schema) 
   const value = JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'))
   expect(schema.parse(value)).toEqual(value)
 })
+
+const read = (path: string) => JSON.parse(readFileSync(new URL(`../fixtures/${path}.json`, import.meta.url), 'utf8'))
+
+/** Everything that `old` has is still there, as the same kind of thing. */
+function expectStillThere(now: unknown, old: unknown, path: string) {
+  if (old === null) return
+  if (Array.isArray(old)) {
+    if (old.length) expectStillThere((now as unknown[])[0], old[0], `${path}[0]`)
+  } else if (typeof old === 'object') {
+    for (const [key, value] of Object.entries(old!)) expectStillThere((now as Record<string, unknown>)?.[key], value, `${path}.${key}`)
+  } else expect(typeof now, path).toBe(typeof old)
+}
+
+// An app is not updated together with the server. If this fails, PROTOCOL has to go up, and the published files are to be made new.
+test.each(Object.entries(schemas))('%s: the versions out there still understand each other', (name, schema) => {
+  const published = read(`published/${name}`)
+  expect(schema.parse(published)).toEqual(published)
+  expectStillThere(read(name), published, name)
+})

@@ -2,7 +2,7 @@ use crate::{
     room::Topic,
     traits::{Traits, habits},
 };
-use anone_core::types::{Bond, Habit, Nature};
+use anone_core::types::{Bond, Habit, Mood, Nature};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -28,6 +28,22 @@ pub struct Drives {
 impl Default for Drives {
     fn default() -> Self {
         Self { energy: 65.0, curiosity: 50.0, company: 40.0, space: 0.0 }
+    }
+}
+
+impl From<Mood> for Drives {
+    fn from(mood: Mood) -> Self {
+        let [energy, curiosity, company, space] =
+            [mood.energy, mood.curiosity, mood.company, mood.space].map(|value| f32::from(value.min(100)));
+        Self { energy, curiosity, company, space }
+    }
+}
+
+impl From<Drives> for Mood {
+    fn from(drives: Drives) -> Self {
+        let [energy, curiosity, company, space] =
+            [drives.energy, drives.curiosity, drives.company, drives.space].map(|value| value.round() as u8);
+        Self { energy, curiosity, company, space }
     }
 }
 
@@ -103,6 +119,11 @@ const WORTH_IT: f32 = 5.0;
 /// It turns its back on the person for this many seconds, and for longer when it takes things to heart.
 const OFFENDED: f32 = 10.0;
 const HURT: f32 = 0.4;
+/// Whoever has less of a liking for it than this has had enough of being touched at some point.
+const AVERSE: f32 = 38.0;
+/// How much of its interest in the pointer goes each time that it looks at it, and comes back in a minute.
+const BORES: f32 = 25.0;
+const RECOVERS: f32 = 3.0;
 /// How much more it is for a rest while the person works.
 const HUSHED: f32 = 15.0;
 /// How long one that is slow to wake goes on dreaming.
@@ -114,6 +135,8 @@ const FRESH: Duration = Duration::from_secs(90);
 pub struct Mind {
     pub traits: Traits,
     pub drives: Drives,
+    /// Nobody could say how it feels, so `drives` began as a guess.
+    guessed: bool,
     habits: Vec<Habit>,
     activity: Activity,
     side: f32,
@@ -125,6 +148,8 @@ pub struct Mind {
     /// It walks because it is about to go to rest.
     sleepy: bool,
     topic: Option<(Topic, u32)>,
+    /// How little it still cares for a pointer that goes about, from 0 to 100.
+    bored: f32,
     dice: Dice,
 }
 
@@ -133,6 +158,7 @@ impl Mind {
         let mut mind = Self {
             traits: Traits::of(mascot, nature),
             drives: Drives::default(),
+            guessed: true,
             habits: habits(mascot, nature),
             activity: Activity::Daydream,
             side: 0.0,
@@ -142,11 +168,18 @@ impl Mind {
             since_walk: 0,
             sleepy: false,
             topic: None,
+            bored: 0.0,
             dice: Dice::new(mascot, 1),
         };
         mind.begin(Activity::Daydream);
         mind.review_later();
         mind
+    }
+
+    /// This is how it felt at the PC that it comes from.
+    pub(crate) fn recalls(&mut self, mood: Mood) {
+        self.drives = mood.into();
+        self.guessed = false;
     }
 
     /// It has changed a little. What it does and feels goes on.
@@ -185,6 +218,7 @@ impl Mind {
         Drives::add(&mut self.drives.curiosity, curiosity / PER_MINUTE);
         Drives::add(&mut self.drives.company, company / PER_MINUTE);
         Drives::add(&mut self.drives.space, -10.0 / PER_MINUTE);
+        Drives::add(&mut self.bored, -RECOVERS / PER_MINUTE);
     }
 
     /// Looks at what it could do, once in a while. None is to go on.
@@ -328,8 +362,22 @@ impl Mind {
                 >= 48.0
     }
 
-    /// Being touched again and again gets too much for everyone, for some sooner than for others.
+    /// Whether being touched again and again gets too much for it.
+    fn is_averse(&self) -> bool {
+        self.traits.touch_affinity < AVERSE
+    }
+
+    /// Most like it for as long as it goes on. Those who do not turn away at some point.
     pub(crate) fn touched(&mut self, touch: Touch) -> Feeling {
+        if self.offended == 0 && !self.is_averse() {
+            let score = self.traits.touch_affinity - 0.2 * self.drives.space;
+            Drives::add(&mut self.drives.space, if touch == Touch::Stroke { 1.0 } else { 8.0 });
+            if score < 40.0 {
+                return Feeling::Notices;
+            }
+            Drives::add(&mut self.drives.company, -2.0);
+            return Feeling::Likes;
+        }
         let score = self.traits.touch_affinity - self.drives.space;
         Drives::add(&mut self.drives.space, if touch == Touch::Stroke { 4.0 } else { 8.0 });
         if self.offended > 0 || score < 15.0 {
@@ -340,12 +388,26 @@ impl Mind {
             }
             return Feeling::Dislikes;
         }
-        if score >= 35.0 {
-            Drives::add(&mut self.drives.company, -2.0);
-            Feeling::Likes
-        } else {
-            Feeling::Notices
+        Feeling::Notices
+    }
+
+    /// Someone has stroked it for so long that it falls asleep.
+    pub(crate) fn is_lulled(&mut self) {
+        self.begin(Activity::Rest);
+        self.review_later();
+    }
+
+    /// Whether it looks at a pointer that comes near, or that is still there. It is up to its mood, and wears off.
+    pub(crate) fn notices(&mut self, is_new: bool) -> bool {
+        if self.activity == Activity::Rest || self.offended > 0 {
+            return false;
         }
+        let chance = (25.0 + 0.5 * self.traits.curiosity) * (1.0 - self.bored / 100.0);
+        let notices = self.dice.up_to(100.0) < if is_new { chance } else { 0.3 * chance };
+        if notices {
+            Drives::add(&mut self.bored, BORES);
+        }
+        notices
     }
 
     pub(crate) fn has_talked(&mut self, answered: bool) {
@@ -362,8 +424,16 @@ impl Mind {
         self.dice.up_to(100.0) < chance * (0.5 + self.traits.neuroticism / 100.0)
     }
 
-    pub(crate) fn is_tired(&mut self) {
-        Drives::add(&mut self.drives.energy, -30.0);
+    /// It has just come home, and had a long day. Unless how it feels is known, that is all there is to go by.
+    pub(crate) fn comes_home(&mut self) {
+        if self.guessed {
+            Drives::add(&mut self.drives.energy, -30.0);
+        }
+    }
+
+    /// Goes for a walk now, if it has not just been for one.
+    pub(crate) fn could_walk(&self, pause: Duration) -> bool {
+        self.since_walk >= steps(pause)
     }
 
     pub(crate) fn meets_someone(&mut self) {
@@ -382,15 +452,16 @@ impl Mind {
 }
 
 /// Chance that can be repeated. This is SplitMix64.
-pub(crate) struct Dice(u64);
+pub struct Dice(u64);
 
 impl Dice {
-    pub(crate) fn new(mascot: Uuid, purpose: u64) -> Self {
+    /// Another purpose gives other numbers.
+    pub fn new(mascot: Uuid, purpose: u64) -> Self {
         let (high, low) = mascot.as_u64_pair();
         Self(high ^ low.rotate_left(32) ^ purpose.wrapping_mul(0xd6e8_feb8_6659_fd93))
     }
 
-    pub(crate) fn up_to(&mut self, most: f32) -> f32 {
+    pub fn up_to(&mut self, most: f32) -> f32 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut mixed = self.0;
         mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

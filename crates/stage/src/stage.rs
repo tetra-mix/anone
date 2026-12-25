@@ -1,18 +1,22 @@
 #[cfg(feature = "ambit")]
-use crate::trip::Ground;
+mod perch;
+
 use crate::{
     Event, Frame, SIZE,
+    marks::Mark,
     overlay::{Painter, Words},
     speech::Speech,
     trip::Roams,
     window::Window,
 };
+#[cfg(feature = "ambit")]
+use crate::{overlay::box_of, trip::Ground};
 use anone_behavior::Heard;
 #[cfg(feature = "ambit")]
 use anone_core::Place;
 use anone_core::{
     Scene,
-    types::{Deed, TaleKind},
+    types::{Deed, ErrandDone, Mood, TaleKind},
 };
 use std::{
     path::PathBuf,
@@ -83,6 +87,11 @@ pub struct Stage {
     #[cfg(feature = "ambit")]
     way: Option<Way>,
     #[cfg(feature = "ambit")]
+    climb: perch::Climb,
+    /// The person is at work.
+    #[cfg(feature = "ambit")]
+    is_hushed: bool,
+    #[cfg(feature = "ambit")]
     hands: anone_behavior::Hands,
     #[cfg(feature = "ambit")]
     artist: crate::artist::Artist,
@@ -91,13 +100,36 @@ pub struct Stage {
 /// How long the system may take to report a move.
 const REPORTED: Duration = Duration::from_secs(1);
 
-/// A move of the window that is not from the person. The system may report it a little later.
+/// Moves of the window that are not from the person. The system may report each a little later.
 #[cfg(feature = "ambit")]
 struct Way {
-    from: f64,
-    to: f64,
-    y: f64,
+    /// All that it has come past lies between these.
+    low: (f64, f64),
+    high: (f64, f64),
+    to: (f64, f64),
     until: Instant,
+}
+
+#[cfg(feature = "ambit")]
+impl Way {
+    fn new(from: (f64, f64), to: (f64, f64)) -> Self {
+        let mut way = Self { low: from, high: from, to, until: Instant::now() };
+        way.goes_on(to);
+        way
+    }
+
+    fn goes_on(&mut self, to: (f64, f64)) {
+        self.low = (self.low.0.min(to.0), self.low.1.min(to.1));
+        self.high = (self.high.0.max(to.0), self.high.1.max(to.1));
+        self.to = to;
+        self.until = Instant::now() + REPORTED;
+    }
+
+    fn has(&self, (x, y): (f64, f64)) -> bool {
+        const ROUNDED: f64 = 2.0;
+        (self.low.0 - ROUNDED..=self.high.0 + ROUNDED).contains(&x)
+            && (self.low.1 - ROUNDED..=self.high.1 + ROUNDED).contains(&y)
+    }
 }
 
 /// The window with nothing but the cushion.
@@ -114,6 +146,7 @@ struct Left {
 struct Painted {
     scene: Scene,
     words: Option<Words>,
+    marks: Vec<Mark>,
     asked: bool,
     scale: f64,
     bodies: bool,
@@ -146,6 +179,10 @@ impl Stage {
             #[cfg(feature = "ambit")]
             way: None,
             #[cfg(feature = "ambit")]
+            climb: perch::Climb::settling(),
+            #[cfg(feature = "ambit")]
+            is_hushed: false,
+            #[cfg(feature = "ambit")]
             hands: Default::default(),
             #[cfg(feature = "ambit")]
             artist: crate::artist::Artist::new(options.catalog),
@@ -173,6 +210,10 @@ impl Stage {
 
     /// The place of the window, once the person has moved it.
     pub fn moved(&mut self) -> Option<(f64, f64)> {
+        #[cfg(feature = "ambit")]
+        if self.climb.is_flying() {
+            return None;
+        }
         self.moved.filter(|at| at.elapsed() >= SETTLED)?;
         self.moved = None;
         if self.cushion.is_none() {
@@ -186,6 +227,22 @@ impl Stage {
     pub fn deeds(&mut self) -> Vec<(Uuid, Deed)> {
         #[cfg(feature = "ambit")]
         return self.artist.deeds();
+        #[cfg(not(feature = "ambit"))]
+        Vec::new()
+    }
+
+    /// How they feel by now, once in a while.
+    pub fn moods(&mut self) -> Vec<(Uuid, Mood)> {
+        #[cfg(feature = "ambit")]
+        return self.artist.moods();
+        #[cfg(not(feature = "ambit"))]
+        Vec::new()
+    }
+
+    /// Who has done what it had in mind since the last call, or could not.
+    pub fn errands_done(&mut self) -> Vec<(Uuid, ErrandDone)> {
+        #[cfg(feature = "ambit")]
+        return self.artist.errands_done();
         #[cfg(not(feature = "ambit"))]
         Vec::new()
     }
@@ -218,7 +275,12 @@ impl Stage {
                 self.window.hide();
                 // Or it would be there for a moment when the window comes back.
                 #[cfg(feature = "ambit")]
-                self.window.clear_picture();
+                {
+                    self.window.clear_picture();
+                    if self.climb.is_put_away() {
+                        self.place = self.home;
+                    }
+                }
                 self.shown = false;
             }
             #[cfg(feature = "ambit")]
@@ -234,8 +296,8 @@ impl Stage {
             #[cfg(feature = "ambit")]
             {
                 // They may have gone there themselves meanwhile.
-                let from = self.window.frame().x;
-                self.way = Some(Way { from, to: x, y, until: Instant::now() + REPORTED });
+                let Frame { x: from_x, y: from_y, .. } = self.window.frame();
+                self.way = Some(Way::new((from_x, from_y), (x, y)));
             }
             self.window.show();
             self.window.move_to(x, y);
@@ -248,7 +310,7 @@ impl Stage {
         if self.scene.actors.is_empty() {
             self.go_home();
         }
-        let mut pauses = [None; 6];
+        let mut pauses = [None; 7];
         #[cfg(feature = "ambit")]
         {
             let answers = self.painted.as_ref().and_then(|p| p.words.as_ref()).filter(|w| w.to_person);
@@ -270,7 +332,10 @@ impl Stage {
             }
         }
         #[cfg(feature = "ambit")]
-        self.go();
+        {
+            self.go();
+            pauses[6] = self.climb();
+        }
         pauses[5] = self.keep_cushion(wishes.asked);
         pauses[1] = self.moved.map(|_| SETTLED);
         pauses[2] = self.window.follow_pointer().then_some(LOOK);
@@ -283,7 +348,8 @@ impl Stage {
     #[cfg(feature = "ambit")]
     fn live(&mut self, wishes: Wishes, answers: Option<Place>) -> Option<Duration> {
         let is_ours = wishes.writing || wishes.heed.is_some_and(|heed| heed.at.elapsed() < WITH_THEM);
-        self.artist.set_hushed(self.hands.look(Instant::now(), is_ours, || self.window.idle()));
+        self.is_hushed = self.hands.look(Instant::now(), is_ours, || self.window.idle());
+        self.artist.set_hushed(self.is_hushed);
         let ground = self.ground().filter(|_| !wishes.writing);
         self.artist.draw(&self.window, &self.scene, wishes, answers, ground)
     }
@@ -305,26 +371,28 @@ impl Stage {
 
     #[cfg(feature = "ambit")]
     fn goes_there_itself(&self, x: f64, y: f64) -> bool {
-        const ROUNDED: f64 = 2.0;
-        self.way.as_ref().is_some_and(|way| {
-            let (left, right) = (way.from.min(way.to) - ROUNDED, way.from.max(way.to) + ROUNDED);
-            Instant::now() < way.until && (y - way.y).abs() <= ROUNDED && (left..=right).contains(&x)
-        })
+        self.way.as_ref().is_some_and(|way| Instant::now() < way.until && way.has((x, y)))
+    }
+
+    /// Takes the window somewhere, which is not a move by the person.
+    #[cfg(feature = "ambit")]
+    fn move_to(&mut self, to: (f64, f64)) {
+        let place = self.place;
+        let way = self.way.take().filter(|way| Instant::now() < way.until);
+        if way.as_ref().is_none_or(|way| (way.to.0 - to.0).abs() >= 0.5 || (way.to.1 - to.1).abs() >= 0.5) {
+            self.window.move_to(to.0, to.1);
+        }
+        let mut way = way.unwrap_or_else(|| Way::new(place, to));
+        way.goes_on(to);
+        self.way = Some(way);
     }
 
     /// Takes the window along with the mascots.
     #[cfg(feature = "ambit")]
     fn go(&mut self) {
         let Some(x) = self.artist.x().map(|x| x * self.window.units()) else { return };
-        let now = Instant::now();
-        let (from, y) = match &self.way {
-            Some(way) if now < way.until => (way.from, way.y),
-            _ => self.place,
-        };
-        if self.way.as_ref().is_none_or(|way| now >= way.until || (way.to - x).abs() >= 0.5) {
-            self.window.move_to(x, y);
-        }
-        self.way = Some(Way { from, to: x, y, until: now + REPORTED });
+        let y = self.way.as_ref().filter(|way| Instant::now() < way.until).map_or(self.place.1, |way| way.to.1);
+        self.move_to((x, y));
     }
 
     /// Where the mascots may go. None while the person moves the window.
@@ -335,7 +403,7 @@ impl Stage {
         const NEAR: f64 = 130.0;
         /// This close to the bottom is at the bottom.
         const BOTTOM: f64 = 60.0;
-        if self.moved.is_some() {
+        if self.moved.is_some() || self.climb.is_flying() {
             return None;
         }
         let (mut frame, area, units) = self.surroundings();
@@ -349,11 +417,25 @@ impl Stage {
         let end = (area.x + area.width - frame.width).max(area.x);
         let home = self.home.0.clamp(area.x, end);
         let logical = |x: f64| x / units;
+        if let Some((from, to)) = self.span() {
+            // Up there everyone stays where there is something to stand on.
+            let home = if self.is_visiting() { frame.x } else { self.home.0 }.clamp(from, to);
+            let far = NEAR * units;
+            return Some(Ground {
+                x: logical(frame.x),
+                min: logical((home - far).max(from)),
+                max: logical((home + far).min(to)),
+                home: logical(home),
+                side: logical(frame.x),
+                ends: (f64::NEG_INFINITY, f64::INFINITY),
+            });
+        }
         Some(Ground {
             x: logical(frame.x),
             min: logical((home - far).max(area.x)),
             max: logical((home + far).min(end)),
             home: logical(home),
+            ends: (logical(area.x), logical(end)),
             side: logical(if frame.x - area.x < end - frame.x { area.x } else { end }.clamp(home - far, home + far)),
         })
     }
@@ -367,10 +449,8 @@ impl Stage {
     fn go_home(&mut self) {
         #[cfg(feature = "ambit")]
         if self.moved.is_none() && self.place != self.home {
-            let (x, y) = self.home;
-            self.window.move_to(x, y);
-            let from = std::mem::replace(&mut self.place, self.home).0;
-            self.way = Some(Way { from, to: x, y, until: Instant::now() + REPORTED });
+            self.move_to(self.home);
+            self.place = self.home;
         }
     }
 
@@ -383,12 +463,13 @@ impl Stage {
         let painted = |scale| Painted {
             scene: Scene { cushion: self.scene.cushion.clone(), ..Scene::default() },
             words: None,
+            marks: Vec::new(),
             asked: is_asked(asked),
             scale,
             bodies: false,
         };
         let paint = |window: &Window, painted: &Painted| {
-            window.set_overlay(self.painter.paint(&painted.scene, None, painted.asked, painted.scale, false));
+            window.set_overlay(self.painter.paint(&painted.scene, None, &[], painted.asked, painted.scale, false));
         };
         let now = Instant::now();
         let Some(left) = &mut self.cushion else {
@@ -434,13 +515,18 @@ impl Stage {
     }
 
     fn paint(&mut self, asked: Option<Instant>) {
-        let wanted = Painted {
+        #[cfg_attr(not(feature = "ambit"), allow(unused_mut))]
+        let mut wanted = Painted {
             scene: Scene {
                 cushion: self.scene.cushion.clone().filter(|_| !self.is_left()),
                 tales: Vec::new(),
                 ..self.scene.clone()
             },
             words: self.words(),
+            #[cfg(feature = "ambit")]
+            marks: self.artist.marks(),
+            #[cfg(not(feature = "ambit"))]
+            marks: Vec::new(),
             asked: is_asked(asked),
             scale: self.window.scale(),
             #[cfg(feature = "ambit")]
@@ -448,10 +534,19 @@ impl Stage {
             #[cfg(not(feature = "ambit"))]
             bodies: true,
         };
+        #[cfg(feature = "ambit")]
+        if self.climb.is_up() {
+            // A name would be in front of the title of the window.
+            for actor in &mut wanted.scene.actors {
+                actor.name.clear();
+                actor.owner_name = None;
+            }
+        }
         if self.painted.as_ref() != Some(&wanted) {
             self.window.set_overlay(self.painter.paint(
                 &wanted.scene,
                 wanted.words.as_ref(),
+                &wanted.marks,
                 wanted.asked,
                 wanted.scale,
                 wanted.bodies,

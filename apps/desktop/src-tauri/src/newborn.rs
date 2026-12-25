@@ -158,6 +158,8 @@ fn scene(newborn: &Newborn) -> Scene {
         pin: None,
         thinking: false,
         asleep: !newborn.awake,
+        mood: None,
+        errand: None,
         says: None,
         // The cues of a registered mascot begin at 1.
         cue: newborn.awake.then_some(Cue { id: 0, entrance: Entrance::Born }),

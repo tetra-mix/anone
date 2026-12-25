@@ -1,7 +1,7 @@
 use crate::mind::{Activity, Chances, Feeling, Mind, Reply, STEP, Touch, Wish, steps};
 use anone_core::{
     Place,
-    types::{Bond, Deed, Fondness, Nature},
+    types::{Bond, Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Fondness, Mood, Nature},
 };
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -11,6 +11,8 @@ use uuid::Uuid;
 pub const MISSED: Duration = Duration::from_secs(10);
 /// After a talk they are quiet for at least this long, unless the person says something.
 const QUIET: Duration = Duration::from_secs(60);
+/// How often it is noted how they feel.
+const FEELS: Duration = Duration::from_secs(60);
 const LONGEST_TALK: usize = 4;
 /// Alone, a mascot says something to itself at most this often, and twice in an hour.
 const MUTTERS: Duration = Duration::from_secs(10 * 60);
@@ -142,6 +144,12 @@ pub struct Room {
     advanced: Option<Instant>,
     /// What has happened to someone and may leave a trace, until it is asked for.
     deeds: Vec<(Uuid, Deed)>,
+    /// What each would like to do now, and the last thing that is over.
+    errands: [(Option<Errand>, Option<Uuid>); 2],
+    errands_done: Vec<(Uuid, ErrandDone)>,
+    /// How those here feel, until it is asked for, and for how many steps that has been so.
+    moods: Vec<(Uuid, Mood)>,
+    felt: u32,
 }
 
 enum Talk {
@@ -247,11 +255,34 @@ impl Room {
         }
     }
 
-    /// It has just come home, and had a long day.
+    /// It has just come home.
     pub fn comes_home(&mut self, place: Place) {
         if let Some(mind) = self.mind_mut(place) {
-            mind.is_tired();
+            mind.comes_home();
         }
+    }
+
+    /// How it felt before it got here.
+    pub fn recalls(&mut self, place: Place, mood: Mood) {
+        if let Some(mind) = self.mind_mut(place) {
+            mind.recalls(mood);
+        }
+    }
+
+    /// What it would like to do now. It does so when it can, and once. None: nothing, or no longer.
+    pub fn set_errand(&mut self, place: Place, errand: Option<Errand>) {
+        let (current, last) = &mut self.errands[place as usize];
+        *current = errand.filter(|errand| *last != Some(errand.id));
+    }
+
+    /// What has come of errands since the last call, and whose they were.
+    pub fn errands_done(&mut self) -> Vec<(Uuid, ErrandDone)> {
+        std::mem::take(&mut self.errands_done)
+    }
+
+    /// How they feel, if that was noted since the last call.
+    pub fn moods(&mut self) -> Vec<(Uuid, Mood)> {
+        std::mem::take(&mut self.moods)
     }
 
     /// Something has happened that a mascot could mention.
@@ -272,6 +303,18 @@ impl Room {
             (_, Touch::Grab) => {}
         }
         Some(Act::Feels(place, touch, feeling))
+    }
+
+    /// It was stroked for so long that it falls asleep.
+    pub fn lull(&mut self, place: Place) {
+        if let Some(mind) = self.mind_mut(place) {
+            mind.is_lulled();
+        }
+    }
+
+    /// Whether a mascot looks at the pointer that has come near, or that is still there. Ask once for each.
+    pub fn notices(&mut self, place: Place, is_new: bool) -> bool {
+        self.mind_mut(place).is_some_and(|mind| mind.notices(is_new))
     }
 
     fn leaves_trace(&mut self, place: Place, deed: Deed) {
@@ -487,6 +530,12 @@ impl Room {
             }
         }
         self.look_round(around.is_hushed);
+        self.felt += 1;
+        if self.felt >= steps(FEELS) {
+            self.felt = 0;
+            self.moods =
+                [&self.own, &self.guest].into_iter().flatten().map(|(id, mind)| (*id, mind.drives.into())).collect();
+        }
         for place in BOTH {
             // The one that the person talks to, and those who talk or play, have something to do already.
             if around.heeded == Some(place) || around.is_moving || self.is_engaged(place) {
@@ -509,6 +558,12 @@ impl Room {
                 bond: if shared { self.bond } else { Bond::Plain },
                 hushed: around.is_hushed,
             };
+            if self.run_errand(place, chances, around, acts) {
+                if self.plays.is_some() || self.mind(place).is_some_and(|mind| mind.activity() == Activity::Wander) {
+                    return;
+                }
+                continue;
+            }
             let Some(wish) = self.mind_mut(place).and_then(|mind| mind.review(chances)) else { continue };
             match wish {
                 Wish::Begin(wish) => {
@@ -538,6 +593,55 @@ impl Room {
                 }
             }
         }
+    }
+
+    /// Does what it has in mind, as soon as it could have come to it by itself. Says whether it has.
+    fn run_errand(&mut self, place: Place, chances: Chances, around: Around, acts: &mut Vec<Act>) -> bool {
+        let Some(errand) = self.errands[place as usize].0 else { return false };
+        let Some((mascot, mind)) = self.seat(place).as_mut().filter(|(_, mind)| !mind.is_offended()) else {
+            return false;
+        };
+        let (mascot, activity) = (*mascot, mind.activity());
+        let meets = errand.with.is_some() && self.seat(other(place)).as_ref().map(|(other, _)| *other) == errand.with;
+        let begins = match errand.kind {
+            _ if activity == Activity::Wander => return false,
+            ErrandKind::Rest => Some(Activity::Rest),
+            // Where it may not go about, it looks at things from where it is.
+            ErrandKind::Explore if around.roams.is_none() => Some(Activity::Watch),
+            ErrandKind::Explore => {
+                let can_walk = self.mind(place).zip(chances.wander).is_some_and(|(mind, pause)| mind.could_walk(pause));
+                if !can_walk {
+                    return false;
+                }
+                Some(Activity::Wander)
+            }
+            ErrandKind::Play if meets && chances.play => None,
+            ErrandKind::Talk if meets && chances.speak => None,
+            _ => return false,
+        };
+        let how = match (begins, errand.kind) {
+            (Some(begins), _) => {
+                if activity != begins {
+                    let begun = self.mind_mut(place).map_or(begins, |mind| mind.follow(begins, chances));
+                    acts.push(Act::Begins(place, begun));
+                }
+                ErrandEnd::Done
+            }
+            (None, ErrandKind::Play) => {
+                self.invite(place, around, acts);
+                if self.plays.is_some() { ErrandEnd::Done } else { ErrandEnd::Declined }
+            }
+            (None, _) => {
+                let topic = self.mind_mut(place).and_then(Mind::mentions);
+                self.talks += usize::from(topic.is_none());
+                self.say(place, topic.map_or(Subject::Small(self.talks), Subject::Topic), 0, acts);
+                let answers = matches!(self.talk, Some(Talk::Mascots { reply: Reply::Speaks, .. }));
+                if answers { ErrandEnd::Done } else { ErrandEnd::Declined }
+            }
+        };
+        self.errands[place as usize] = (None, Some(errand.id));
+        self.errands_done.push((mascot, ErrandDone { id: errand.id, how }));
+        true
     }
 
     /// They only play when the other one wants to.

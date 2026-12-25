@@ -496,9 +496,20 @@ describe('what stays between whom', () => {
   test('an answer that comes after the mascot left is not shown', async () => {
     const { aki, ren } = await Person.pair()
     const { visit, lease } = await arrive(aki, ren)
+    let hasLeft = false
+    await runInDurableObject(homeOf(env, ren.id), (home) => {
+      home.responder = {
+        letsSlip: false,
+        async *reply() {
+          while (!hasLeft) await new Promise((resolve) => setTimeout(resolve, 5))
+          yield 'うん'
+        },
+      }
+    })
     const id = newId()
     await ren.ok('POST', '/v1/turns', { id, mascotId: aki.mascot, epoch: lease.epoch, text: 'ねえ' })
     await ren.act(visit, 'dismiss')
+    hasLeft = true
     await vi.waitFor(() => {
       const turns = ren.events.filter((e) => e.type === 'turn')
       expect(turns).toMatchObject([{ turn: { id, status: 'failed', answer: '' } }])

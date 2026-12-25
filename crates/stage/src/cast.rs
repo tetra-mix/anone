@@ -1,3 +1,4 @@
+use crate::body::Body;
 use ambit::{Error, Rect, Renderer, Result};
 use anone_core::{
     Actor, Place, Scene,
@@ -10,6 +11,11 @@ const FIRST_LOOK: &str =
     r#"{"version":2,"characterId":"human-v1","parts":{},"morphs":{},"materials":{},"accessories":{}}"#;
 /// How long a motion may wait for the one before it to end. Later it would no longer fit what happened.
 const PLAY_WAITS: Duration = Duration::from_secs(2);
+
+/// Those of human-v1 that are held, and both of its lids.
+const EXPRESSIONS: [&str; 4] = ["surprise", "worry", "smile", "eyelids"];
+/// Less than this is nothing, and lets the face do something else.
+const FAINT: f64 = 0.02;
 
 /// The mascots on show, as the renderer knows them.
 pub struct Cast {
@@ -25,6 +31,10 @@ struct Member {
     activity: &'static str,
     reduced_motion: bool,
     face: (f32, f32),
+    bend: (f64, f64),
+    /// How strong each of [`EXPRESSIONS`] is held.
+    held: [Option<f64>; 4],
+    gestures: bool,
     /// A motion that has not started yet, and until when it may.
     waiting: Option<(&'static str, Instant)>,
 }
@@ -113,6 +123,33 @@ impl Cast {
         Ok(())
     }
 
+    /// Bends a mascot as its body gives way, and holds its face. With `at_ease` it does something of its own now and then.
+    pub fn bend(&mut self, place: Place, body: &Body, at_ease: bool) -> Result {
+        let Some(member) = self.members.iter_mut().find(|m| m.place == place) else { return Ok(()) };
+        let number = number(place);
+        let bend = (body.roll(), body.stretch());
+        if member.bend != bend {
+            self.renderer.bend(number, bend.0, bend.1)?;
+            member.bend = bend;
+        }
+        let weights = [body.surprise(), body.worry(), body.smile(), body.lids()];
+        for ((name, held), weight) in EXPRESSIONS.into_iter().zip(&mut member.held).zip(weights) {
+            let weight = (weight > FAINT).then_some(weight.min(1.0));
+            if *held != weight {
+                match self.renderer.express(number, name, weight) {
+                    // The parts it wears have no such face.
+                    Ok(()) | Err(Error::Refused(_)) => *held = weight,
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        if member.gestures != at_ease {
+            self.renderer.set_gestures(number, at_ease)?;
+            member.gestures = at_ease;
+        }
+        Ok(())
+    }
+
     /// Moves everyone on and draws them, the own mascot in front.
     pub fn draw(&mut self, place: impl Fn(Place) -> Rect, step: Duration, now: Instant) -> Result {
         for member in &mut self.members {
@@ -141,6 +178,9 @@ impl Member {
             activity: "None",
             reduced_motion: false,
             face: (0.0, 0.0),
+            bend: (0.0, 1.0),
+            held: [None; 4],
+            gestures: true,
             waiting: None,
         }
     }
@@ -170,6 +210,8 @@ mod tests {
             pin: None,
             thinking: false,
             asleep: false,
+            mood: None,
+            errand: None,
             says: None,
             cue: None,
         }

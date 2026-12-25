@@ -14,6 +14,8 @@ const STROKE: f64 = 12.0;
 const THERE_AND_BACK: Duration = Duration::from_millis(800);
 /// Going on with it counts as another one after this long.
 const STROKES_APART: Duration = Duration::from_millis(1500);
+/// A hand that turns round is still for a moment, and strokes all the same.
+const STROKES_ON: Duration = Duration::from_millis(900);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -61,6 +63,8 @@ struct Press {
     at: Instant,
     /// It has taken hold of the mascot.
     holds: bool,
+    /// The window follows the pointer.
+    drags: bool,
 }
 
 /// The way of the pointer over a mascot, without a button.
@@ -72,6 +76,8 @@ struct Stroke {
     /// When it last turned round after going far enough.
     turned: [Option<Instant>; 2],
     told: Option<Instant>,
+    /// Whom it last stroked, and when.
+    last: Option<(Uuid, Instant)>,
 }
 
 /// Makes clicks, touches and drags of what the pointer does. Positions are logical pixels of the window.
@@ -120,19 +126,24 @@ impl Input {
     }
 
     pub fn press(&self, x: f64, y: f64, now: Instant) {
-        self.pressed.set(self.target(x, y).map(|target| Press { x, y, target, at: now, holds: false }));
+        self.pressed.set(self.target(x, y).map(|target| Press { x, y, target, at: now, holds: false, drags: false }));
         self.stroke.take();
     }
 
     /// Takes hold of a mascot once the button has been down on it for long enough. Call it again and again.
     pub fn hold(&self, now: Instant) {
-        let Some(press) = self.pressed.get().filter(|press| self.feels.get() && !press.holds) else { return };
-        if let Target::Mascot(mascot) = press.target
-            && now - press.at >= HOLD
-        {
-            self.pressed.set(Some(Press { holds: true, ..press }));
-            self.felt.borrow_mut().push(Felt::Touch(mascot, Touch::Grab));
+        if let Some(press) = self.pressed.get().filter(|press| now - press.at >= HOLD) {
+            self.pressed.set(Some(self.grab(press)));
         }
+    }
+
+    fn grab(&self, press: Press) -> Press {
+        let Target::Mascot(mascot) = press.target else { return press };
+        if press.holds || press.drags || !self.feels.get() {
+            return press;
+        }
+        self.felt.borrow_mut().push(Felt::Touch(mascot, Touch::Grab));
+        Press { holds: true, ..press }
     }
 
     /// Tells strokes from where the pointer is. Call it again and again.
@@ -142,13 +153,13 @@ impl Input {
         let over = match self.target(x, y) {
             Some(Target::Mascot(mascot)) if self.pressed.get().is_none() => mascot,
             _ => {
-                self.stroke.set(Stroke { told: stroke.told, ..Stroke::default() });
+                self.stroke.set(Stroke { told: stroke.told, last: stroke.last, ..Stroke::default() });
                 return;
             }
         };
         let before = stroke.over.replace((over, x, y));
         let Some((_, last_x, last_y)) = before.filter(|(mascot, ..)| *mascot == over) else {
-            self.stroke.set(Stroke { over: stroke.over, told: stroke.told, ..Stroke::default() });
+            self.stroke.set(Stroke { over: stroke.over, told: stroke.told, last: stroke.last, ..Stroke::default() });
             return;
         };
         let mut is_stroke = false;
@@ -163,11 +174,26 @@ impl Input {
             let turned = stroke.turned[axis].is_some_and(|at| now - at <= THERE_AND_BACK);
             is_stroke |= turned && stroke.runs[axis].abs() >= STROKE;
         }
+        if is_stroke {
+            stroke.last = Some((over, now));
+        }
         if is_stroke && stroke.told.is_none_or(|at| now - at >= STROKES_APART) {
             stroke.told = Some(now);
             self.felt.borrow_mut().push(Felt::Touch(over, Touch::Stroke));
         }
         self.stroke.set(stroke);
+    }
+
+    /// Whom the hand strokes right now.
+    #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+    pub fn strokes(&self, now: Instant) -> Option<Uuid> {
+        self.stroke.get().last.filter(|(_, at)| now - *at < STROKES_ON).map(|(mascot, _)| mascot)
+    }
+
+    /// Whether the window follows the pointer. The system may not tell when that ends.
+    #[cfg_attr(not(all(target_os = "linux", feature = "ambit")), allow(dead_code))]
+    pub fn drags(&self) -> bool {
+        self.pressed.get().is_some_and(|press| press.drags)
     }
 
     /// What was felt since the last call.
@@ -185,22 +211,21 @@ impl Input {
         Some(press)
     }
 
-    /// Says once that the window is to follow the pointer from now on, and how far that is ahead already. The press is then
-    /// over.
+    /// Says once that the window is to follow the pointer from now on, and how far that is ahead already. Whoever is moved is
+    /// held until the button is up, and a press is no click any more.
     pub fn moved(&self, x: f64, y: f64) -> Option<(f64, f64)> {
-        let press = self.pressed.get()?;
+        let press = self.pressed.get().filter(|press| !press.drags)?;
         let ahead = (x - press.x, y - press.y);
         if ahead.0.hypot(ahead.1) < DRAG_FROM {
             return None;
         }
-        // Also when it does not like to be held: the person decides where the window is.
-        self.end();
+        self.pressed.set(Some(Press { drags: true, ..self.grab(press) }));
         Some(ahead)
     }
 
     pub fn release(&self, now: Instant) {
         self.hold(now);
-        if let Some(press) = self.end().filter(|press| !press.holds) {
+        if let Some(press) = self.end().filter(|press| !press.holds && !press.drags) {
             self.tell(Event::Click(press.target));
         }
     }
@@ -287,12 +312,17 @@ mod tests {
         input.release(after(501));
         assert_eq!((told.take(), input.felt()), (vec![], vec![grab, Felt::LetGo]));
 
-        // Held or not, it can be moved.
-        input.press(20.0, 20.0, start);
-        input.hold(after(500));
-        assert_eq!(input.moved(26.0, 20.0), Some((6.0, 0.0)));
-        input.release(after(900));
-        assert_eq!((told.take(), input.felt()), (vec![], vec![grab, Felt::LetGo]));
+        // Whoever is moved is held at once, and all the way.
+        for holds in [499, 500] {
+            input.press(20.0, 20.0, start);
+            input.hold(after(holds));
+            assert_eq!(input.moved(26.0, 20.0), Some((6.0, 0.0)));
+            assert_eq!(input.felt(), [grab]);
+            input.hold(after(900));
+            assert!(input.drags() && input.felt().is_empty() && input.moved(60.0, 20.0).is_none());
+            input.release(after(900));
+            assert_eq!((told.take(), input.felt(), input.drags()), (vec![], vec![Felt::LetGo], false));
+        }
 
         input.feels.set(false);
         input.press(20.0, 20.0, start);
@@ -317,5 +347,14 @@ mod tests {
         assert_eq!(run(900, &[(20.0, 50.0), (35.0, 50.0), (28.0, 50.0), (20.0, 50.0)]), 0, "too slow");
         let again: Vec<_> = (0..40).map(|step| (if step % 2 == 0 { 20.0 } else { 40.0 }, 50.0)).collect();
         assert_eq!(run(100, &again), 3, "in four seconds");
+
+        let (input, _) = touchable();
+        let start = Instant::now();
+        for (step, (x, y)) in again.iter().enumerate() {
+            let now = start + Duration::from_millis(100 * step as u64);
+            input.hover(*x, *y, now);
+            assert_eq!(input.strokes(now), (step >= 2).then_some(MASCOT), "without a gap");
+        }
+        assert_eq!(input.strokes(start + Duration::from_millis(4900)), None);
     }
 }

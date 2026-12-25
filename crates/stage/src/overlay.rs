@@ -4,6 +4,7 @@
 use crate::{
     SIZE,
     input::{Hit, Target},
+    marks::Mark,
     theme::Theme,
 };
 use anone_core::{
@@ -32,6 +33,9 @@ fn box_left(place: Place) -> f64 {
 pub fn box_of(place: Place) -> (f64, f64) {
     (box_left(place), box_left(place) + BOX_WIDTH)
 }
+
+/// The middle of a head, from the top of the window.
+pub const HEAD: f64 = 179.0;
 
 /// Around a surface, for a wall behind the window that has the same color.
 const EDGE: f64 = 1.0;
@@ -91,22 +95,34 @@ impl Painter {
 
     /// `asked` says whether the cushion tells where the mascot is, `scale` is physical pixels for each logical one, and
     /// `bodies` says whether to draw the mascots too.
-    pub fn paint(&self, scene: &Scene, words: Option<&Words>, asked: bool, scale: f64, bodies: bool) -> Overlay {
+    pub fn paint(
+        &self,
+        scene: &Scene,
+        words: Option<&Words>,
+        marks: &[Mark],
+        asked: bool,
+        scale: f64,
+        bodies: bool,
+    ) -> Overlay {
         let (width, height) = ((SIZE.0 * scale).round() as u32, (SIZE.1 * scale).round() as u32);
-        let Sheet { svg, hits, .. } = self.sheet(scene, words, asked, bodies);
+        let Sheet { svg, hits, .. } = self.sheet(scene, words, marks, asked, bodies);
         let mut pixmap = Pixmap::new(width, height).expect("the window has a size");
         let tree = self.parse(&svg);
         resvg::render(&tree, Transform::from_scale(scale as f32, scale as f32), &mut pixmap.as_mut());
         Overlay { width, height, pixels: pixmap.take(), hits }
     }
 
-    fn sheet(&self, scene: &Scene, words: Option<&Words>, asked: bool, bodies: bool) -> Sheet<'_> {
+    fn sheet(&self, scene: &Scene, words: Option<&Words>, marks: &[Mark], asked: bool, bodies: bool) -> Sheet<'_> {
         let mut sheet = Sheet { painter: self, svg: String::new(), hits: Vec::new() };
         for actor in &scene.actors {
             sheet.mascot(actor, bodies);
         }
         if let Some(cushion) = &scene.cushion {
             sheet.cushion(cushion, asked);
+        }
+        // What is said tells more than a sign, and is in the same place.
+        for mark in marks.iter().filter(|mark| words.is_none_or(|words| words.place != mark.place)) {
+            sheet.mark(mark);
         }
         // Last, so that it is above a mascot that it reaches.
         if let Some(words) = words {
@@ -177,7 +193,7 @@ pub fn drawing(scene: &Scene, words: Option<&Words>, asked: bool) -> String {
         format!("#0000{:02x}", names.len())
     });
     let painter = Painter { theme, ..Painter::new() };
-    let tree = painter.parse(&painter.sheet(scene, words, asked, false).svg);
+    let tree = painter.parse(&painter.sheet(scene, words, &[], asked, false).svg);
     let svg = tree.to_string(&usvg::WriteOptions {
         indent: usvg::Indent::None,
         coordinates_precision: 2,
@@ -240,6 +256,12 @@ impl<'a> Sheet<'a> {
                 y - 12.0,
             ));
         }
+    }
+
+    fn mark(&mut self, mark: &Mark) {
+        let (x, y) = (box_left(mark.place) + BOX_WIDTH / 2.0 + f64::from(mark.shift.0), HEAD - f64::from(mark.shift.1));
+        let shape = mark.sign.draw(mark.frame, &self.painter.theme);
+        self.add(format_args!(r#"<g transform="translate({x} {y})">{shape}</g>"#));
     }
 
     /// A stand-in for the model. Its color tells mascots apart.
@@ -366,6 +388,7 @@ fn pin_shape(pin: Pin) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::marks::Sign;
     use uuid::Uuid;
 
     fn actor(place: Place, name: &str) -> Actor {
@@ -383,6 +406,8 @@ mod tests {
             pin: None,
             thinking: false,
             asleep: false,
+            mood: None,
+            errand: None,
             says: None,
             cue: None,
         }
@@ -398,7 +423,7 @@ mod tests {
         let painter = Painter::new();
         let paint = |name: &str| {
             let scene = Scene { actors: vec![actor(Place::Own, name)], ..Scene::default() };
-            painter.paint(&scene, None, false, 2.0, false)
+            painter.paint(&scene, None, &[], false, 2.0, false)
         };
         assert_eq!((paint("ミモ").width, paint("ミモ").height), (660, 560));
         // The outline of the label is dark too.
@@ -422,7 +447,7 @@ mod tests {
 
         let scene =
             Scene { cushion: Some(Cushion { host_name: long, called: Some(Called::Staying) }), ..Scene::default() };
-        for hit in painter.paint(&scene, None, true, 1.0, true).hits {
+        for hit in painter.paint(&scene, None, &[], true, 1.0, true).hits {
             assert!(hit.x >= 0.0 && hit.x + hit.width <= SIZE.0 && hit.y + hit.height <= SIZE.1, "{hit:?}");
         }
     }
@@ -435,9 +460,33 @@ mod tests {
         for place in [Place::Own, Place::Guest] {
             let scene = Scene { actors: vec![actor(place, "ミモ")], ..Scene::default() };
             let words = Words { place, text: painter.bubbles(&"あ".repeat(200))[0].clone(), to_person: true };
-            let overlay = painter.paint(&scene, Some(&words), false, 1.0, false);
+            let overlay = painter.paint(&scene, Some(&words), &[], false, 1.0, false);
             let hit = overlay.hits.last().unwrap();
             assert!(hit.x >= 0.0 && hit.y >= 0.0 && hit.x + hit.width <= SIZE.0, "{hit:?}");
+        }
+    }
+
+    #[test]
+    fn every_sign_is_beside_the_head_and_inside() {
+        let painter = Painter::new();
+        for place in [Place::Own, Place::Guest] {
+            for sign in Sign::ALL {
+                for frame in (0..40).step_by(3).chain([sign.still()]) {
+                    // Without the name, only the sign is left.
+                    let mark = Mark { place, sign, frame, shift: (0, 16) };
+                    let scene = Scene { actors: vec![actor(place, "")], ..Scene::default() };
+                    let paint = |marks: &[Mark]| painter.paint(&scene, None, marks, false, 1.0, false);
+                    let seen: Vec<_> = paint(&[mark]).pixels.chunks(4).map(|pixel| pixel[3] > 0).collect();
+                    let width = SIZE.0 as usize;
+                    let (left, right) = box_of(place);
+                    for (at, _) in seen.iter().enumerate().filter(|(_, seen)| **seen) {
+                        let (x, y) = ((at % width) as f64, (at / width) as f64);
+                        assert!(x > 0.0 && x < SIZE.0 - 1.0 && y > 60.0 && y < HEAD, "{sign:?} {frame}: {x} {y}");
+                        assert!((left..right + 8.0).contains(&x), "{sign:?} {frame}: {x}");
+                    }
+                    assert!(frame != sign.still() || seen.iter().any(|seen| *seen), "{sign:?}");
+                }
+            }
         }
     }
 }

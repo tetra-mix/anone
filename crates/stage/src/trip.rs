@@ -33,6 +33,8 @@ pub struct Ground {
     pub home: f64,
     /// The side of the screen that is nearest, as far as it may go there.
     pub side: f64,
+    /// Where the window touches the left and the right of the screen.
+    pub ends: (f64, f64),
 }
 
 /// How far a mascot gets with one hop.

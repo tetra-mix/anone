@@ -20,7 +20,8 @@
     },
     "restUntil": null,
     "fondness": "close",
-    "loose": true
+    "loose": true,
+    "remembers": true
   },
   "friends": [
     {

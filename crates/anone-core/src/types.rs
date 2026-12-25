@@ -193,6 +193,56 @@ impl Deeds {
 pub struct Lived {
     pub epoch: u64,
     pub deeds: Deeds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mood: Option<Mood>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errand: Option<ErrandDone>,
+}
+
+/// How a mascot feels, from 0 to 100. It takes that along from one PC to the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Mood {
+    pub energy: u8,
+    pub curiosity: u8,
+    pub company: u8,
+    pub space: u8,
+}
+
+/// Something that a mascot would like to do now, if it can.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Errand {
+    pub id: Uuid,
+    pub kind: ErrandKind,
+    /// The mascot to do it with.
+    pub with: Option<Uuid>,
+    /// For how much longer, from when the server said so.
+    pub for_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrandKind {
+    Rest,
+    Explore,
+    Play,
+    Talk,
+    /// From a newer server. This app leaves it alone.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ErrandDone {
+    pub id: Uuid,
+    pub how: ErrandEnd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrandEnd {
+    Done,
+    Declined,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -323,6 +373,9 @@ pub struct Me {
     pub loose: bool,
     /// Until when no mascot comes to visit, in Unix milliseconds.
     pub rest_until: Option<i64>,
+    /// Whether mascots recall earlier conversations with this person. None: the server cannot say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remembers: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -424,6 +477,11 @@ pub struct Lease {
     pub epoch: u64,
     pub valid_for_ms: u64,
     pub renew_after_ms: u64,
+    /// Only when the lease begins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mood: Option<Mood>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errand: Option<Errand>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -479,5 +537,18 @@ mod tests {
         round_trip::<ApiError>(fixture!("error"));
         round_trip::<NewAccount>(fixture!("new_account"));
         round_trip::<Lived>(fixture!("lived"));
+    }
+
+    /// What a server from before says. See `PROTOCOL` in packages/contracts.
+    #[test]
+    fn the_published_version_is_still_understood() {
+        round_trip::<State>(fixture!("published/state"));
+        round_trip::<Event>(fixture!("published/event"));
+        round_trip::<Event>(fixture!("published/event_turn"));
+        round_trip::<Turns>(fixture!("published/turns"));
+        round_trip::<Account>(fixture!("published/account"));
+        round_trip::<Invite>(fixture!("published/invite"));
+        round_trip::<Lease>(fixture!("published/lease"));
+        round_trip::<ApiError>(fixture!("published/error"));
     }
 }
