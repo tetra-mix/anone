@@ -55,6 +55,11 @@ fn draws_who_is_there() {
     let Err(Error::Refused(why)) = stage.play(1, "Fly") else { panic!("there is no such motion") };
     assert!(!why.is_empty());
 
+    // More than Ambit can do is only as much as it can.
+    stage.face(1, -54.0, 20.0).unwrap();
+    stage.bend(1, 60.0, 2.0).unwrap();
+    stage.frame(&[(1, LEFT)], still).unwrap();
+
     stage.frame(&[], still).unwrap();
     assert!(stage.read().unwrap().iter().all(|&byte| byte == 0));
 }

@@ -8,11 +8,11 @@ import { Button, Field, Footer, Guests, Page, Problem } from './ui.tsx'
 const CANDIDATES = candidates as unknown as { id: string; look: Look }[]
 
 /** From the invite to the first words. The mascot itself is on the desktop, and here is only what the person does. */
-export function Birth({ newborn }: { newborn: Newborn | null }) {
+export function Birth({ newborn, unreadable }: { newborn: Newborn | null; unreadable: boolean }) {
   const [wardrobe, setWardrobe] = useState<Wardrobe | null>()
   const [chosen, setChosen] = useState(false)
   useEffect(() => void host.wardrobe().then(setWardrobe, () => setWardrobe(null)), [])
-  if (!newborn) return <Code />
+  if (!newborn) return <Code unreadable={unreadable} />
   if (newborn.awake) return <Introduce newborn={newborn} />
   if (wardrobe === undefined) return <Page>{null}</Page>
   // Without Ambit there is nothing to choose.
@@ -49,8 +49,22 @@ function CodeForm({ button, primary }: { button: string; primary?: boolean }) {
   )
 }
 
-export const Code = () => (
+/** Whoever starts anew here while the sign-in only could not be read would lose their mascot. */
+function Unreadable() {
+  const { busy, run } = useAction()
+  return (
+    <div className="space-y-3">
+      <Problem text="前の登録があるか、確かめられませんでした。もう子がいるなら、読み直してください。" />
+      <Button disabled={busy} onClick={() => run(host.readAgain)}>
+        読み直す
+      </Button>
+    </div>
+  )
+}
+
+export const Code = ({ unreadable }: { unreadable?: boolean }) => (
   <Page title="はじめまして">
+    {unreadable && <Unreadable />}
     <CodeForm primary button="つぎへ" />
   </Page>
 )

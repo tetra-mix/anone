@@ -97,9 +97,11 @@ export class Mascot extends DurableObject<Env> {
   thought: Promise<void> = Promise.resolve()
   private readonly thoughts = new Thoughts(this.sql)
   private setsOut = false
+  /** Who has stopped being a friend while it looked for someone to visit. */
+  private readonly parted = new Set<string>()
   private readonly settling = new Set<string>()
   /** For trying it out: how many times faster the days go by. */
-  private readonly pace = Number(this.env.PACE ?? 1)
+  private readonly pace = Number(this.env.PACE) || 1
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -162,6 +164,8 @@ export class Mascot extends DurableObject<Env> {
   }
 
   async unfriend(peerId: string) {
+    if (!this.self()) return
+    if (this.setsOut) this.parted.add(peerId)
     for (const trip of this.open()) if (trip.hostId === peerId) this.apply(trip, { type: 'unfriend' })
     this.sql.exec("delete from notices where party = 'after' and trip_id in (select id from trips where data ->> 'hostId' = ?)", peerId)
     this.ctx.storage.kv.put('ties', this.ties().filter((ties) => ties.ownerId !== peerId))
@@ -258,6 +262,8 @@ export class Mascot extends DurableObject<Env> {
   }
 
   async alarm() {
+    // It was discarded.
+    if (!this.self()) return
     this.tick()
     this.sql.exec("delete from trips where state = 'closed' and created_at < ?", this.now() - KEEP_CLOSED_MS)
     this.thoughts.tidy(this.now(), dayOf(this.now()))
@@ -432,9 +438,12 @@ export class Mascot extends DurableObject<Env> {
     // What goes wrong on the way is tried again like a day on which nobody is there.
     later(now + RETRY_MS / this.pace)
     this.setsOut = true
+    this.parted.clear()
     try {
-      const friends = await homeOf(this.env, self.ownerId).friendsOfMine()
-      if (!friends.length) return later(now + NO_FRIENDS_MS)
+      // Whatever it was asked before is done, and must not fail because of this.
+      const friends = await homeOf(this.env, self.ownerId).friendsOfMine().catch(() => null)
+      if (!friends) return
+      if (!friends.length) return later(now + NO_FRIENDS_MS / this.pace)
       const isInMind = (friend: { mascotId: string }) => friend.mascotId === goal?.peer?.mascotId
       const open = this.order(friends, traits.openness).filter((f) => !plans.some(({ peer }) => peer?.mascotId === f.mascotId))
       for (const { userId, mascotId, note } of [...open.filter(isInMind), ...open.filter((f) => longs && !isInMind(f))]) {
@@ -446,9 +455,13 @@ export class Mascot extends DurableObject<Env> {
         const until = this.now() + PREPARE_MS + stayMs + 10 * 60_000
         const there = await host.receive(id, self.ownerId, until).catch(() => null)
         if (!there) continue
+        if (this.parted.has(userId)) {
+          await host.releaseRoom(id).catch(() => {})
+          continue
+        }
         const wanted = isInMind({ mascotId }) ? this.thoughts.goal(goal!.id) : undefined
         // It has changed its mind, or they are no friends any more, while the home answered.
-        if (!longs && wanted?.state !== 'planned') return void (await host.releaseRoom(id))
+        if (!longs && wanted?.state !== 'planned') return void (await host.releaseRoom(id).catch(() => {}))
         const trip: Trip = {
           id,
           mascotId: self.mascotId,

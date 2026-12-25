@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
-use crate::{App, credentials, stage};
+use crate::{App, credentials, log, stage};
 
 /// What is kept when the app is closed in between. The secret of the account to be is in the system's store.
 #[derive(Clone, Serialize, Deserialize)]
@@ -43,7 +43,8 @@ pub async fn resume(handle: &AppHandle) {
     let read = || serde_json::from_slice::<Newborn>(&std::fs::read(file(handle)?).ok()?).ok();
     let Some(newborn) = read() else { return };
     let app = handle.state::<App>();
-    let known = credentials::load(&secret(&app)).await.filter(|account| account.mascot_id == newborn.mascot_id);
+    let known =
+        credentials::load(&secret(&app)).await.ok().flatten().filter(|account| account.mascot_id == newborn.mascot_id);
     let account = match known {
         Some(account) => account,
         None => keep_secret(&app, newborn.mascot_id).await,
@@ -128,7 +129,7 @@ fn change(handle: &AppHandle, change: impl FnOnce(&mut Newborn)) -> bool {
     if let Some(file) = file(handle)
         && let Err(error) = stage::write_config(&file, &newborn)
     {
-        eprintln!("the new mascot was not saved: {error}");
+        log::note(&format!("the new mascot was not saved: {error}"));
     }
     show(handle);
     true

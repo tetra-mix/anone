@@ -21,9 +21,8 @@ const LIVELY_FOR: Duration = Duration::from_secs(3);
 const COVERED: Duration = Duration::from_millis(200);
 /// How often to move them on while they are put away, or cannot be drawn at all.
 const UNSEEN: Duration = Duration::from_secs(1);
-/// Between two attempts, after the renderer has failed.
-const RETRY: Duration = Duration::from_secs(1);
-const ATTEMPTS: u32 = 3;
+/// How long the renderer may have nowhere to draw to, although the window is to be seen, until that is a failure too.
+const LOST: Duration = Duration::from_secs(10);
 
 /// The square a mascot is drawn in, in logical pixels of the window.
 const SIDE: f64 = 166.0;
@@ -40,8 +39,9 @@ pub struct Artist {
     catalog: PathBuf,
     picture: Option<Picture>,
     director: Director,
-    failures: u32,
-    retry_at: Option<Instant>,
+    luck: Luck,
+    /// Why it could not draw, until someone asks.
+    trouble: Option<String>,
 }
 
 struct Picture {
@@ -52,6 +52,8 @@ struct Picture {
     /// When it was ready, which takes a while without a GPU.
     done: Instant,
     lively_until: Instant,
+    /// Since when there is nowhere to draw to.
+    lost: Option<Instant>,
 }
 
 impl Artist {
@@ -59,12 +61,17 @@ impl Artist {
         let mut director = Director::default();
         let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
         director.begins_with(clock as usize % 10_000);
-        Self { catalog, picture: None, director, failures: 0, retry_at: None }
+        Self { catalog, picture: None, director, luck: Luck::default(), trouble: None }
     }
 
-    /// After several failures in a row, someone else has to draw the mascots.
+    /// After several failures in a row, someone else has to draw the mascots, until it works again.
     pub fn has_given_up(&self) -> bool {
-        self.failures >= ATTEMPTS
+        self.luck.has_run_out()
+    }
+
+    /// Why it could not draw since the last call.
+    pub fn trouble(&mut self) -> Option<String> {
+        self.trouble.take()
     }
 
     /// The person has taken hold of the window.
@@ -169,8 +176,8 @@ impl Artist {
         let has_given_up = self.has_given_up();
         window.input().feels.set(!has_given_up);
         let now = Instant::now();
-        let retries = self.retry_at.and_then(|at| at.checked_duration_since(now));
-        let is_seen = !wishes.put_away && !has_given_up && retries.is_none() && window.is_seen();
+        let retries = self.luck.waits(now);
+        let is_seen = !wishes.put_away && retries.is_none() && window.is_seen();
         // A window that moves reports that, and would be drawn again each time.
         let drawn = self.picture.as_ref().filter(|_| is_seen);
         if let Some(wait) = drawn.and_then(|picture| picture.wait(scene, now)) {
@@ -178,7 +185,8 @@ impl Artist {
         }
 
         let director = &mut self.director;
-        director.set_seen(is_seen, now);
+        // What they do in an attempt may not be seen after all.
+        director.set_seen(is_seen && !has_given_up, now);
         director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
         director.set_typed(wishes.typed);
         window.attend();
@@ -222,26 +230,61 @@ impl Artist {
         };
         match result {
             Ok(pause) => {
-                self.failures = 0;
+                self.luck = Luck::default();
                 pause
             }
             Err(error) => {
-                eprintln!("the mascots could not be drawn: {error}");
+                self.trouble = Some(format!("the mascots could not be drawn: {error}"));
                 // Whatever it was, a new one starts from a known state.
                 self.picture = None;
                 window.clear_picture();
-                self.failures += 1;
-                self.retry_at = Some(now + RETRY);
-                Some(RETRY)
+                // A new renderer takes its time, and that is not to count.
+                let now = Instant::now();
+                self.luck.fails(now);
+                self.luck.waits(now)
             }
         }
+    }
+}
+
+/// How often it has failed in a row, and when to try again. It never stops to try: a GPU can come back, and what a mascot
+/// did when the drawing failed is soon over.
+#[derive(Default)]
+struct Luck {
+    failures: u32,
+    retry_at: Option<Instant>,
+}
+
+impl Luck {
+    const ATTEMPTS: u32 = 3;
+    const SOON: Duration = Duration::from_secs(1);
+    /// From when it has run out. Each attempt holds everything up for a moment, so there are fewer and fewer.
+    const LATER: Duration = Duration::from_secs(60);
+    const LATEST: Duration = Duration::from_secs(60 * 60);
+
+    fn has_run_out(&self) -> bool {
+        self.failures >= Self::ATTEMPTS
+    }
+
+    fn fails(&mut self, now: Instant) {
+        self.failures += 1;
+        let wait = match self.failures.checked_sub(Self::ATTEMPTS) {
+            None => Self::SOON,
+            Some(more) => (Self::LATER * 2u32.pow(more.min(6))).min(Self::LATEST),
+        };
+        self.retry_at = Some(now + wait);
+    }
+
+    /// How long until the next attempt.
+    fn waits(&self, now: Instant) -> Option<Duration> {
+        self.retry_at?.checked_duration_since(now).filter(|wait| !wait.is_zero())
     }
 }
 
 impl Picture {
     fn new(window: &Window, catalog: &std::path::Path, now: Instant) -> Result<Self, Error> {
         let cast = Cast::new(Renderer::new(window.surface()?, catalog)?);
-        Ok(Self { cast, scene: None, drawn: None, done: now, lively_until: now })
+        Ok(Self { cast, scene: None, drawn: None, done: now, lively_until: now, lost: None })
     }
 
     /// How long the last picture is still good for.
@@ -297,8 +340,11 @@ impl Picture {
             (prop, Rect { x, y, width: edge(left + prop.side) - x, height: edge(top + prop.side) - y })
         });
         match self.cast.draw(place, &props.collect::<Vec<_>>(), step, now) {
-            Ok(()) => window.show_picture(self.cast.renderer())?,
-            Err(Error::NoTarget) => {}
+            Ok(()) => {
+                window.show_picture(self.cast.renderer())?;
+                self.lost = None;
+            }
+            Err(Error::NoTarget) if now - *self.lost.get_or_insert(now) < LOST => {}
             Err(error) => return Err(error),
         }
         self.drawn = Some(now);
@@ -308,5 +354,25 @@ impl Picture {
             () if now < self.lively_until || director.is_busy(now) => LIVELY,
             () => IDLE,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_never_stops_to_try() {
+        let mut luck = Luck::default();
+        let mut now = Instant::now();
+        let waits = [1, 1, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600].map(Duration::from_secs);
+        assert_eq!(luck.waits(now), None);
+        for (failed, wait) in waits.into_iter().enumerate() {
+            assert_eq!(luck.has_run_out(), failed >= 3);
+            luck.fails(now);
+            assert_eq!(luck.waits(now), Some(wait));
+            now += wait;
+            assert_eq!(luck.waits(now), None);
+        }
     }
 }

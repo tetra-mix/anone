@@ -85,6 +85,8 @@ const turn = (n: number, mascotId: string, prompt: string, answer: string) => ({
 export const snapshot: Snapshot = {
   signedIn: true,
   saved: true,
+  unreadable: false,
+  drawnSimply: false,
   newborn: null,
   online: true,
   rejected: false,

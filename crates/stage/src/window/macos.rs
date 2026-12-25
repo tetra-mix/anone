@@ -4,8 +4,8 @@ use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
 use muda::{ContextMenu, Menu};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSFloatingWindowLevel, NSPanel, NSScreen, NSView, NSWindowAnimationBehavior,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSPanel, NSScreen, NSView,
+    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -57,6 +57,10 @@ define_class!(
         fn mouse_down(&self, event: &NSEvent) {
             let at = self.point(event);
             self.ivars().drag.set(None);
+            // With a single button, this is how to ask for the menu.
+            if event.modifierFlags().contains(NSEventModifierFlags::Control) {
+                return self.ivars().input.menu(at.x, at.y);
+            }
             self.ivars().input.press(at.x, at.y, Instant::now());
         }
 
