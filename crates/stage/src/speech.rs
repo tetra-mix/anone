@@ -96,7 +96,7 @@ mod tests {
         assert!(seen(64, 1, "うん、聞いてるよ。", true).is_some());
         assert!(seen(70, 1, "うん、聞いてるよ。", true).is_none());
 
-        let long = "ながいはなし。".repeat(30);
+        let long: String = (0..30).map(|n| format!("{n}つめのはなし。")).collect();
         let first = seen(80, 2, &long, true).unwrap();
         assert!(long.starts_with(&first.replace('\n', "")));
         let second = seen(100, 2, &long, true).unwrap();
