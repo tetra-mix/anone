@@ -14,6 +14,8 @@ const SHORTEST: Duration = Duration::from_millis(16);
 const LIVELY_FOR: Duration = Duration::from_secs(3);
 /// How often to look whether something is still in front of the mascots.
 const COVERED: Duration = Duration::from_millis(200);
+/// How often to move them on while they are put away, or cannot be drawn at all.
+const UNSEEN: Duration = Duration::from_secs(1);
 /// Between two attempts, after the renderer has failed.
 const RETRY: Duration = Duration::from_secs(1);
 const ATTEMPTS: u32 = 3;
@@ -77,7 +79,7 @@ impl Artist {
 
     /// The person says something to everyone here.
     pub fn hear(&mut self, heard: Heard) {
-        self.director.hear(heard);
+        self.director.hear(heard, Instant::now());
     }
 
     /// What a mascot says, other than an answer to the person alone.
@@ -90,7 +92,7 @@ impl Artist {
         self.director.x(Instant::now())
     }
 
-    /// Draws one picture. Says when the next one is due.
+    /// Moves the mascots on, and draws one picture if someone can see it. Says when to go on.
     pub fn draw(
         &mut self,
         window: &Window,
@@ -99,22 +101,22 @@ impl Artist {
         answers: Option<Place>,
         ground: Option<Ground>,
     ) -> Option<Duration> {
-        window.input().feels.set(!self.has_given_up());
-        if self.has_given_up() {
-            return None;
-        }
+        let has_given_up = self.has_given_up();
+        window.input().feels.set(!has_given_up);
         let now = Instant::now();
-        if let Some(wait) = self.retry_at.and_then(|at| at.checked_duration_since(now)) {
-            return Some(wait);
-        }
+        let retries = self.retry_at.and_then(|at| at.checked_duration_since(now));
+        let is_seen = !wishes.put_away && !has_given_up && retries.is_none() && window.is_seen();
         // A window that moves reports that, and would be drawn again each time.
-        if let Some(wait) = self.picture.as_ref().and_then(|picture| picture.wait(scene, now)) {
+        let drawn = self.picture.as_ref().filter(|_| is_seen);
+        if let Some(wait) = drawn.and_then(|picture| picture.wait(scene, now)) {
             return Some(wait);
         }
+
         let director = &mut self.director;
+        director.set_seen(is_seen, now);
         director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
         director.set_typed(wishes.typed);
-        let (input, pointer) = (window.input(), window.pointer());
+        let (input, pointer) = (window.input(), window.pointer().filter(|_| is_seen));
         input.hold(now);
         if let Some((x, y)) = pointer {
             input.hover(x, y, now);
@@ -129,11 +131,23 @@ impl Artist {
                 Felt::LetGo => director.let_go(now),
             }
         }
+        // The simple drawings do not walk.
+        let ground = ground.filter(|_| !has_given_up);
         director.set_ground(wishes.roams, ground, pointer.is_some_and(|(x, y)| input.is_near(x, y)));
+        let plays = director.advance(now);
+        if !is_seen {
+            window.clear_picture();
+            if let Some(picture) = &mut self.picture {
+                picture.drawn = None;
+            }
+            let pause = if wishes.put_away || has_given_up { UNSEEN } else { retries.unwrap_or(COVERED) };
+            return (!scene.actors.is_empty()).then_some(pause);
+        }
+
         let result = match &mut self.picture {
-            Some(picture) => picture.draw(window, scene, director, now),
+            Some(picture) => picture.draw(window, scene, director, plays, now),
             None => Picture::new(window, &self.catalog, now)
-                .and_then(|picture| self.picture.insert(picture).draw(window, scene, director, now)),
+                .and_then(|picture| self.picture.insert(picture).draw(window, scene, director, plays, now)),
         };
         match result {
             Ok(pause) => {
@@ -169,7 +183,8 @@ impl Picture {
         &mut self,
         window: &Window,
         scene: &Scene,
-        director: &mut Director,
+        director: &Director,
+        plays: Vec<(Place, &'static str)>,
         now: Instant,
     ) -> Result<Option<Duration>, Error> {
         if self.scene.as_ref() != Some(scene) {
@@ -177,14 +192,13 @@ impl Picture {
             self.scene = Some(scene.clone());
             self.lively_until = now + LIVELY_FOR;
         }
-        let nobody = scene.actors.is_empty();
-        if nobody || !window.is_seen() {
+        if scene.actors.is_empty() {
             window.clear_picture();
             self.drawn = None;
-            return Ok((!nobody).then_some(COVERED));
+            return Ok(None);
         }
 
-        for (place, motion) in director.advance(now) {
+        for (place, motion) in plays {
             self.cast.play(place, motion, now);
         }
         for actor in &scene.actors {

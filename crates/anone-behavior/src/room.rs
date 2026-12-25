@@ -6,8 +6,9 @@ use anone_core::{
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-/// Nobody was watching for so long that what was going on is over.
-const MISSED: Duration = Duration::from_secs(2);
+/// Time has stood still for so long that what was going on is over, as when the PC sleeps. The system may call a little late
+/// while nothing of the mascots is to be seen, and that is not it.
+pub const MISSED: Duration = Duration::from_secs(10);
 /// After a talk they are quiet for at least this long, unless the person says something.
 const QUIET: Duration = Duration::from_secs(60);
 const LONGEST_TALK: usize = 4;
@@ -322,10 +323,12 @@ impl Room {
 
     /// Moves on to `now`, and says what someone does.
     pub fn advance(&mut self, now: Instant, around: Around) -> Vec<Act> {
-        if self.advanced.replace(now).is_none_or(|before| now - before > MISSED) {
+        let before = self.advanced.replace(now);
+        if before.is_none_or(|before| now - before > MISSED) {
             self.talk = None;
             self.stop_play();
-            self.next_step = Some(now + STEP);
+            // One step, however long it was. Otherwise nobody would live where every call is that late.
+            self.next_step = Some(if before.is_some() { now } else { now + STEP });
         }
         let mut acts = Vec::new();
         if !around.is_moving {
