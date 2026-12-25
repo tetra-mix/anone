@@ -1,0 +1,512 @@
+use crate::{
+    api::Error,
+    scene::{Actor, Cue, Cushion, Motion, Notice, Place, Scene},
+    types::*,
+};
+use serde::Serialize;
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
+use uuid::Uuid;
+
+/// The mascot is hidden this much before the server thinks that the lease has ended.
+const MARGIN: Duration = Duration::from_millis(500);
+const RETRY: Duration = Duration::from_secs(3);
+const MAX_TURNS: usize = 50;
+
+/// Something to ask the server. The driver runs it and brings back the answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Job {
+    State,
+    Claim { mascot: Uuid },
+    Renew { mascot: Uuid, epoch: u64 },
+    Report { mascot: Uuid, visit: Uuid, action: VisitAction },
+    Turns { mascot: Uuid },
+}
+
+#[derive(Clone, Debug)]
+pub enum Answer {
+    State(State),
+    Lease(Lease),
+    Visit,
+    Turns(Vec<Turn>),
+}
+
+/// What the windows show. Everything in it may be seen by the person at this PC.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub online: bool,
+    /// The server does not know this account any more.
+    pub rejected: bool,
+    /// The server speaks another version, so the app is too old.
+    pub outdated: bool,
+    pub state: Option<State>,
+    /// The mascots that are here right now.
+    pub here: Vec<Uuid>,
+    pub turns: HashMap<Uuid, Vec<Turn>>,
+}
+
+struct Held {
+    epoch: u64,
+    until: Duration,
+    renew_at: Duration,
+}
+
+/// All decisions of the app, without clocks, threads or a network: things happen to it, and it says what to do next.
+#[derive(Default)]
+pub struct Core {
+    online: bool,
+    rejected: bool,
+    outdated: bool,
+    state: Option<State>,
+    /// The highest revision anyone mentioned.
+    revision: u64,
+    /// Read the state again whatever its revision.
+    stale: bool,
+    leases: HashMap<Uuid, Held>,
+    running: HashSet<Job>,
+    retry_at: HashMap<Job, Duration>,
+    reported: HashSet<(Uuid, VisitAction)>,
+    turns: HashMap<Uuid, Vec<Turn>>,
+    cues: HashMap<Uuid, Cue>,
+    cues_given: u64,
+    /// The own mascot was out while this app ran, so its return is worth a gesture.
+    was_out: bool,
+}
+
+impl Core {
+    pub fn set_online(&mut self, online: bool) {
+        self.online = online;
+        if online {
+            self.retry_at.clear();
+        }
+    }
+
+    pub fn saw_revision(&mut self, revision: u64) {
+        self.revision = self.revision.max(revision);
+    }
+
+    /// Asks for the state again, for example because this app just changed something.
+    pub fn refresh(&mut self) {
+        self.stale = true;
+    }
+
+    pub fn turn_changed(&mut self, turn: Turn) {
+        // Without the lease the mascot is not here, and neither is what it says.
+        if !self.leases.contains_key(&turn.mascot_id) {
+            return;
+        }
+        let turns = self.turns.entry(turn.mascot_id).or_default();
+        match turns.iter_mut().find(|t| t.id == turn.id) {
+            // Answers only grow. An older one came late.
+            Some(known) if known.status != TurnStatus::Pending || turn.answer.len() < known.answer.len() => {
+                if turn.status != TurnStatus::Pending && known.status == TurnStatus::Pending {
+                    *known = turn;
+                }
+            }
+            Some(known) => *known = turn,
+            None => turns.push(turn),
+        }
+        let extra = turns.len().saturating_sub(MAX_TURNS);
+        turns.drain(..extra);
+    }
+
+    pub fn forget_turns(&mut self, mascot: Uuid) {
+        self.turns.insert(mascot, Vec::new());
+    }
+
+    pub fn epoch(&self, mascot: Uuid) -> Option<u64> {
+        self.leases.get(&mascot).map(|held| held.epoch)
+    }
+
+    /// Drops what has ended and returns what to ask the server now. Each job is returned once until `finished`.
+    pub fn poll(&mut self, now: Duration) -> Vec<Job> {
+        self.leases.retain(|_, held| now < held.until);
+        if self.rejected || self.outdated {
+            return Vec::new();
+        }
+
+        let mut wanted = Vec::new();
+        if self.stale || self.state.as_ref().is_none_or(|s| s.revision < self.revision) {
+            wanted.push(Job::State);
+        }
+        if let Some(state) = &self.state {
+            let me = &state.me;
+            let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
+            let stay = state.visits.iter().find(|v| v.host_id == me.user_id && is_moving(v));
+            let here = [
+                trip.is_none().then_some(me.mascot_id),
+                stay.filter(|v| v.state == VisitState::Active).map(|v| v.mascot_id),
+            ];
+            self.leases.retain(|mascot, _| here.contains(&Some(*mascot)));
+            self.turns.retain(|mascot, _| here.contains(&Some(*mascot)) || *mascot == me.mascot_id);
+            self.was_out |= trip.is_some();
+
+            // Each report is made after the lines above took the mascot off the screen.
+            let reports = [
+                trip.filter(|v| v.state == VisitState::Preparing).map(|v| (v, VisitAction::Hidden)),
+                stay.filter(|v| v.state == VisitState::Preparing).map(|v| (v, VisitAction::Ready)),
+                stay.filter(|v| v.state == VisitState::Returning).map(|v| (v, VisitAction::Hidden)),
+            ];
+            for (visit, action) in reports.into_iter().flatten() {
+                if !self.reported.contains(&(visit.id, action)) {
+                    wanted.push(Job::Report { mascot: visit.mascot_id, visit: visit.id, action });
+                }
+            }
+            for mascot in here.into_iter().flatten() {
+                match self.leases.get(&mascot) {
+                    None => wanted.push(Job::Claim { mascot }),
+                    Some(held) if held.renew_at <= now => wanted.push(Job::Renew { mascot, epoch: held.epoch }),
+                    Some(_) => {}
+                }
+                if self.leases.contains_key(&mascot) && !self.turns.contains_key(&mascot) {
+                    wanted.push(Job::Turns { mascot });
+                }
+            }
+        }
+        wanted.retain(|job| !self.running.contains(job) && self.retry_at.get(job).is_none_or(|at| *at <= now));
+        self.running.extend(&wanted);
+        // What goes stale from here on needs another look.
+        self.stale &= !wanted.contains(&Job::State);
+        wanted
+    }
+
+    /// `sent` is the time just before the job was sent. A lease counts from there, because the server started counting later.
+    pub fn finished(&mut self, job: Job, answer: Result<Answer, Error>, sent: Duration, now: Duration) {
+        self.running.remove(&job);
+        self.retry_at.retain(|_, at| *at > now);
+        match (job, answer) {
+            (Job::State, Ok(Answer::State(state))) => self.new_state(state),
+            (Job::Claim { mascot } | Job::Renew { mascot, .. }, Ok(Answer::Lease(lease))) => {
+                self.new_lease(mascot, lease, sent, now)
+            }
+            (Job::Report { visit, action, .. }, Ok(_)) => {
+                self.reported.insert((visit, action));
+                self.refresh();
+            }
+            (Job::Turns { mascot }, Ok(Answer::Turns(turns))) if self.leases.contains_key(&mascot) => {
+                // What came by event in the meantime is newer.
+                let newer = self.turns.insert(mascot, turns).unwrap_or_default();
+                newer.into_iter().for_each(|turn| self.turn_changed(turn));
+            }
+            (_, Ok(_)) => {}
+            (_, Err(Error::Refused(ErrorCode::Unauthorized))) => {
+                self.rejected = true;
+                self.leases.clear();
+            }
+            (_, Err(Error::Protocol)) => {
+                self.outdated = true;
+                self.leases.clear();
+            }
+            (job, Err(error)) => {
+                if let (Job::Renew { mascot, epoch }, Error::Refused(_)) = (job, &error)
+                    && self.epoch(mascot) == Some(epoch)
+                {
+                    self.leases.remove(&mascot);
+                }
+                if matches!(error, Error::Refused(_)) && job != Job::State {
+                    // The mascot is somewhere else than this app thinks.
+                    self.refresh();
+                }
+                self.retry_at.insert(job, now + RETRY);
+            }
+        }
+    }
+
+    fn new_state(&mut self, state: State) {
+        if self.state.as_ref().is_some_and(|known| known.revision > state.revision) {
+            return;
+        }
+        self.reported.retain(|(id, _)| state.visits.iter().any(|v| v.id == *id));
+        self.state = Some(state);
+    }
+
+    fn new_lease(&mut self, mascot: Uuid, lease: Lease, sent: Duration, now: Duration) {
+        let until = sent + Duration::from_millis(lease.valid_for_ms).saturating_sub(MARGIN);
+        if until <= now {
+            return;
+        }
+        if self.epoch(mascot).is_some_and(|epoch| epoch > lease.epoch) {
+            return;
+        }
+        let arrives = !self.leases.contains_key(&mascot);
+        let is_own = self.state.as_ref().is_some_and(|s| s.me.mascot_id == mascot);
+        if arrives {
+            self.cues.remove(&mascot);
+            if !is_own || self.was_out {
+                self.cues_given += 1;
+                let motion = if is_own { Motion::SlowNod } else { Motion::Peek };
+                self.cues.insert(mascot, Cue { id: self.cues_given, motion });
+            }
+            if is_own {
+                self.was_out = false;
+            }
+        }
+        let renew_at = sent + Duration::from_millis(lease.renew_after_ms);
+        self.leases.insert(mascot, Held { epoch: lease.epoch, until, renew_at });
+    }
+
+    pub fn view(&self) -> View {
+        let mut here: Vec<_> = self.leases.keys().copied().collect();
+        here.sort();
+        View {
+            online: self.online,
+            rejected: self.rejected,
+            outdated: self.outdated,
+            state: self.state.clone(),
+            here,
+            turns: self.turns.clone(),
+        }
+    }
+
+    pub fn scene(&self) -> Scene {
+        let Some(state) = &self.state else { return Scene::default() };
+        let me = &state.me;
+        let actor = |mascot_id: Uuid, place, name: &str, owner_name, pin| Actor {
+            mascot_id,
+            place,
+            name: name.to_owned(),
+            owner_name,
+            pin,
+            thinking: self.turns.get(&mascot_id).is_some_and(|t| t.iter().any(|t| t.status == TurnStatus::Pending)),
+            cue: self.cues.get(&mascot_id).copied(),
+        };
+
+        let mut actors = Vec::new();
+        if self.leases.contains_key(&me.mascot_id) {
+            let worn = state.memories.iter().find(|m| m.owner_id == me.user_id && m.worn).map(|m| m.pin);
+            actors.push(actor(me.mascot_id, Place::Own, &me.mascot_name, None, worn));
+        }
+        let guest = state.visits.iter().find(|v| v.host_id == me.user_id && v.state == VisitState::Active);
+        if let Some(visit) = guest.filter(|v| self.leases.contains_key(&v.mascot_id)) {
+            // A guest wears only what the person at this PC gave it. Pins of others stay their secret.
+            let given = state.memories.iter().find(|m| m.mascot_id == visit.mascot_id && m.giver_id == me.user_id);
+            let pin = visit.pin.or(given.map(|m| m.pin));
+            let owner = Some(visit.owner_name.clone());
+            actors.push(actor(visit.mascot_id, Place::Guest, &visit.mascot_name, owner, pin));
+        }
+
+        let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
+        let cushion = trip.map(|v| Cushion {
+            host_name: v.host_name.clone(),
+            until: (v.state == VisitState::Active).then_some(v.deadline),
+        });
+        let notice = state.visits.iter().filter(|v| v.state == VisitState::Requested).find_map(|v| {
+            if v.host_id == me.user_id && !v.host_ok {
+                let (owner_name, mascot_name) = (v.owner_name.clone(), v.mascot_name.clone());
+                Some(Notice::WantsToCome { owner_name, mascot_name })
+            } else if v.owner_id == me.user_id && !v.owner_ok {
+                Some(Notice::Invited { host_name: v.host_name.clone() })
+            } else {
+                None
+            }
+        });
+        Scene { actors, cushion, notice }
+    }
+
+    /// The stay to end when the app closes.
+    pub fn guest(&self) -> Option<&Visit> {
+        let state = self.state.as_ref()?;
+        state.visits.iter().find(|v| v.host_id == state.me.user_id && v.state == VisitState::Active)
+    }
+}
+
+fn is_moving(visit: &Visit) -> bool {
+    !matches!(visit.state, VisitState::Requested | VisitState::Closed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn at(seconds: u64) -> Duration {
+        Duration::from_secs(1000 + seconds)
+    }
+
+    /// Ren's PC. Aki's Mimo is the guest in the first visit.
+    fn state() -> State {
+        serde_json::from_str(include_str!("../../../packages/contracts/fixtures/state.json")).unwrap()
+    }
+
+    fn lease(epoch: u64) -> Lease {
+        Lease { epoch, valid_for_ms: 60_000, renew_after_ms: 20_000 }
+    }
+
+    /// Answers everything the core asks for, until it is quiet.
+    fn run(core: &mut Core, state: &State, now: Duration) -> Vec<Job> {
+        let mut asked = Vec::new();
+        for _ in 0..10 {
+            let jobs = core.poll(now);
+            if jobs.is_empty() {
+                return asked;
+            }
+            for job in jobs {
+                asked.push(job);
+                let answer = match job {
+                    Job::State => Answer::State(state.clone()),
+                    Job::Claim { .. } | Job::Renew { .. } => Answer::Lease(lease(1)),
+                    Job::Report { .. } => Answer::Visit,
+                    Job::Turns { .. } => Answer::Turns(Vec::new()),
+                };
+                core.finished(job, Ok(answer), now, now);
+            }
+        }
+        panic!("the core never stops asking: {asked:?}");
+    }
+
+    fn with(state: &State, change: impl FnOnce(&mut Visit)) -> State {
+        let mut next = state.clone();
+        next.revision += 1;
+        change(&mut next.visits[0]);
+        next
+    }
+
+    fn places(core: &Core) -> Vec<Place> {
+        core.scene().actors.iter().map(|a| a.place).collect()
+    }
+
+    #[test]
+    fn shows_both_mascots_with_leases() {
+        let mut core = Core::default();
+        assert_eq!(core.scene(), Scene::default());
+        run(&mut core, &state(), at(0));
+        assert_eq!(places(&core), [Place::Own, Place::Guest]);
+        let guest = &core.scene().actors[1];
+        assert_eq!((guest.pin, guest.cue.map(|c| c.motion)), (Some(Pin::PaperPlane), Some(Motion::Peek)));
+    }
+
+    #[test]
+    fn hides_before_the_lease_ends_even_when_no_answer_comes() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        assert_eq!(core.poll(at(20)).len(), 2, "both leases are renewed");
+        core.poll(at(59));
+        assert_eq!(places(&core).len(), 2);
+        core.poll(at(59) + Duration::from_millis(500));
+        assert_eq!(places(&core), []);
+    }
+
+    #[test]
+    fn a_lease_counts_from_when_it_was_asked_for() {
+        let mut core = Core::default();
+        core.finished(Job::State, Ok(Answer::State(state())), at(0), at(0));
+        let mascot = state().me.mascot_id;
+        core.finished(Job::Claim { mascot }, Ok(Answer::Lease(lease(1))), at(0), at(50));
+        assert_eq!(places(&core), [Place::Own]);
+        core.poll(at(60));
+        assert_eq!(places(&core), []);
+        core.finished(Job::Claim { mascot }, Ok(Answer::Lease(lease(2))), at(0), at(70));
+        assert_eq!(places(&core), [], "an answer that slept with the PC is worth nothing");
+    }
+
+    #[test]
+    fn takes_the_guest_off_the_screen_before_it_says_so() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        let next = with(&state(), |v| v.state = VisitState::Returning);
+        core.finished(Job::State, Ok(Answer::State(next.clone())), at(1), at(1));
+        let jobs = core.poll(at(1));
+        let Visit { id: visit, mascot_id: mascot, .. } = next.visits[0];
+        assert_eq!(jobs, [Job::Report { mascot, visit, action: VisitAction::Hidden }]);
+        assert_eq!(places(&core), [Place::Own]);
+        assert!(!core.view().turns.contains_key(&mascot), "the conversation leaves with the guest");
+    }
+
+    #[test]
+    fn a_report_that_got_lost_is_made_again() {
+        let mut core = Core::default();
+        let next = with(&state(), |v| v.state = VisitState::Preparing);
+        core.finished(Job::State, Ok(Answer::State(next.clone())), at(0), at(0));
+        let ready = |jobs: &[Job]| jobs.iter().copied().find(|j| matches!(j, Job::Report { .. }));
+        let job = ready(&core.poll(at(0))).unwrap();
+        assert_eq!(ready(&core.poll(at(0))), None, "one at a time");
+        core.finished(job, Err(Error::Offline), at(0), at(1));
+        assert_eq!(ready(&core.poll(at(2))), None);
+        assert_eq!(ready(&core.poll(at(4))), Some(job));
+        core.finished(job, Ok(Answer::Visit), at(4), at(4));
+        assert_eq!(ready(&core.poll(at(60))), None);
+    }
+
+    #[test]
+    fn the_owner_sees_a_cushion_and_then_a_greeting() {
+        // The same visit from Aki's PC.
+        let mut away = state();
+        away.me = Me {
+            user_id: away.visits[0].owner_id,
+            name: "アキ".into(),
+            mascot_id: away.visits[0].mascot_id,
+            mascot_name: "ミモ".into(),
+        };
+        let mut core = Core::default();
+        run(&mut core, &away, at(0));
+        assert_eq!(places(&core), []);
+        assert_eq!(core.scene().cushion.unwrap().host_name, "レン");
+
+        let home = with(&away, |v| v.state = VisitState::Closed);
+        core.saw_revision(home.revision);
+        run(&mut core, &home, at(1));
+        let scene = core.scene();
+        assert_eq!(scene.cushion, None);
+        assert_eq!(scene.actors[0].cue.map(|c| c.motion), Some(Motion::SlowNod));
+        assert_eq!(scene.actors[0].pin, Some(Pin::Star));
+    }
+
+    #[test]
+    fn a_lost_lease_hides_at_once_and_reads_the_state() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        let mascot = state().me.mascot_id;
+        core.finished(Job::Renew { mascot, epoch: 1 }, Err(Error::Refused(ErrorCode::LeaseLost)), at(20), at(20));
+        assert_eq!(places(&core), [Place::Guest]);
+        assert!(core.poll(at(20)).contains(&Job::State));
+    }
+
+    #[test]
+    fn a_change_during_a_read_is_read_again() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        core.refresh();
+        assert_eq!(core.poll(at(1)), [Job::State]);
+        core.saw_revision(state().revision + 1);
+        core.finished(Job::State, Ok(Answer::State(state())), at(1), at(1));
+        assert_eq!(core.poll(at(1)), [Job::State]);
+        core.refresh();
+        core.finished(Job::State, Ok(Answer::State(with(&state(), |_| {}))), at(1), at(1));
+        assert_eq!(core.poll(at(1)), [Job::State]);
+    }
+
+    #[test]
+    fn answers_only_grow() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        let turn = |answer: &str, status| Turn {
+            id: Uuid::nil(),
+            mascot_id: state().me.mascot_id,
+            prompt: "ねえ".into(),
+            answer: answer.into(),
+            status,
+            at: 0,
+        };
+        let shown = |core: &Core| core.view().turns[&state().me.mascot_id][0].clone();
+        core.turn_changed(turn("うん、", TurnStatus::Pending));
+        assert!(core.scene().actors[0].thinking);
+        core.turn_changed(turn("う", TurnStatus::Pending));
+        assert_eq!(shown(&core).answer, "うん、");
+        core.turn_changed(turn("うん、聞いてるよ。", TurnStatus::Done));
+        core.turn_changed(turn("うん、聞いて", TurnStatus::Pending));
+        assert_eq!(shown(&core), turn("うん、聞いてるよ。", TurnStatus::Done));
+        assert!(!core.scene().actors[0].thinking);
+    }
+
+    #[test]
+    fn stops_when_the_account_is_gone() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        core.finished(Job::State, Err(Error::Refused(ErrorCode::Unauthorized)), at(1), at(1));
+        assert_eq!(places(&core), []);
+        assert!(core.poll(at(100)).is_empty());
+        assert!(core.view().rejected);
+    }
+}

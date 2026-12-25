@@ -1,0 +1,20 @@
+{
+  "name": "@anone/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": { "@anone/contracts": "workspace:*", "hono": "^5.0.5", "zod": "^4.6.7" },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  }
+}
