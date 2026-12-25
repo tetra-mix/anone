@@ -11,8 +11,7 @@ use windows::{
         Foundation::*,
         Graphics::Gdi::*,
         System::{
-            LibraryLoader::GetModuleHandleW, Power::*, RemoteDesktop::*, SystemInformation::GetTickCount,
-            SystemServices::GUID_CONSOLE_DISPLAY_STATE,
+            LibraryLoader::GetModuleHandleW, Power::*, RemoteDesktop::*, SystemServices::GUID_CONSOLE_DISPLAY_STATE,
         },
         UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
@@ -251,7 +250,8 @@ impl Window {
     pub fn idle(&self) -> Option<Duration> {
         let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         // SAFETY: it only asks, and the size is that of what it fills in.
-        let (known, now) = unsafe { (GetLastInputInfo(&mut last), GetTickCount()) };
+        let (known, now) =
+            unsafe { (GetLastInputInfo(&mut last), windows::Win32::System::SystemInformation::GetTickCount()) };
         // Both start again from 0 after 49 days.
         known.as_bool().then(|| Duration::from_millis(now.wrapping_sub(last.dwTime).into()))
     }
