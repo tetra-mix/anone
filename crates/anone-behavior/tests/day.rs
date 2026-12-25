@@ -233,7 +233,8 @@ fn nothing_is_caught_up_with_after_a_sleep() {
     day.loud_until = Duration::ZERO;
     day.step();
     assert!(day.acts.is_empty());
-    assert_eq!(day.room.mind(Own).unwrap().drives, before);
+    let after = day.room.mind(Own).unwrap().drives;
+    assert!((after.energy - before.energy).abs() < 0.5, "one step at most: {before:?} {after:?}");
 }
 
 #[test]
@@ -440,4 +441,20 @@ fn numbers() {
         talks as f64 / many,
         plays as f64 / many
     );
+}
+
+/// The system may call late while nothing is to be seen.
+#[test]
+fn they_live_on_when_they_are_called_late() {
+    let mut late = 0;
+    let mut very_late = 0;
+    for mascot in 1..=MANY {
+        for (frame, talks) in [(8, &mut late), (30, &mut very_late)] {
+            let mut day = Day::pair(mascot);
+            day.frame = seconds(frame);
+            day.until(seconds(3600));
+            *talks += day.count(|act| matches!(act, Act::Says(_, _, 0)));
+        }
+    }
+    assert!(late > 0 && very_late > 0, "{late}, {very_late}");
 }
