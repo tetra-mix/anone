@@ -2,6 +2,7 @@
 
 mod commands;
 mod credentials;
+mod log;
 mod menu;
 mod newborn;
 mod stage;
@@ -12,7 +13,11 @@ use anone_core::{Api, Engine, View, types::Account};
 use serde::Serialize;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    fs::{File, TryLockError},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use uuid::Uuid;
@@ -33,6 +38,12 @@ pub struct App {
     pub chat_with: Mutex<Option<Uuid>>,
     /// In logical pixels, as its content needs it.
     pub bubble_height: Mutex<f64>,
+    /// The system did not say whether someone has signed in here before.
+    unreadable: AtomicBool,
+    /// Ambit cannot draw the mascots, so they are simple drawings.
+    pub drawn_simply: AtomicBool,
+    /// Held for as long as the app runs.
+    lock: Mutex<Option<File>>,
 }
 
 struct Session {
@@ -45,6 +56,8 @@ struct Session {
 pub struct Snapshot {
     signed_in: bool,
     saved: bool,
+    unreadable: bool,
+    drawn_simply: bool,
     newborn: Option<newborn::Newborn>,
     #[serde(flatten)]
     view: View,
@@ -56,18 +69,54 @@ impl App {
     }
 
     pub fn snapshot(&self) -> Snapshot {
+        let drawn_simply = self.drawn_simply.load(Ordering::Relaxed);
         match &*self.session.lock().unwrap() {
             Some(session) => Snapshot {
                 signed_in: true,
                 saved: session.saved,
-                newborn: None,
+                drawn_simply,
                 view: session.engine.view().borrow().clone(),
+                ..Snapshot::default()
             },
             None => {
                 let newborn = self.cradle.lock().unwrap().as_ref().map(|cradle| cradle.newborn.clone());
-                Snapshot { newborn, ..Snapshot::default() }
+                let unreadable = self.unreadable.load(Ordering::Relaxed);
+                Snapshot { newborn, unreadable, drawn_simply, ..Snapshot::default() }
             }
         }
+    }
+
+    /// Goes on as whoever has signed in here before, or asks for a code.
+    pub async fn open(&self, handle: &AppHandle) {
+        let known = credentials::load(&self.profile).await;
+        // Someone may have moved in while the system asked for permission.
+        if self.engine().is_some() {
+            return;
+        }
+        self.unreadable.store(known.is_err(), Ordering::Relaxed);
+        if let Ok(Some(account)) = known {
+            self.cradle.lock().unwrap().take();
+            self.begin(handle, &account, true);
+            newborn::forget(handle).await;
+            return;
+        }
+        if self.cradle.lock().unwrap().is_none() {
+            newborn::resume(handle).await;
+        }
+        let _ = handle.emit("snapshot", self.snapshot());
+        let _ = windows::open_home(handle);
+    }
+
+    /// Whether this is the only one that runs for this profile. Two would take the mascot from each other again and again.
+    fn is_alone(&self, handle: &AppHandle) -> bool {
+        let Some(file) = stage::config_file(handle, "lock") else { return true };
+        let _ = file.parent().map(std::fs::create_dir_all);
+        let Ok(file) = File::create(file) else { return true };
+        if let Err(TryLockError::WouldBlock) = file.try_lock() {
+            return false;
+        }
+        *self.lock.lock().unwrap() = Some(file);
+        true
     }
 
     pub fn begin(&self, handle: &AppHandle, account: &Account, saved: bool) {
@@ -93,6 +142,7 @@ impl App {
         self.leave().await;
         credentials::forget(&self.profile).await;
         self.drafts.lock().unwrap().clear();
+        menu::update(handle, &View::default());
         let _ = handle.emit("snapshot", self.snapshot());
     }
 
@@ -121,6 +171,9 @@ fn main() {
         drafts: Mutex::default(),
         chat_with: Mutex::default(),
         bubble_height: Mutex::new(60.0),
+        unreadable: AtomicBool::default(),
+        drawn_simply: AtomicBool::default(),
+        lock: Mutex::default(),
     };
     tauri::Builder::default()
         .manage(app)
@@ -132,22 +185,15 @@ fn main() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let handle = app.handle().clone();
+            if !handle.state::<App>().is_alone(&handle) {
+                eprintln!("anone is running already");
+                std::process::exit(0);
+            }
+            log::open(&handle);
             menu::create(&handle)?;
             stage::create(&handle)?;
             menu::check_roams(&handle);
-            tauri::async_runtime::spawn(async move {
-                let app = handle.state::<App>();
-                match credentials::load(&app.profile).await {
-                    Some(account) => {
-                        app.begin(&handle, &account, true);
-                        newborn::forget(&handle).await;
-                    }
-                    None => {
-                        newborn::resume(&handle).await;
-                        let _ = windows::open_home(&handle);
-                    }
-                }
-            });
+            tauri::async_runtime::spawn(async move { handle.state::<App>().open(&handle).await });
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -67,7 +67,12 @@ impl Engine {
         let (reply, epoch) = oneshot::channel();
         let _ = self.input.send(Input::Epoch(mascot_id, reply)).await;
         let epoch = epoch.await.ok().flatten().ok_or(Error::Refused(ErrorCode::LeaseLost))?;
-        let turn = self.api.say(&SendTurn { id: Uuid::new_v4(), mascot_id, epoch, text }).await?;
+        let said = SendTurn { id: Uuid::new_v4(), mascot_id, epoch, text };
+        let turn = match self.api.say(&said).await {
+            // It may have arrived all the same. With the same ID it is not said twice.
+            Err(Error::Offline) => self.api.say(&said).await?,
+            answer => answer?,
+        };
         let _ = self.input.send(Input::Turn(turn.clone())).await;
         self.lived(mascot_id, Deed::Talk).await;
         Ok(turn)

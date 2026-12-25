@@ -22,8 +22,8 @@ pub enum Error {
 }
 
 impl From<reqwest::Error> for Error {
-    fn from(error: reqwest::Error) -> Self {
-        if error.is_decode() { Self::Protocol } else { Self::Offline }
+    fn from(_: reqwest::Error) -> Self {
+        Self::Offline
     }
 }
 
@@ -178,15 +178,25 @@ impl Api {
             self.revision.fetch_max(revision, Ordering::Relaxed);
         }
         let status = response.status();
+        // The line may break in the middle of it, which says nothing about the version of the server.
+        let body = response.bytes().await?;
         if status.is_success() {
-            return Ok(response.json().await?);
+            return serde_json::from_slice(&body).map_err(|_| stranger(&body));
         }
-        match response.json::<ApiError>().await {
+        match serde_json::from_slice::<ApiError>(&body) {
             Ok(error) => Err(Error::Refused(error.code)),
-            Err(_) if status == StatusCode::NOT_FOUND => Err(Error::Protocol),
-            // Something between us and the server answered.
+            Err(_) if status == StatusCode::NOT_FOUND => Err(stranger(&body)),
             Err(_) => Err(Error::Offline),
         }
+    }
+}
+
+/// Who has sent an answer that makes no sense. The server always answers in JSON. Anything else is from something between us
+/// and the server, such as the page of a hotel to sign in to its network.
+fn stranger(body: &[u8]) -> Error {
+    match serde_json::from_slice::<serde::de::IgnoredAny>(body) {
+        Ok(_) => Error::Protocol,
+        Err(_) => Error::Offline,
     }
 }
 
@@ -196,4 +206,41 @@ fn client() -> Client {
         .timeout(Duration::from_secs(10))
         .build()
         .expect("the system has TLS")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    /// What comes of an answer that is sent just like that.
+    async fn after(answer: &'static str) -> Error {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 4096]).await;
+            let _ = socket.write_all(answer.as_bytes()).await;
+        });
+        Api::new(&base, "").state().await.unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn only_the_server_can_say_that_the_app_is_too_old() {
+        let broken = "HTTP/1.1 200 OK\r\ncontent-length: 500\r\n\r\n{\"protocol\":1,";
+        let hotel = "HTTP/1.1 200 OK\r\ncontent-length: 13\r\n\r\n<html></html>";
+        let lost = "HTTP/1.1 404 Not Found\r\ncontent-length: 13\r\n\r\n<html></html>";
+        for answer in [broken, hotel, lost] {
+            assert!(matches!(after(answer).await, Error::Offline), "{answer}");
+        }
+        let newer = "HTTP/1.1 200 OK\r\ncontent-length: 14\r\n\r\n{\"protocol\":9}";
+        assert!(matches!(after(newer).await, Error::Protocol));
+        let refused = "HTTP/1.1 404 Not Found\r\ncontent-length: 53\r\n\r\n{\"code\":\"NOT_FOUND\",\"retryable\":false,\"requestId\":\"\"}";
+        let error = after(refused).await;
+        assert!(matches!(error, Error::Refused(ErrorCode::NotFound)), "{error:?}");
+    }
 }

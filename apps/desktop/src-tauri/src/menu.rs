@@ -8,7 +8,7 @@ use tauri::{
     tray::TrayIconBuilder,
 };
 
-use crate::{App, commands, quit, stage, windows};
+use crate::{App, commands, log, quit, stage, windows};
 
 const HOME: &str = "家を開く";
 const NOBODY: &str = "いまは留守";
@@ -91,7 +91,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     };
     // Some Linux desktops have no tray. The mascot has the same menu.
     if let Err(error) = tray.build(app) {
-        eprintln!("there is no tray: {error}");
+        log::note(&format!("there is no tray: {error}"));
     }
     app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, roams });
     Ok(())
@@ -144,7 +144,7 @@ pub fn show(app: &AppHandle) {
     ];
     match muda::Menu::with_items(&entries) {
         Ok(menu) => stage::with_window(|window| window.show_menu(&menu)),
-        Err(error) => eprintln!("there is no menu: {error}"),
+        Err(error) => log::note(&format!("there is no menu: {error}")),
     }
 }
 

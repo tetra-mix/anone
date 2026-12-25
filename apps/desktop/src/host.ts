@@ -8,6 +8,10 @@ export interface Snapshot {
   signedIn: boolean
   /** Whether the system keeps the sign-in after the app is closed. */
   saved: boolean
+  /** The system did not say whether someone has signed in here before. */
+  unreadable: boolean
+  /** Ambit cannot draw the mascots for now, so they are simple drawings. */
+  drawnSimply: boolean
   /** The mascot that is not registered yet. */
   newborn: Newborn | null
   online: boolean
@@ -39,6 +43,7 @@ export interface Wardrobe {
 
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
+  readAgain: () => invoke<void>('read_again'),
   openHome: () => invoke<void>('open_home'),
   openHistory: () => invoke<void>('open_history'),
   fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),

@@ -12,7 +12,11 @@ use uuid::Uuid;
 
 /// The mascot is hidden this much before the server thinks that the lease has ended.
 const MARGIN: Duration = Duration::from_millis(500);
+/// Before what has failed is tried again. It doubles each time, because the server may have more than enough to do already.
 const RETRY: Duration = Duration::from_secs(3);
+const LONGEST_RETRY: Duration = Duration::from_secs(30);
+/// How long to wait for an answer of a mascot before asking for it. The event that brings it may have been lost.
+const LISTENS: Duration = Duration::from_secs(15);
 /// How often the server hears what has happened to a mascot. Not more often, because it need not know when exactly.
 const TELL_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How long the own mascot stays when it has made up its mind to go out, to say goodbye.
@@ -99,8 +103,12 @@ pub struct Core {
     leases: HashMap<Uuid, Held>,
     running: HashSet<Job>,
     retry_at: HashMap<Job, Duration>,
+    /// How many times in a row it has failed.
+    failures: HashMap<Job, u32>,
     reported: HashSet<(Uuid, VisitAction)>,
     turns: HashMap<Uuid, Vec<Turn>>,
+    /// Since when someone waits for an answer of a mascot, or has last asked for it.
+    waits: HashMap<Uuid, Duration>,
     /// The last turn of each mascot that was answered while the app ran.
     heard: HashMap<Uuid, Uuid>,
     /// What a mascot says that someone in the other home gave it to say, and the visit for which a guest has done so. It
@@ -131,6 +139,7 @@ impl Core {
         self.online = online;
         if online {
             self.retry_at.clear();
+            self.failures.clear();
         }
     }
 
@@ -155,7 +164,7 @@ impl Core {
             return;
         }
         self.heard.insert(turn.mascot_id, turn.id);
-        self.note = None;
+        self.note.take_if(|(teller, _)| *teller == turn.mascot_id);
         let turns = self.turns.entry(turn.mascot_id).or_default();
         match turns.iter_mut().find(|t| t.id == turn.id) {
             // Answers only grow. An older one came late.
@@ -171,7 +180,7 @@ impl Core {
 
     pub fn forget_turns(&mut self, mascot: Uuid) {
         self.heard.remove(&mascot);
-        self.note = None;
+        self.note.take_if(|(teller, _)| *teller == mascot);
         self.turns.insert(mascot, Vec::new());
     }
 
@@ -330,7 +339,14 @@ impl Core {
                     Some(held) if held.renew_at <= now => wanted.push(Job::Renew { mascot, epoch: held.epoch }),
                     Some(_) => {}
                 }
-                if self.leases.contains_key(&mascot) && !self.turns.contains_key(&mascot) {
+                let turns = self.turns.get(&mascot);
+                if turns.is_some_and(|turns| turns.iter().any(|turn| turn.status == TurnStatus::Pending)) {
+                    self.waits.entry(mascot).or_insert(now);
+                } else {
+                    self.waits.remove(&mascot);
+                }
+                let is_late = self.waits.get(&mascot).is_some_and(|since| *since + LISTENS <= now);
+                if self.leases.contains_key(&mascot) && (turns.is_none() || is_late) {
                     wanted.push(Job::Turns { mascot });
                 }
             }
@@ -350,6 +366,9 @@ impl Core {
     pub fn finished(&mut self, job: Job, answer: Result<Answer, Error>, sent: Duration, now: Duration) {
         self.running.remove(&job);
         self.retry_at.retain(|_, at| *at > now);
+        if answer.is_ok() {
+            self.failures.remove(&job);
+        }
         match (job, answer) {
             (Job::State, Ok(Answer::State(state))) => self.new_state(*state),
             (Job::Claim { mascot } | Job::Renew { mascot, .. }, Ok(Answer::Lease(lease))) => {
@@ -360,9 +379,14 @@ impl Core {
                 self.refresh();
             }
             (Job::Turns { mascot }, Ok(Answer::Turns(turns))) if self.leases.contains_key(&mascot) => {
-                // What came by event in the meantime is newer.
-                let newer = self.turns.insert(mascot, turns).unwrap_or_default();
-                newer.into_iter().for_each(|turn| self.turn_changed(turn));
+                self.waits.remove(&mascot);
+                let last = turns.iter().map(|turn| turn.at).max();
+                let known: HashSet<_> = turns.iter().map(|turn| turn.id).collect();
+                let before = self.turns.insert(mascot, turns).unwrap_or_default();
+                // What came by event in the meantime is newer. What the server has no more is gone.
+                let newer =
+                    before.into_iter().filter(|t| known.contains(&t.id) || last.is_none_or(|last| t.at >= last));
+                newer.for_each(|turn| self.turn_changed(turn));
             }
             (Job::Lived { mascot, epoch, news }, Ok(_)) => {
                 let told = self.tallies.iter_mut().find(|tally| (tally.mascot, tally.epoch) == (mascot, epoch));
@@ -381,6 +405,9 @@ impl Core {
                 if !matches!(code, ErrorCode::Unauthorized | ErrorCode::Internal) =>
             {
                 self.tallies.retain(|tally| (tally.mascot, tally.epoch) != (mascot, epoch));
+            }
+            (Job::Told { visit, kind }, Err(Error::Refused(ErrorCode::NotFound))) => {
+                self.tales_told.insert((visit, kind), true);
             }
             (_, Ok(_)) => {}
             (_, Err(Error::Refused(ErrorCode::Unauthorized))) => {
@@ -401,7 +428,9 @@ impl Core {
                     // The mascot is somewhere else than this app thinks.
                     self.refresh();
                 }
-                self.retry_at.insert(job, now + RETRY);
+                let failures = self.failures.entry(job).or_default();
+                self.retry_at.insert(job, now + (RETRY * 2u32.pow((*failures).min(8))).min(LONGEST_RETRY));
+                *failures += 1;
             }
         }
     }
@@ -412,6 +441,12 @@ impl Core {
         }
         self.reported.retain(|(id, _)| state.visits.iter().any(|v| v.id == *id));
         self.tales_told.retain(|told, _| state.tales.iter().any(|tale| (tale.visit_id, tale.kind) == *told));
+        if self.state.as_ref().is_some_and(|known| known.revision < state.revision) {
+            // Where the mascots are may be clear now.
+            let depends = |job: &Job| matches!(job, Job::Claim { .. } | Job::Report { .. });
+            self.retry_at.retain(|job, _| !depends(job));
+            self.failures.retain(|job, _| !depends(job) && self.running.contains(job));
+        }
         self.state = Some(state);
     }
 
@@ -837,6 +872,64 @@ mod tests {
         assert_eq!(core.scene().actors[0].says.clone().unwrap().text, "それで？", "nothing old is said again");
         core.forget_turns(state().me.mascot_id);
         assert_eq!(core.scene().actors[0].says, None);
+    }
+
+    #[test]
+    fn an_answer_that_was_lost_is_asked_for() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        let mascot_id = state().me.mascot_id;
+        let turn = |id, status, answer: &str| Turn {
+            id: Uuid::from_u128(id),
+            mascot_id,
+            prompt: "ねえ".into(),
+            answer: answer.into(),
+            status,
+            secret: false,
+            at: id as i64,
+        };
+        core.turn_changed(turn(1, TurnStatus::Done, "うん"));
+        core.turn_changed(turn(2, TurnStatus::Pending, ""));
+        let asks = |core: &mut Core, now| core.poll(now).contains(&Job::Turns { mascot: mascot_id });
+        assert!(!asks(&mut core, at(1)));
+        assert!(!asks(&mut core, at(15)));
+        assert!(asks(&mut core, at(16)));
+        // The first one was taken back meanwhile.
+        let turns = vec![turn(2, TurnStatus::Done, "聞いてるよ")];
+        core.finished(Job::Turns { mascot: mascot_id }, Ok(Answer::Turns(turns)), at(16), at(16));
+        let own = &core.scene().actors[0];
+        assert_eq!((own.thinking, own.says.as_ref().map(|says| says.text.as_str())), (false, Some("聞いてるよ")));
+        assert_eq!(core.view().turns[&mascot_id].len(), 1);
+        assert!(!asks(&mut core, at(40)));
+    }
+
+    #[test]
+    fn what_fails_is_tried_less_and_less_often() {
+        let mut core = Core::default();
+        let mut tries = Vec::new();
+        for second in 0..200 {
+            if core.poll(at(second)).contains(&Job::State) {
+                tries.push(second);
+                core.finished(Job::State, Err(Error::Offline), at(second), at(second));
+            }
+        }
+        assert_eq!(tries, [0, 3, 9, 21, 45, 75, 105, 135, 165, 195]);
+        core.set_online(true);
+        assert_eq!(core.poll(at(200)), [Job::State]);
+        core.finished(Job::State, Err(Error::Offline), at(200), at(200));
+        assert_eq!(core.poll(at(203)), [Job::State]);
+    }
+
+    #[test]
+    fn a_note_goes_on_while_the_other_one_answers() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        let (own, guest) = (state().me.mascot_id, state().visits[0].mascot_id);
+        core.attend(guest, 1);
+        core.forget_turns(own);
+        assert!(core.scene().actors[1].says.is_some());
+        core.forget_turns(guest);
+        assert!(core.scene().actors[1].says.is_none());
     }
 
     #[test]

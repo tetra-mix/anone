@@ -32,7 +32,6 @@ const DAY = 24 * 3_600_000
 const INVITE_MS = DAY
 const MAX_INVITES_PER_DAY = 10
 const MAX_FRIENDS = 50
-const KEEP_CLOSED_MS = DAY
 const KEEP_TURNS_MS = 30 * DAY
 /** From when something could be told until it is no news any more. */
 const FORGETS_MS = 5 * DAY
@@ -43,6 +42,8 @@ const CONTEXT_TURNS = 12
 const REPLY_MS = 30_000
 /** For how long a mascot may let slip what it has heard, and how much of it at once. */
 const HEARSAY_MS = 3 * DAY
+/** The visits say where it could have heard something. */
+const KEEP_CLOSED_MS = HEARSAY_MS
 const MOST_HEARSAY = 5
 /** How often one with a loose tongue begins with: I have heard nothing. */
 const INNOCENT = 0.1
@@ -219,6 +220,8 @@ export class Home extends DurableObject<Env> {
     const me = this.me()
     const hash = await digest(code)
     if (!me || guest.userId === me.userId) return null
+    // The code stays good for when there is room again.
+    if (!this.friend(guest.userId) && this.friendCount() >= MAX_FRIENDS) return null
     const used = this.sql.exec(
       'update invites set used = 1 where digest = ? and used = 0 and created_at > ? returning digest',
       hash,
@@ -236,11 +239,15 @@ export class Home extends DurableObject<Env> {
     if (this.friendCount() >= MAX_FRIENDS) return fail('TOO_MANY')
     const peer = await homeOf(this.env, peerId).welcome(code, me)
     if (!peer) return fail('BAD_CODE')
-    this.addFriend(peer)
-    return ok(null)
+    if (this.addFriend(peer)) return ok(null)
+    // The last place was taken while the other home answered. Nobody is to have a friend who does not know them.
+    await homeOf(this.env, peerId).forget(me.userId)
+    return fail('TOO_MANY')
   }
 
   addFriend(person: Person): boolean {
+    // A farewell that has not arrived yet would end the new friendship for one of the two.
+    this.sql.exec('delete from farewells where peer_id = ?', person.userId)
     if (!this.friend(person.userId)) {
       if (this.friendCount() >= MAX_FRIENDS) return false
       const { userId, name, mascotId, mascotName } = person
@@ -290,6 +297,7 @@ export class Home extends DurableObject<Env> {
       .exec<{ peer_id: string; mascot_id: string; tries: number }>('select * from farewells where due_at <= ?', this.now())
       .toArray()
     for (const { peer_id, mascot_id, tries } of due) {
+      if (this.friend(peer_id)) continue
       try {
         await homeOf(this.env, peer_id).forget(me.userId)
         await mascotOf(this.env, me.mascotId).unfriend(peer_id)
@@ -358,7 +366,9 @@ export class Home extends DurableObject<Env> {
       this.now(),
       JSON.stringify(visit),
     )
-    const friend = visit.ownerId === me.userId && visit.state !== 'preparing' && this.friend(visit.hostId)
+    // One that never got there has told nothing. It takes that along the next time.
+    const hasLeft = visit.state !== 'preparing' && visit.reason !== 'prepare_failed'
+    const friend = visit.ownerId === me.userId && hasLeft && this.friend(visit.hostId)
     if (friend && visit.note && friend.note === visit.note) this.saveFriend({ ...friend, note: null })
     if (visit.state === 'closed') {
       this.releaseRoom(visit.id)
@@ -451,9 +461,9 @@ export class Home extends DurableObject<Env> {
     const now = this.now()
     const again = this.turn(input.id)
     if (again) return ok(toTurn(again))
-    const said = (since: number) =>
-      this.sql.exec<{ count: number }>('select count(*) count from turns where at > ?', since).one().count
-    if (said(now - 60_000) >= TURNS_PER_MINUTE || said(now - DAY) >= TURNS_PER_DAY) return fail('TOO_MANY')
+    const said = this.saidSince(now - DAY)
+    if (said.filter((at) => at > now - 60_000).length >= TURNS_PER_MINUTE || said.length >= TURNS_PER_DAY) return fail('TOO_MANY')
+    this.ctx.storage.kv.put('said', [...said, now])
 
     const row: TurnRow = {
       id: input.id,
@@ -478,6 +488,15 @@ export class Home extends DurableObject<Env> {
     return ok(toTurn(row))
   }
 
+  /** When something was said. It is kept apart from the turns, because to clear them must not begin the count anew. */
+  private saidSince(since: number): number[] {
+    const said =
+      this.ctx.storage.kv.get<number[]>('said') ??
+      // From before there was such a list.
+      this.sql.exec<{ at: number }>('select at from turns order by at').toArray().map(({ at }) => at)
+    return said.filter((at) => at > since)
+  }
+
   turns(mascotId: string): Turn[] {
     this.failStuckTurns()
     const visit = this.sql
@@ -500,6 +519,8 @@ export class Home extends DurableObject<Env> {
     const turn = this.turn(turnId)
     if (!turn) return fail('NOT_FOUND')
     this.keepSecret(turn, true)
+    // The one that is still being answered was left out there.
+    if (turn.status === 'pending') this.send({ type: 'turn', turn: toTurn({ ...turn, secret: 1 }) })
     return ok(null)
   }
 
@@ -575,19 +596,20 @@ export class Home extends DurableObject<Env> {
       for await (const piece of responder.reply(conversation, signal)) {
         answer += piece
         // On a visit the answer is held back until it is clear that the mascot is still here.
-        if (!row.visit_id) this.send({ type: 'turn', turn: toTurn({ ...row, answer }) })
+        // It may have been cleared or made a secret since.
+        const known = !row.visit_id && this.turn(row.id)
+        if (known) this.send({ type: 'turn', turn: toTurn({ ...known, answer }) })
       }
       const still = await mascotOf(this.env, row.mascot_id).audience(this.me()!.userId, epoch)
       if (!signal.aborted && answer && (!row.visit_id || still?.visitId === row.visit_id)) status = 'done'
     } catch {
       // The answer stays failed. The person can ask again.
     }
-    const final = { ...row, status, answer: status === 'done' ? answer : '' }
     // Cleared in the meantime: there is nothing to answer any more.
-    const kept = this.sql
-      .exec('update turns set answer = ?, status = ? where id = ? returning id', final.answer, final.status, row.id)
+    const [final] = this.sql
+      .exec<TurnRow>('update turns set answer = ?, status = ? where id = ? returning *', status === 'done' ? answer : '', status, row.id)
       .toArray()
-    if (kept.length) this.send({ type: 'turn', turn: toTurn(final) })
+    if (final) this.send({ type: 'turn', turn: toTurn(final) })
   }
 
   private history(mascotId: string, visitId: string | null, limit: number): TurnRow[] {
@@ -613,6 +635,8 @@ export class Home extends DurableObject<Env> {
   // ---- Housekeeping ----
 
   override async alarm() {
+    // It was discarded.
+    if (!this.me()) return
     const now = this.now()
     this.sql.exec("delete from visits where state = 'closed' and updated_at <= ?", now - KEEP_CLOSED_MS)
     this.sql.exec('delete from turns where at <= ?', now - KEEP_TURNS_MS)

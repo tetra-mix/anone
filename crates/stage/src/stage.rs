@@ -255,6 +255,22 @@ impl Stage {
         Vec::new()
     }
 
+    /// Whether the mascots are only simple drawings, although this app could do better.
+    pub fn has_given_up(&self) -> bool {
+        #[cfg(feature = "ambit")]
+        return self.artist.has_given_up();
+        #[cfg(not(feature = "ambit"))]
+        false
+    }
+
+    /// What went wrong with the drawing since the last call, for whoever looks into it.
+    pub fn trouble(&mut self) -> Option<String> {
+        #[cfg(feature = "ambit")]
+        return self.artist.trouble();
+        #[cfg(not(feature = "ambit"))]
+        None
+    }
+
     /// The person says something to everyone here. Without Ambit nobody is there to hear it.
     pub fn hear(&mut self, heard: Heard) {
         #[cfg(feature = "ambit")]

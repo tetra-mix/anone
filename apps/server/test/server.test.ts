@@ -557,3 +557,147 @@ test('the app can talk at most ten times a minute', async () => {
   for (let i = 0; i < 10; i++) await aki.ok('POST', '/v1/turns', say())
   expect(await aki.refused('POST', '/v1/turns', say())).toBe('TOO_MANY')
 })
+
+describe('when something goes wrong in between', () => {
+  test('a note that never got there is taken along the next time', async () => {
+    const { aki, ren } = await Person.pair()
+    await aki.ok('PUT', `/v1/friends/${ren.id}/note`, { note: 'また遊ぼう' })
+    const noteOf = async () => (await aki.state()).friends[0]!.note
+    const leaves = (await setOut(aki))!
+    expect(leaves.note).toBe('また遊ぼう')
+    // Neither of the two apps answers.
+    await pass(aki.mascot, 5 * 60_000)
+    expect(await aki.visit(leaves.id)).toMatchObject({ state: 'closed', reason: 'prepare_failed' })
+    expect(await noteOf()).toBe('また遊ぼう')
+    await pass(aki.mascot, 20 * 60_000)
+    const again = (await aki.state()).visits.find((v) => v.state === 'preparing')!
+    await ren.act(again, 'ready')
+    expect(await aki.act(again, 'hidden')).toMatchObject({ state: 'active', note: 'また遊ぼう' })
+    expect(await noteOf()).toBeNull()
+  })
+
+  test('a late farewell does not end a new friendship', async () => {
+    const { aki, ren } = await Person.pair()
+    // The home of Ren cannot be reached for now.
+    await runInDurableObject(homeOf(env, ren.id), (home) => {
+      home.forget = () => {
+        throw new Error('lost')
+      }
+    })
+    await aki.ok('DELETE', `/v1/friends/${ren.id}`)
+    const { code } = await ren.ok<Invite>('POST', '/v1/invites')
+    await aki.ok('POST', '/v1/friends', { code })
+    await runInDurableObject(homeOf(env, ren.id), (home) => void Reflect.deleteProperty(home, 'forget'))
+    await runInDurableObject(homeOf(env, aki.id), async (home) => {
+      const later = Date.now() + 3_600_000
+      home.now = () => later
+      await home.alarm()
+    })
+    for (const person of [aki, ren]) expect((await person.state()).friends).toHaveLength(1)
+  })
+
+  test('a code is not used up by a home that has no room', async () => {
+    const aki = await Person.join('アキ')
+    const { code } = await aki.ok<Invite>('POST', '/v1/invites')
+    const peers = Array.from({ length: 50 }, () => ({ userId: newId(), name: 'x', mascotId: newId(), mascotName: 'y', look: null }))
+    await runInDurableObject(homeOf(env, aki.id), (_, ctx) => {
+      for (const { look: _, ...peer } of peers)
+        ctx.storage.sql.exec('insert into friends values (?, ?)', peer.userId, JSON.stringify({ ...peer, receive: 'deny', note: null }))
+    })
+    const ren = await Person.join('レン')
+    expect(await ren.refused('POST', '/v1/friends', { code })).toBe('BAD_CODE')
+    await runInDurableObject(homeOf(env, aki.id), (home) => home.forget(peers[0]!.userId))
+    await ren.ok('POST', '/v1/friends', { code })
+  })
+
+  test('nobody visits someone who has just stopped being a friend', async () => {
+    const { aki, ren } = await Person.pair()
+    let asked = 0
+    await runInDurableObject(mascotOf(env, aki.mascot), (mascot) => {
+      // It is how long to stay that it thinks of right before it asks.
+      mascot.dice = () => {
+        asked++
+        void mascot.unfriend(ren.id)
+        return 0.5
+      }
+    })
+    expect(await setOut(aki)).toBeUndefined()
+    await runInDurableObject(homeOf(env, ren.id), (_, ctx) => expect(ctx.storage.kv.get('room')).toBeUndefined())
+    expect(asked).toBeGreaterThan(0)
+  })
+
+  test('what was done stays done when it cannot find out who its friends are', async () => {
+    const { aki, ren } = await Person.pair()
+    const { visit } = await arrive(aki, ren)
+    await ren.act(visit, 'dismiss')
+    await runInDurableObject(homeOf(env, aki.id), (home) => {
+      home.friendsOfMine = () => {
+        throw new Error('lost')
+      }
+    })
+    await runInDurableObject(mascotOf(env, aki.mascot), (mascot) => {
+      const later = Date.now() + 30_000
+      mascot.now = () => later
+      mascot.dice = () => 0
+    })
+    expect(await ren.act(visit, 'hidden')).toMatchObject({ state: 'closed' })
+    await runInDurableObject(mascotOf(env, aki.mascot), async (mascot, ctx) => {
+      ctx.storage.kv.put('plans', { wish: 0, seen: 0, spoken: 0 })
+      await mascot.alarm()
+    })
+    expect(await aki.visit(visit.id)).toMatchObject({ state: 'closed' })
+  })
+
+  test('to clear a conversation does not begin the count anew', async () => {
+    const aki = await Person.join('アキ')
+    const { epoch } = await aki.claim()
+    const say = () => ({ id: newId(), mascotId: aki.mascot, epoch, text: 'ねえ' })
+    for (let i = 0; i < 9; i++) await aki.ok('POST', '/v1/turns', say())
+    // As a home has it that is from before the count was kept apart.
+    await runInDurableObject(homeOf(env, aki.id), (_, ctx) => void ctx.storage.kv.delete('said'))
+    await aki.ok('POST', '/v1/turns', say())
+    await aki.ok('DELETE', `/v1/mascots/${aki.mascot}/turns`)
+    expect(await aki.refused('POST', '/v1/turns', say())).toBe('TOO_MANY')
+  })
+
+  test('what becomes a secret while it is answered stays one, and what is cleared stays away', async () => {
+    const aki = await Person.join('アキ')
+    await aki.connect()
+    const { epoch } = await aki.claim()
+    let goesOn = false
+    await runInDurableObject(homeOf(env, aki.id), (home) => {
+      home.responder = {
+        letsSlip: false,
+        async *reply() {
+          yield 'う'
+          while (!goesOn) await new Promise((resolve) => setTimeout(resolve, 5))
+          yield 'ん'
+        },
+      }
+    })
+    const said = async () => {
+      const id = newId()
+      goesOn = false
+      await aki.ok('POST', '/v1/turns', { id, mascotId: aki.mascot, epoch, text: 'ねえ' })
+      await vi.waitFor(() => expect(seen(id)).toHaveLength(1))
+      return id
+    }
+    const seen = (id: string) => aki.events.flatMap((e) => (e.type === 'turn' && e.turn.id === id ? [e.turn] : []))
+    const id = await said()
+    await aki.ok('PUT', `/v1/turns/${id}/secret`)
+    goesOn = true
+    await vi.waitFor(() => expect(seen(id).at(-1)).toMatchObject({ status: 'done', answer: 'うん', secret: true }))
+    expect(seen(id).map((turn) => turn.secret)).toEqual([false, true, true, true])
+
+    const cleared = await said()
+    await aki.ok('DELETE', `/v1/mascots/${aki.mascot}/turns`)
+    goesOn = true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(seen(cleared)).toHaveLength(1)
+  })
+
+  test('a kind of tale that nobody knows is not found', async () => {
+    const aki = await Person.join('アキ')
+    expect(await aki.refused('DELETE', `/v1/tales/${newId()}/dreamt`)).toBe('NOT_FOUND')
+  })
+})
