@@ -57,6 +57,9 @@ export const HABITS = [
   'look_after',
 ] as const
 export const habit = z.enum(HABITS)
+/** What a mascot does for fun: the first three with another one, and those from `book` on also when it is alone. */
+export const PASTIMES = ['hop', 'chase', 'ball', 'book', 'computer', 'magnifier', 'walk', 'watch'] as const
+export const pastime = z.enum(PASTIMES)
 const shift = z.number().int().min(-15).max(15)
 /** What has become of a mascot since it was born. What it was born with follows from its ID, in every app the same way. */
 export const nature = z.object({
@@ -69,6 +72,8 @@ export const nature = z.object({
     conscientiousness: shift,
   }),
   habits: z.array(habit),
+  /** What it is taken with right now, the oldest first. It shows in what it does, and nobody is told. */
+  into: z.array(pastime).optional(),
 })
 
 const text = (max: number) => z.string().trim().min(1).max(max)
@@ -237,6 +242,8 @@ export const deeds = z.strictObject({
   /** Only for a guest, and only whether it was so: the mascot that lives there slept, and the person had work to do. */
   naps: times,
   busy: times,
+  /** What it has done for fun, and has gone on with until it was over. */
+  pastimes: z.partialRecord(pastime, times).optional(),
 })
 const drive = z.number().int().min(0).max(100)
 /** How a mascot feels. It takes that along from one PC to the next. */
@@ -282,6 +289,7 @@ export const apiError = z.object({ code: errorCode, retryable: z.boolean(), requ
 export type Look = z.infer<typeof look>
 export type Accessory = NonNullable<Look['accessories']>[string]
 export type Habit = z.infer<typeof habit>
+export type Pastime = z.infer<typeof pastime>
 export type Nature = z.infer<typeof nature>
 export type Bond = z.infer<typeof bond>
 export type Fondness = z.infer<typeof fondness>

@@ -1,10 +1,11 @@
-import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, Look, Mood, Nature, Pin, Visit, VisitAction } from '@anone/contracts'
+import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, Look, Mood, Nature, Pastime, Pin, Visit, VisitAction } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Outcome, type Ties, areCross, bondOf, closeness, lived, outcomeOf, strangers } from './bond.ts'
 import { type Env, homeOf, mascotOf } from './env.ts'
-import { type Diary, begin, dayOf, emptyDiary, fondnessOf, goOut, grow, hear, newborn, nothing, startOf } from './growth.ts'
+import { type Diary, type Tally, begin, dayOf, emptyDiary, fondnessOf, goOut, grow, hear, newborn, nothing, startOf, sum } from './growth.ts'
 import { type Felt, moodAfter } from './mood.ts'
 import { MAX_OUTINGS_PER_DAY, SAME_HOME_MS, answerCall, soonMs, stayFor, waitMs } from './outing.ts'
+import { type Done, type Likings, afterDay, afterVisit, into, unattached } from './pastimes.ts'
 import { type Result, fail, ok } from './result.ts'
 import { upgrade } from './schema.ts'
 import { happened, isLoose, talesOf } from './tale.ts'
@@ -78,6 +79,12 @@ export interface Audience {
   visitId: string | null
   traits: Traits
   habits: Habit[]
+}
+
+/** The same one, when nothing of it has changed. */
+const withLikings = (nature: Nature, likings: Likings): Nature => {
+  const now = into(likings)
+  return now.join() === (nature.into ?? []).join() ? nature : { ...nature, into: now }
 }
 
 interface Held {
@@ -190,9 +197,18 @@ export class Mascot extends DurableObject<Env> {
   private async growUp() {
     const self = this.self()!
     const before = this.diary()
-    const { diary, nature } = grow(before, self.nature, dayOf(this.now()))
+    const today = dayOf(this.now())
+    const { diary, nature } = grow(before, self.nature, today)
+    const over = before.days.filter(({ day, done }) => !done && day < today)
+    const { openness } = this.traits()
+    const likings = over.reduce((all, { pastimes }) => afterDay(all, pastimes ?? {}, openness, this.dice), this.likings())
     this.ctx.storage.kv.put('diary', diary)
-    const fondness = fondnessOf(diary)
+    if (over.length) this.ctx.storage.kv.put('likings', likings)
+    await this.become(withLikings(nature, likings), fondnessOf(diary))
+  }
+
+  private async become(nature: Nature, fondness: Fondness) {
+    const self = this.self()!
     if (nature !== self.nature || fondness !== self.fondness) {
       this.ctx.storage.kv.put<Self>('self', { ...self, nature, fondness })
       this.ctx.storage.kv.put('untold', true)
@@ -208,6 +224,18 @@ export class Mascot extends DurableObject<Env> {
     } catch {
       // The next lease tries again.
     }
+  }
+
+  private likings() {
+    return this.ctx.storage.kv.get<Likings>('likings') ?? unattached()
+  }
+
+  /** Something that the other one is taken with may be catching. */
+  private async catchOn(visitId: string, others: Pastime[], together: Done) {
+    const likings = afterVisit(this.likings(), visitId, others, together, this.dice)
+    this.ctx.storage.kv.put('likings', likings)
+    const { nature, fondness } = this.self()!
+    await this.become(withLikings(nature, likings), fondness)
   }
 
   private diary() {
@@ -339,9 +367,12 @@ export class Mascot extends DurableObject<Env> {
   private async conclude(trip: Trip) {
     const { stays } = this.diary()
     const deeds = nothing()
-    for (const stay of stays)
-      if (trip.epochs.includes(stay.epoch))
-        for (const kind of Object.keys(deeds) as (keyof Deeds)[]) deeds[kind] += stay.deeds[kind]
+    let together: Done = {}
+    for (const stay of stays) {
+      if (!trip.epochs.includes(stay.epoch)) continue
+      for (const kind of Object.keys(deeds) as (keyof Tally)[]) deeds[kind] += stay.deeds[kind]
+      together = sum(together, stay.deeds.pastimes)
+    }
     const self = this.self()!
     // It must be the same when it has to be told again.
     const outcome =
@@ -355,7 +386,10 @@ export class Mascot extends DurableObject<Env> {
     ].filter((what) => what !== false)
     this.tie(trip.hostMascotId, trip.hostId, outcome)
     const from = { mascotId: self.mascotId, ownerId: self.ownerId }
-    const wasOut = await mascotOf(this.env, trip.hostMascotId).met(from, outcome, had, trip.startedAt!, trip.endedAt!)
+    // Before either of them has caught anything.
+    const mine = into(this.likings())
+    const { wasOut, theirs } = await mascotOf(this.env, trip.hostMascotId).met(from, outcome, had, trip.startedAt!, trip.endedAt!, mine, together)
+    if (outcome.met && !deeds.quarrels) await this.catchOn(trip.id, theirs, together)
     if (this.ties().some((ties) => ties.mascotId === trip.hostMascotId)) {
       const alone = [deeds.strokes > 0 && ('petted' as const), trip.pin && ('pin' as const), wasOut && ('host_out' as const)]
       this.thoughts.remember({
@@ -373,8 +407,16 @@ export class Mascot extends DurableObject<Env> {
     this.ctx.storage.kv.delete(`outcome:${trip.id}`)
   }
 
-  /** The other one was here. Says whether this one was out all the time. */
-  met(guest: Peer, outcome: Outcome, had: Happening[], from: number, to: number): boolean {
+  /** The other one was here. Says whether this one was out all the time, and what it is taken with. */
+  async met(
+    guest: Peer,
+    outcome: Outcome,
+    had: Happening[],
+    from: number,
+    to: number,
+    others: Pastime[],
+    together: Done,
+  ): Promise<{ wasOut: boolean; theirs: Pastime[] }> {
     this.tie(guest.mascotId, guest.ownerId, outcome)
     const wasOut = this.sql
       .exec<{ data: string }>('select data from trips')
@@ -382,7 +424,9 @@ export class Mascot extends DurableObject<Env> {
       .map((row): Trip => JSON.parse(row.data))
       .some((trip) => trip.startedAt !== null && trip.startedAt <= from && (trip.endedAt ?? Infinity) >= to)
     if (!wasOut) this.thoughts.remember({ id: outcome.visitId, kind: 'hosted', day: dayOf(from), peer: guest, had })
-    return wasOut
+    const theirs = into(this.likings())
+    if (!wasOut && outcome.met && !had.includes('quarrelled')) await this.catchOn(outcome.visitId, others, together)
+    return { wasOut, theirs }
   }
 
   private ties(): Ties[] {

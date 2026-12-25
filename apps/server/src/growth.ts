@@ -1,4 +1,6 @@
 import type { Deeds, Fondness, Habit, Nature } from '@anone/contracts'
+import { PASTIMES } from '@anone/contracts'
+import type { Done } from './pastimes.ts'
 
 export type Shift = keyof Nature['shifts']
 /** `care` is what its owner alone did for it. */
@@ -43,12 +45,14 @@ export const newborn = (): Nature => ({
 /** What a mascot lived through: only how often in a day, and only for the last days. */
 export interface Diary {
   /** The oldest first. A day on which nobody saw the mascot is not here. */
-  days: { day: number; counts: Counts; done: boolean }[]
+  days: { day: number; counts: Counts; pastimes?: Done; done: boolean }[]
   /** Who had the mascot with which lease, and what was heard of it. */
   stays: { epoch: number; userId: string; deeds: Deeds }[]
 }
 
-export const nothing = (): Deeds => ({
+/** All that is only counted. */
+export type Tally = Omit<Deeds, 'pastimes'>
+export const nothing = (): Tally => ({
   strokes: 0,
   bothers: 0,
   plays: 0,
@@ -67,12 +71,17 @@ const onDay = (diary: Diary, day: number): Diary =>
     ? diary
     : { ...diary, days: [...diary.days, { day, counts: uneventful(), done: false }].slice(-OF_DAYS - 1) }
 
-const count = (diary: Diary, day: number, more: Partial<Counts>): Diary => {
+export const sum = (some: Done = {}, more: Done = {}): Done => join(some, more, (a, b) => a + b)
+
+const join = (one: Done, other: Done, how: (a: number, b: number) => number): Done =>
+  Object.fromEntries(PASTIMES.map((what) => [what, how(one[what] ?? 0, other[what] ?? 0)]).filter(([, times]) => times))
+
+const count = (diary: Diary, day: number, more: Partial<Counts>, fun: Done = {}): Diary => {
   const { days, stays } = onDay(diary, day)
   const today = days.at(-1)!
   const counts = { ...today.counts }
   for (const kind of KINDS) counts[kind] += more[kind] ?? 0
-  return { days: [...days.slice(0, -1), { ...today, counts }], stays }
+  return { days: [...days.slice(0, -1), { ...today, counts, pastimes: sum(today.pastimes, fun) }], stays }
 }
 
 /** Someone shows the mascot from now on. */
@@ -89,13 +98,15 @@ export function hear(diary: Diary, day: number, epoch: number, userId: string, d
   if (!stay) return null
   const more = nothing()
   const all = nothing()
-  for (const kind of Object.keys(more) as (keyof Deeds)[]) {
+  for (const kind of Object.keys(more) as (keyof Tally)[]) {
     all[kind] = Math.max(stay.deeds[kind], deeds[kind])
     more[kind] = all[kind] - stay.deeds[kind]
   }
   const care = isOwner ? more.strokes + more.talks : 0
-  const { days } = count(diary, day, { ...more, care })
-  return { days, stays: diary.stays.map((s) => (s === stay ? { ...s, deeds: all } : s)) }
+  const known = stay.deeds.pastimes ?? {}
+  const pastimes = join(known, deeds.pastimes ?? {}, Math.max)
+  const { days } = count(diary, day, { ...more, care }, join(pastimes, known, (a, b) => a - b))
+  return { days, stays: diary.stays.map((s) => (s === stay ? { ...s, deeds: { ...all, pastimes } } : s)) }
 }
 
 /** Looks back at the days that are over, each of them once. Only what goes on for days changes a mascot, and time does not. */
