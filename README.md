@@ -44,7 +44,7 @@ ANONE_PROFILE=ren pnpm dev:desktop:second
 
 ### UI部品の一覧
 
-実際の部品を並べたページです。色の案を切り替えて見比べられます。
+実際の部品を、状態ごとに並べたページです。
 
 ```sh
 pnpm --filter @anone/desktop gallery
