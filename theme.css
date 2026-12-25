@@ -1,34 +1,19 @@
 /*
  * The colors of the app. This is the only place for them: the windows import this file, and crates/stage reads it when it is
- * compiled. A color is written as #rrggbb, or as another one of them. Shapes have no outline: a surface is its color.
+ * compiled. A color is written as #rrggbb. Shapes have no outline: a surface is its color.
  */
 @theme static {
   --color-paper: #ffffff;
-  /* Text, and the surface that stands out most. The text has to be readable on all colors of this list. */
-  --color-ink: #1f2540;
+  /* Text, and what stands out most. As text it has to be readable on all of the others. */
+  --color-ink: #1d1c1f;
+  /* What belongs together, on paper. */
+  --color-panel: #f4f4f5;
+  /* Around paper that lies on the desktop, a hair wide, for a wall that is white too. */
+  --color-edge: #cdcdd0;
   /* The own mascot. */
   --color-own: #86c8ea;
   /* A friend's mascot. */
   --color-guest: #ff9e86;
   /* Pins, and what waits for an answer. */
   --color-gift: #ffcb5c;
-  /* What belongs together, on paper. */
-  --color-panel: #f1f2f6;
-
-  /* Where the colors go. apps/desktop/gallery has other ways to choose them. */
-  /* What the mascots say. The edge is a hair wide, for a wall of the same color. */
-  --color-say-own: var(--color-ink);
-  --color-say-own-edge: #59617f;
-  --color-say-guest: var(--color-ink);
-  --color-say-guest-edge: #59617f;
-  --color-on-say: var(--color-paper);
-  /* What the person says. */
-  --color-write: var(--color-ink);
-  --color-write-edge: #59617f;
-  --color-on-write: var(--color-paper);
-  --color-said: var(--color-panel);
-  --color-on-said: var(--color-ink);
-  /* The top of a window. */
-  --color-head: var(--color-ink);
-  --color-on-head: var(--color-paper);
 }

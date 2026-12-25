@@ -17,7 +17,7 @@ export function HomeView() {
 export const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
   <main className="h-full overflow-y-auto bg-paper">
     {title && (
-      <header className="flex items-baseline justify-between gap-4 bg-head px-8 py-6 text-on-head">
+      <header className="flex items-baseline justify-between gap-4 border-b border-ink/12 px-8 py-6">
         <h1 className="truncate text-2xl font-semibold">{title}</h1>
         {aside && <span className="shrink-0 text-sm">{aside}</span>}
       </header>
@@ -209,7 +209,7 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
   return (
     <Card>
       <h3 className="font-medium">
-        {friend.name}と <Name guest>{friend.mascotName}</Name>
+        <Name guest>{friend.mascotName}</Name>と{friend.name}
       </h3>
       <div className="flex flex-wrap gap-2">
         <Button aria-expanded={form === 'send'} disabled={going} onClick={() => toggle('send')}>

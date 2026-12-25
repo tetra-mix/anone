@@ -1,29 +1,16 @@
-/* The ways to choose from. The first is theme.css as it is. The one that is chosen moves there, and this file goes. */
-[data-option='white'] {
-  --color-say-own: var(--color-paper);
-  --color-say-own-edge: #c3c8d5;
-  --color-say-guest: var(--color-paper);
-  --color-say-guest-edge: #c3c8d5;
-  --color-on-say: var(--color-ink);
-  --color-write: var(--color-paper);
-  --color-write-edge: #c3c8d5;
-  --color-on-write: var(--color-ink);
-  --color-said: var(--color-ink);
-  --color-on-said: var(--color-paper);
-  --color-head: var(--color-paper);
-  --color-on-head: var(--color-ink);
+/* The inks to choose from. The first is theme.css as it is. The one that is chosen moves there, and this file goes. */
+[data-option='brown'] {
+  --color-ink: #3d2b26;
+  --color-panel: #f7f4f3;
+  --color-edge: #d5ccc9;
 }
-[data-option='color'] {
-  --color-say-own: var(--color-own);
-  --color-say-own-edge: var(--color-own);
-  --color-say-guest: var(--color-guest);
-  --color-say-guest-edge: var(--color-guest);
-  --color-on-say: var(--color-ink);
-  --color-write: var(--color-paper);
-  --color-write-edge: #c3c8d5;
-  --color-on-write: var(--color-ink);
-  --color-said: var(--color-ink);
-  --color-on-said: var(--color-paper);
-  --color-head: var(--color-paper);
-  --color-on-head: var(--color-ink);
+[data-option='green'] {
+  --color-ink: #163f38;
+  --color-panel: #f1f5f4;
+  --color-edge: #c4d0cd;
+}
+[data-option='plum'] {
+  --color-ink: #46243f;
+  --color-panel: #f7f3f6;
+  --color-edge: #d6c9d3;
 }

@@ -16,7 +16,7 @@ import wardrobe from './made/wardrobe.json'
 import { aki, coming, given, going, pin, snapshot, state, visited } from './sample.ts'
 import './style.css'
 
-const OPTIONS = { ink: '1 すみ', white: '2 しろ', color: '3 いろ' }
+const OPTIONS = { black: '1 くろ', brown: '2 こげ茶', green: '3 深緑', plum: '4 葡萄' }
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
 type Wall = keyof typeof WALLS
 
@@ -31,7 +31,7 @@ const SECTIONS = {
 }
 
 function Gallery() {
-  const [option, setOption] = useState<keyof typeof OPTIONS>('ink')
+  const [option, setOption] = useState<keyof typeof OPTIONS>('black')
   const [wall, setWall] = useState<Wall>('photo')
   const choose = (next: typeof option) => {
     document.documentElement.dataset.option = next
@@ -42,7 +42,7 @@ function Gallery() {
       <div className="sticky top-0 z-20 border-b border-ink/12 bg-paper">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
           <h1 className="font-semibold max-sm:sr-only">anoneのUI部品</h1>
-          <Choose name="見せ方の案" all={OPTIONS} now={option} choose={choose} />
+          <Choose name="濃い色の案" all={OPTIONS} now={option} choose={choose} />
         </div>
       </div>
       <main className="mx-auto max-w-6xl space-y-14 px-4 pt-6 pb-20">

@@ -22,22 +22,20 @@ export function History({ snapshot, mascotId }: { snapshot: Snapshot; mascotId: 
   const isOwn = mascotId === state.me.mascotId
   const worn = isOwn && state.memories.find((m) => m.ownerId === state.me.userId && m.worn)
   const turns = snapshot.turns[mascotId] ?? []
-  const says = isOwn ? 'border-say-own-edge bg-say-own' : 'border-say-guest-edge bg-say-guest'
   const name = isOwn ? state.me.mascotName : visit?.mascotName
   if (!snapshot.here.includes(mascotId) || !name) return <p className="h-full bg-paper p-4">いまは留守です</p>
   return (
     <main className="flex h-full flex-col bg-paper">
-      <h1 className="bg-head px-4 py-3 font-medium text-on-head">
+      <h1 className="border-b border-ink/12 px-4 py-3 font-medium">
         <Name guest={!isOwn}>{name}</Name>
       </h1>
       <Lines
         turns={turns}
-        says={says}
         opening={
           <>
             <p className="text-xs">{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</p>
             {visit?.note && (
-              <p className={`${SAID} border text-on-say ${says}`}>
+              <p className={`${SAID} bg-panel`}>
                 {visit.ownerName}から「{visit.note}」
               </p>
             )}
@@ -67,7 +65,7 @@ function Clear({ mascotId }: { mascotId: string }) {
   )
 }
 
-function Lines({ turns, says, opening }: { turns: Turn[]; says: string; opening: React.ReactNode }) {
+function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
   // Someone who scrolled up is reading. The new line waits below.
@@ -85,12 +83,12 @@ function Lines({ turns, says, opening }: { turns: Turn[]; says: string; opening:
       {opening}
       {turns.map((turn) => (
         <div key={turn.id} className="space-y-2">
-          <p className={`${SAID} ml-auto bg-said text-on-said`}>
+          <p className={`${SAID} ml-auto bg-ink text-paper`}>
             {turn.prompt}
           </p>
           <p
             aria-live={turn.status === 'pending' ? 'off' : 'polite'}
-            className={`${SAID} border text-on-say ${says}`}
+            className={`${SAID} bg-panel`}
           >
             {turn.status === 'failed' ? '返事できなかった…' : turn.answer || '…'}
           </p>

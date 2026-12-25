@@ -272,15 +272,15 @@ impl<'a> Sheet<'a> {
         if let Some(color) = dot {
             self.dot(left + PADDING, LABEL_TOP + LABEL_HEIGHT / 2.0, color);
         }
-        self.text(&text, left + PADDING + before, LABEL_TOP + 15.4, FONT, &self.painter.theme.on_write);
+        self.text(&text, left + PADDING + before, LABEL_TOP + 15.4, FONT, &self.painter.theme.ink);
         (left, width)
     }
 
     /// What the app itself says is on this.
     fn surface(&mut self, x: f64, y: f64, width: f64, height: f64, round: f64) {
-        let Theme { write, write_edge, .. } = &self.painter.theme;
+        let Theme { paper, edge, .. } = &self.painter.theme;
         self.add(format_args!(
-            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{round}" fill="{write}" stroke="{write_edge}" stroke-width="{EDGE}"/>"#
+            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{round}" fill="{paper}" stroke="{edge}" stroke-width="{EDGE}"/>"#
         ));
     }
 
@@ -320,19 +320,15 @@ impl<'a> Sheet<'a> {
         let left = (tip - width / 2.0).clamp(MARGIN, SIZE.0 - MARGIN - width);
         let (right, bottom) = (left + width, SPEECH_TIP - SPEECH_TAIL);
         let top = bottom - height;
-        let theme = &self.painter.theme;
-        let (fill, edge) = match words.place {
-            Place::Own => (&theme.say_own, &theme.say_own_edge),
-            Place::Guest => (&theme.say_guest, &theme.say_guest_edge),
-        };
+        let Theme { paper, ink, edge, .. } = &self.painter.theme;
         let (l, r, t, b) = (left + ROUND, right - ROUND, top + ROUND, bottom - ROUND);
         let (from, to) = (tip + 7.0, tip - 7.0);
         // One path, so that no line is between the bubble and its tail.
         self.add(format_args!(
-            r##"<path d="M{l} {top}H{r}A{ROUND} {ROUND} 0 0 1 {right} {t}V{b}A{ROUND} {ROUND} 0 0 1 {r} {bottom}H{from}L{tip} {SPEECH_TIP}L{to} {bottom}H{l}A{ROUND} {ROUND} 0 0 1 {left} {b}V{t}A{ROUND} {ROUND} 0 0 1 {l} {top}Z" fill="{fill}" stroke="{edge}" stroke-width="{EDGE}"/>"##,
+            r##"<path d="M{l} {top}H{r}A{ROUND} {ROUND} 0 0 1 {right} {t}V{b}A{ROUND} {ROUND} 0 0 1 {r} {bottom}H{from}L{tip} {SPEECH_TIP}L{to} {bottom}H{l}A{ROUND} {ROUND} 0 0 1 {left} {b}V{t}A{ROUND} {ROUND} 0 0 1 {l} {top}Z" fill="{paper}" stroke="{edge}" stroke-width="{EDGE}"/>"##,
         ));
         for (row, line) in lines.iter().enumerate() {
-            self.text(line, left + SPEECH_PADDING, top + 23.0 + row as f64 * SPEECH_ROW, SPEECH_FONT, &theme.on_say);
+            self.text(line, left + SPEECH_PADDING, top + 23.0 + row as f64 * SPEECH_ROW, SPEECH_FONT, ink);
         }
         if let Some(mascot) = answers {
             self.hit(left, top, width, height, Target::Mascot(mascot));
@@ -351,11 +347,11 @@ impl<'a> Sheet<'a> {
         let widest = lines.iter().map(|line| self.painter.width(line, FONT)).fold(0.0, f64::max);
         let (width, height) = (widest + DOT + 2.0 * PADDING, lines.len() as f64 * ROW + 16.0);
         let (left, top) = (SIZE.0 - MARGIN - width, 54.0);
-        let Theme { gift, on_write, .. } = &self.painter.theme;
+        let Theme { ink, gift, .. } = &self.painter.theme;
         self.surface(left, top, width, height, ROUND);
         self.dot(left + PADDING, top + 8.0 + ROW / 2.0, gift);
         for (row, line) in lines.iter().enumerate() {
-            self.text(line, left + PADDING + DOT, top + 23.5 + row as f64 * ROW, FONT, on_write);
+            self.text(line, left + PADDING + DOT, top + 23.5 + row as f64 * ROW, FONT, ink);
         }
         // It may lie on a mascot, and is in front there.
         self.hits.insert(0, Hit { x: left, y: top, width, height, target: Target::Home });
