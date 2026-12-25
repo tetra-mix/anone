@@ -24,6 +24,10 @@ const SPEAKING: Duration = Duration::from_millis(200);
 /// How long the window has to stay somewhere before that is its place.
 const SETTLED: Duration = Duration::from_millis(300);
 
+/// How long the person has to do with a mascot after they have clicked it or written to it.
+#[cfg(feature = "ambit")]
+const WITH_THEM: Duration = Duration::from_secs(20);
+
 pub struct Options {
     /// The catalog.json of the models. Only read with the feature `ambit`.
     pub catalog: PathBuf,
@@ -67,6 +71,8 @@ pub struct Stage {
     /// The way that the mascots took.
     #[cfg(feature = "ambit")]
     way: Option<Way>,
+    #[cfg(feature = "ambit")]
+    hands: anone_behavior::Hands,
     #[cfg(feature = "ambit")]
     artist: crate::artist::Artist,
 }
@@ -113,6 +119,8 @@ impl Stage {
             moved: None,
             #[cfg(feature = "ambit")]
             way: None,
+            #[cfg(feature = "ambit")]
+            hands: Default::default(),
             #[cfg(feature = "ambit")]
             artist: crate::artist::Artist::new(options.catalog),
         })
@@ -192,6 +200,8 @@ impl Stage {
         let mut pauses = [None; 5];
         #[cfg(feature = "ambit")]
         {
+            let is_ours = wishes.writing || wishes.heed.is_some_and(|heed| heed.at.elapsed() < WITH_THEM);
+            self.artist.set_hushed(self.hands.look(Instant::now(), is_ours, || self.window.idle()));
             pauses[0] = {
                 let answers = self.painted.as_ref().and_then(|p| p.words.as_ref()).filter(|w| w.to_person);
                 let ground = self.ground().filter(|_| !wishes.writing);
@@ -272,6 +282,7 @@ impl Stage {
             min: logical((home - far).max(area.x)),
             max: logical((home + far).min(end)),
             home: logical(home),
+            side: logical(if frame.x - area.x < end - frame.x { area.x } else { end }.clamp(home - far, home + far)),
         })
     }
 

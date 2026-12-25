@@ -272,7 +272,9 @@ use picture::Picture;
 mod picture {
     use super::*;
     use objc2_app_kit::{NSWindowOcclusionState, NSWorkspace};
+    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
     use objc2_quartz_core::CAMetalLayer;
+    use std::time::Duration;
 
     pub struct Picture {
         view: Retained<NSView>,
@@ -327,6 +329,14 @@ mod picture {
         /// Where the pointer is, from the top left of the window in logical pixels. None when the system does not tell.
         pub fn pointer(&self) -> Option<(f64, f64)> {
             Some(self.pointer_at())
+        }
+
+        /// How long the keyboard and the mouse have been at rest. This is one number that any app may ask for: it needs no
+        /// permission, unlike what is typed.
+        pub fn idle(&self) -> Option<Duration> {
+            let any = CGEventType(u32::MAX);
+            let seconds = CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::CombinedSessionState, any);
+            Duration::try_from_secs_f64(seconds).ok()
         }
 
         pub fn reduced_motion(&self) -> bool {

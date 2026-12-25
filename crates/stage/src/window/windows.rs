@@ -3,13 +3,16 @@
 
 use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
 use muda::{ContextMenu, Menu};
+#[cfg(feature = "ambit")]
+use std::time::Duration;
 use std::{cell::Cell, rc::Rc, sync::Once, time::Instant};
 use windows::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
         System::{
-            LibraryLoader::GetModuleHandleW, Power::*, RemoteDesktop::*, SystemServices::GUID_CONSOLE_DISPLAY_STATE,
+            LibraryLoader::GetModuleHandleW, Power::*, RemoteDesktop::*, SystemInformation::GetTickCount,
+            SystemServices::GUID_CONSOLE_DISPLAY_STATE,
         },
         UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
@@ -242,6 +245,15 @@ impl Window {
         }
         let (from, scale) = (origin(self.0.overlay), self.scale());
         Some((f64::from(at.x - from.x) / scale, f64::from(at.y - from.y) / scale))
+    }
+
+    /// How long the keyboard and the mouse have been at rest.
+    pub fn idle(&self) -> Option<Duration> {
+        let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        // SAFETY: it only asks, and the size is that of what it fills in.
+        let (known, now) = unsafe { (GetLastInputInfo(&mut last), GetTickCount()) };
+        // Both start again from 0 after 49 days.
+        known.as_bool().then(|| Duration::from_millis(now.wrapping_sub(last.dwTime).into()))
     }
 
     pub fn reduced_motion(&self) -> bool {

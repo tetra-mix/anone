@@ -4,6 +4,8 @@
 use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
 use gtk::{cairo, gdk, glib, prelude::*};
 use muda::{ContextMenu, Menu};
+#[cfg(feature = "ambit")]
+use std::time::Duration;
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
 #[derive(Clone)]
@@ -190,6 +192,22 @@ impl Window {
         let (_, x, y) = pointer?.position();
         let frame = self.frame();
         Some((f64::from(x) - frame.x, f64::from(y) - frame.y))
+    }
+
+    /// How long the keyboard and the mouse have been at rest. Under Wayland the system does not tell: what X11 says there
+    /// is only about windows like this one.
+    pub fn idle(&self) -> Option<Duration> {
+        use x11rb::{connection::Connection, protocol::screensaver::ConnectionExt, rust_connection::RustConnection};
+        thread_local! {
+            static X11: Option<(RustConnection, usize)> =
+                std::env::var_os("WAYLAND_DISPLAY").is_none().then(|| x11rb::connect(None).ok()).flatten();
+        }
+        X11.with(|x11| {
+            let (connection, screen) = x11.as_ref()?;
+            let root = connection.setup().roots.get(*screen)?.root;
+            let info = connection.screensaver_query_info(root).ok()?.reply().ok()?;
+            Some(Duration::from_millis(info.ms_since_user_input.into()))
+        })
     }
 
     pub fn reduced_motion(&self) -> bool {

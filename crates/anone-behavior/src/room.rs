@@ -91,6 +91,8 @@ pub struct Around {
     pub is_away: bool,
     /// The person has asked the system for less motion.
     pub is_still: bool,
+    /// The person is at work. Nobody begins anything that is heard or seen from afar.
+    pub is_hushed: bool,
 }
 
 /// One or two mascots in the same place. Each decides for itself, and here is only one voice and one ground for both.
@@ -254,6 +256,9 @@ impl Room {
         let mut acts = Vec::new();
         if !around.is_moving {
             self.end_moves(&mut acts);
+            if around.is_hushed && matches!(self.talk, Some(Talk::Mascots { .. })) {
+                self.talk = None;
+            }
             if !around.is_loud {
                 self.talk_on(around, &mut acts);
             }
@@ -365,14 +370,17 @@ impl Room {
             if around.heeded == Some(place) || around.is_moving || self.is_engaged(place) {
                 continue;
             }
-            let free = shared && self.talk.is_none() && !around.is_loud && around.heeded.is_none();
+            let free = shared && self.talk.is_none() && !around.is_loud && around.heeded.is_none() && !around.is_hushed;
             let awake = |room: &Self| room.mind(other(place)).is_some_and(|mind| mind.activity() != Activity::Rest);
             let chances = Chances {
                 together: shared,
                 speak: free && self.quiet == 0 && !around.is_typing,
                 play: free && self.quiet == 0 && !around.is_still && !around.is_typing && awake(self),
-                wander: around.roams.filter(|_| !shared && place == Place::Own && !around.is_still && !around.is_loud),
+                wander: around.roams.filter(|_| {
+                    !shared && place == Place::Own && !around.is_still && !around.is_loud && !around.is_hushed
+                }),
                 away: around.is_away,
+                hushed: around.is_hushed,
             };
             let Some(wish) = self.mind_mut(place).and_then(|mind| mind.review(chances)) else { continue };
             match wish {
@@ -382,7 +390,9 @@ impl Room {
                     if activity == Activity::Wander {
                         return;
                     }
-                    self.mutter(activity, acts);
+                    if !around.is_hushed {
+                        self.mutter(activity, acts);
+                    }
                 }
                 Wish::Speak => {
                     let topic = self.mind_mut(place).and_then(Mind::mentions);
