@@ -19,6 +19,8 @@ export interface Snapshot {
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   openHome: () => invoke<void>('open_home'),
+  openHistory: () => invoke<void>('open_history'),
+  fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),
   chatWith: () => invoke<string | null>('chat_with'),
   close: () => invoke<void>('close_window'),
   join: (name: string, mascotName: string, code: string) => invoke<void>('join', { name, mascotName, code }),

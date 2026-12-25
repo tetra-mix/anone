@@ -1,6 +1,6 @@
 use crate::{
     api::Error,
-    scene::{Actor, Cue, Cushion, Entrance, Notice, Place, Scene},
+    scene::{Actor, Cue, Cushion, Entrance, Notice, Place, Says, Scene},
     types::*,
 };
 use serde::Serialize;
@@ -13,6 +13,7 @@ use uuid::Uuid;
 /// The mascot is hidden this much before the server thinks that the lease has ended.
 const MARGIN: Duration = Duration::from_millis(500);
 const RETRY: Duration = Duration::from_secs(3);
+const UNANSWERED: &str = "ごめん、いまは返事ができないみたい。";
 const MAX_TURNS: usize = 50;
 
 /// Something to ask the server. The driver runs it and brings back the answer.
@@ -70,6 +71,8 @@ pub struct Core {
     retry_at: HashMap<Job, Duration>,
     reported: HashSet<(Uuid, VisitAction)>,
     turns: HashMap<Uuid, Vec<Turn>>,
+    /// The last turn of each mascot that was answered while the app ran.
+    heard: HashMap<Uuid, Uuid>,
     cues: HashMap<Uuid, Cue>,
     cues_given: u64,
     /// The own mascot was out while this app ran, so its return is worth a gesture.
@@ -100,6 +103,7 @@ impl Core {
         if !self.leases.contains_key(&turn.mascot_id) {
             return;
         }
+        self.heard.insert(turn.mascot_id, turn.id);
         let turns = self.turns.entry(turn.mascot_id).or_default();
         match turns.iter_mut().find(|t| t.id == turn.id) {
             // Answers only grow. An older one came late.
@@ -116,6 +120,7 @@ impl Core {
     }
 
     pub fn forget_turns(&mut self, mascot: Uuid) {
+        self.heard.remove(&mascot);
         self.turns.insert(mascot, Vec::new());
     }
 
@@ -284,20 +289,29 @@ impl Core {
     pub fn scene(&self) -> Scene {
         let Some(state) = &self.state else { return Scene::default() };
         let me = &state.me;
-        let actor = |mascot_id: Uuid, place, name: &str, owner_name, pin| Actor {
+        let says = |mascot| {
+            let id = self.heard.get(&mascot)?;
+            let turn = self.turns.get(&mascot)?.iter().find(|turn| turn.id == *id)?;
+            let failed = turn.status == TurnStatus::Failed;
+            let text = if failed { UNANSWERED.into() } else { turn.answer.clone() };
+            Some(Says { turn: turn.id, text, done: turn.status != TurnStatus::Pending, at: turn.at })
+        };
+        let actor = |mascot_id: Uuid, place, name: &str, owner_name, leaves_at, pin| Actor {
             mascot_id,
             place,
             name: name.to_owned(),
             owner_name,
+            leaves_at,
             pin,
             thinking: self.turns.get(&mascot_id).is_some_and(|t| t.iter().any(|t| t.status == TurnStatus::Pending)),
+            says: says(mascot_id),
             cue: self.cues.get(&mascot_id).copied(),
         };
 
         let mut actors = Vec::new();
         if self.leases.contains_key(&me.mascot_id) {
             let worn = state.memories.iter().find(|m| m.owner_id == me.user_id && m.worn).map(|m| m.pin);
-            actors.push(actor(me.mascot_id, Place::Own, &me.mascot_name, None, worn));
+            actors.push(actor(me.mascot_id, Place::Own, &me.mascot_name, None, None, worn));
         }
         let guest = state.visits.iter().find(|v| v.host_id == me.user_id && v.state == VisitState::Active);
         if let Some(visit) = guest.filter(|v| self.leases.contains_key(&v.mascot_id)) {
@@ -305,7 +319,7 @@ impl Core {
             let given = state.memories.iter().find(|m| m.mascot_id == visit.mascot_id && m.giver_id == me.user_id);
             let pin = visit.pin.or(given.map(|m| m.pin));
             let owner = Some(visit.owner_name.clone());
-            actors.push(actor(visit.mascot_id, Place::Guest, &visit.mascot_name, owner, pin));
+            actors.push(actor(visit.mascot_id, Place::Guest, &visit.mascot_name, owner, Some(visit.deadline), pin));
         }
 
         let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
@@ -531,6 +545,10 @@ mod tests {
         core.turn_changed(turn("うん、聞いて", TurnStatus::Pending));
         assert_eq!(shown(&core), turn("うん、聞いてるよ。", TurnStatus::Done));
         assert!(!core.scene().actors[0].thinking);
+        let says = core.scene().actors[0].says.clone().unwrap();
+        assert_eq!((says.text.as_str(), says.done), ("うん、聞いてるよ。", true));
+        core.forget_turns(state().me.mascot_id);
+        assert_eq!(core.scene().actors[0].says, None);
     }
 
     #[test]

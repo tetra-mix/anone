@@ -35,3 +35,51 @@ body {
   outline: 2px solid var(--color-leaf);
   outline-offset: 2px;
 }
+
+/* The bubble the person writes in. It looks like those of the mascots, which are always light. */
+.bubble {
+  --color-line: #e2e0d8;
+  --color-ink: #252622;
+  --color-soft: #565c57;
+  --tail: 10px;
+  color-scheme: light;
+  position: relative;
+  padding: 10px 15px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  background: #faf9f6;
+  @apply text-[14px] text-ink;
+}
+.bubble::after {
+  content: '';
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: solid var(--color-line);
+  border-width: 1px 1px 0 0;
+  background: inherit;
+}
+.bubble-above {
+  margin-top: var(--tail);
+}
+.bubble-above::after {
+  top: -6.5px;
+  left: calc(var(--at) - 6.5px);
+  rotate: -45deg;
+}
+.bubble-right {
+  margin-right: var(--tail);
+}
+.bubble-right::after {
+  right: -6.5px;
+  bottom: 20px;
+  rotate: 45deg;
+}
+.bubble-left {
+  margin-left: var(--tail);
+}
+.bubble-left::after {
+  left: -6.5px;
+  bottom: 20px;
+  rotate: -135deg;
+}

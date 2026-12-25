@@ -28,8 +28,10 @@ fn scene() -> Scene {
         place,
         name: name.into(),
         owner_name: None,
+        leaves_at: None,
         pin: None,
         thinking: false,
+        says: None,
         cue: None,
     };
     Scene {
@@ -43,9 +45,9 @@ fn scene() -> Scene {
 }
 
 /// Where the pointer goes, in logical pixels from the top left of the window.
-const OWN: (f64, f64) = (247.0, 130.0);
-const NOTICE: (f64, f64) = (270.0, 24.0);
-const BETWEEN: (f64, f64) = (165.0, 100.0);
+const OWN: (f64, f64) = (247.0, 180.0);
+const NOTICE: (f64, f64) = (270.0, 74.0);
+const BETWEEN: (f64, f64) = (165.0, 150.0);
 const DRAG: (i32, i32) = (-200, -150);
 
 type Step = Box<dyn FnOnce(&mut Enigo, Frame)>;

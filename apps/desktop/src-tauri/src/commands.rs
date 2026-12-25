@@ -34,6 +34,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         snapshot,
         open_home,
+        open_history,
+        fit_bubble,
         chat_with,
         close_window,
         join,
@@ -83,15 +85,22 @@ async fn open_home(handle: AppHandle) -> Answer {
 }
 
 #[tauri::command]
+async fn open_history(handle: AppHandle) -> Answer {
+    windows::open_history(&handle).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn fit_bubble(handle: AppHandle, height: f64) -> Answer {
+    windows::fit_bubble(&handle, height).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn chat_with(app: State<App>) -> Option<Uuid> {
     *app.chat_with.lock().unwrap()
 }
 
 #[tauri::command]
-fn close_window(handle: AppHandle, window: WebviewWindow) -> Answer {
-    if window.label() == "chat" {
-        stage::heed(&handle, None);
-    }
+fn close_window(window: WebviewWindow) -> Answer {
     window.close().map_err(|e| e.to_string())
 }
 

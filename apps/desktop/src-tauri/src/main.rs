@@ -28,6 +28,8 @@ pub struct App {
     session: Mutex<Option<Session>>,
     pub drafts: Mutex<HashMap<Uuid, String>>,
     pub chat_with: Mutex<Option<Uuid>>,
+    /// In logical pixels, as its content needs it.
+    pub bubble_height: Mutex<f64>,
 }
 
 struct Session {
@@ -115,6 +117,7 @@ fn main() {
         session: Mutex::default(),
         drafts: Mutex::default(),
         chat_with: Mutex::default(),
+        bubble_height: Mutex::new(60.0),
     };
     tauri::Builder::default()
         .manage(app)

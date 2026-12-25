@@ -19,7 +19,7 @@ const FONTS: &str = "Hiragino Sans, Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP
 
 /// The box of a mascot, with its name at the bottom.
 const BOX_WIDTH: f64 = 150.0;
-const BOX_TOP: f64 = 60.0;
+const BOX_TOP: f64 = 110.0;
 fn box_left(place: Place) -> f64 {
     match place {
         Place::Own => 172.0,
@@ -27,9 +27,32 @@ fn box_left(place: Place) -> f64 {
     }
 }
 
+/// From where to where a mascot is, in logical pixels from the left of the window.
+pub fn box_of(place: Place) -> (f64, f64) {
+    (box_left(place), box_left(place) + BOX_WIDTH)
+}
+
 const LABEL_HEIGHT: f64 = 20.0;
 const LABEL_TOP: f64 = SIZE.1 - LABEL_HEIGHT - 4.0;
 const MARGIN: f64 = 8.0;
+
+/// Where the point of a bubble is, just above the head, and how a bubble is written.
+const SPEECH_TIP: f64 = 124.0;
+const SPEECH_TAIL: f64 = 10.0;
+const SPEECH_FONT: f64 = 14.0;
+const SPEECH_ROW: f64 = 21.0;
+const SPEECH_ROWS: usize = 4;
+const SPEECH_PADDING: f64 = 15.0;
+
+/// What a mascot says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Words {
+    pub place: Place,
+    /// One of [`Painter::bubbles`].
+    pub text: String,
+    /// Whether it is to the person, who can click it to answer.
+    pub to_person: bool,
+}
 
 pub struct Overlay {
     pub width: u32,
@@ -55,7 +78,7 @@ impl Painter {
     }
 
     /// `scale` is physical pixels for each logical one, and `bodies` says whether to draw the mascots too.
-    pub fn paint(&self, scene: &Scene, now: i64, scale: f64, bodies: bool) -> Overlay {
+    pub fn paint(&self, scene: &Scene, words: Option<&Words>, now: i64, scale: f64, bodies: bool) -> Overlay {
         let (width, height) = ((SIZE.0 * scale).round() as u32, (SIZE.1 * scale).round() as u32);
         let mut sheet = Sheet { painter: self, svg: String::new(), hits: Vec::new() };
         for actor in &scene.actors {
@@ -65,7 +88,11 @@ impl Painter {
             sheet.cushion(cushion, now);
         }
         // Last, so that it is above a mascot that it reaches.
-        if let Some(notice) = &scene.notice {
+        if let Some(words) = words {
+            let speaker = scene.actors.iter().find(|actor| actor.place == words.place);
+            let answers = speaker.filter(|_| words.to_person).map(|actor| actor.mascot_id);
+            sheet.speech(words, answers);
+        } else if let Some(notice) = &scene.notice {
             sheet.notice(notice);
         }
         let Sheet { svg, hits, .. } = sheet;
@@ -88,6 +115,16 @@ impl Painter {
     fn width(&self, text: &str, size: f64) -> f64 {
         let tree = self.parse(&format!(r#"<text id="t" font-size="{size}">{}</text>"#, escape(text)));
         tree.node_by_id("t").and_then(|node| node.abs_bounding_box()).map_or(0.0, |area| f64::from(area.width()))
+    }
+
+    /// Breaks what a mascot says into bubbles, with a line break after each line.
+    pub fn bubbles(&self, text: &str) -> Vec<String> {
+        const WIDEST: f64 = SIZE.0 - 2.0 * MARGIN - 2.0 * SPEECH_PADDING;
+        let lines: Vec<_> = text.lines().flat_map(|line| self.wrap(line, SPEECH_FONT, WIDEST, usize::MAX)).collect();
+        if lines.is_empty() {
+            return vec!["…".into()];
+        }
+        lines.chunks(SPEECH_ROWS).map(|lines| lines.join("\n")).collect()
     }
 
     /// Breaks a text into at most `lines` lines that are no wider than `width`. What does not fit ends in an ellipsis.
@@ -219,6 +256,35 @@ impl Sheet<'_> {
         self.hit(left, LABEL_TOP, width, LABEL_HEIGHT, Target::Home);
     }
 
+    fn speech(&mut self, words: &Words, answers: Option<uuid::Uuid>) {
+        let lines: Vec<_> = words.text.lines().collect();
+        let widest = lines.iter().map(|line| self.painter.width(line, SPEECH_FONT)).fold(0.0, f64::max);
+        let width = (widest + 2.0 * SPEECH_PADDING).max(48.0);
+        let height = lines.len() as f64 * SPEECH_ROW + 16.0;
+        let tip = box_left(words.place) + BOX_WIDTH / 2.0;
+        let left = (tip - width / 2.0).clamp(MARGIN, SIZE.0 - MARGIN - width);
+        let (right, bottom) = (left + width, SPEECH_TIP - SPEECH_TAIL);
+        let top = bottom - height;
+        // One outline, so that no line is between the bubble and its tail.
+        self.add(format_args!(
+            r##"<path d="M{0} {top}H{1}a16 16 0 0 1 16 16V{2}a16 16 0 0 1-16 16H{3}Q{4} {5} {tip} {SPEECH_TIP}Q{6} {5} {6} {bottom}H{0}a16 16 0 0 1-16-16V{7}a16 16 0 0 1 16-16Z" fill="{PAPER}" stroke="{LINE}"/>"##,
+            left + 16.0,
+            right - 16.0,
+            bottom - 16.0,
+            tip + 9.0,
+            tip + 5.0,
+            bottom + 6.0,
+            tip - 5.0,
+            top + 16.0,
+        ));
+        for (row, line) in lines.iter().enumerate() {
+            self.text(line, left + SPEECH_PADDING, top + 23.0 + row as f64 * SPEECH_ROW, SPEECH_FONT, "start");
+        }
+        if let Some(mascot) = answers {
+            self.hit(left, top, width, height, Target::Mascot(mascot));
+        }
+    }
+
     fn notice(&mut self, notice: &Notice) {
         const FONT: f64 = 14.0;
         const PADDING: f64 = 16.0;
@@ -230,7 +296,7 @@ impl Sheet<'_> {
         let lines = self.painter.wrap(&text, FONT, 300.0 - 2.0 * PADDING, 2);
         let widest = lines.iter().map(|line| self.painter.width(line, FONT)).fold(0.0, f64::max);
         let (width, height) = (widest + 2.0 * PADDING, lines.len() as f64 * ROW + 16.0);
-        let (left, top) = (SIZE.0 - MARGIN - width, 4.0);
+        let (left, top) = (SIZE.0 - MARGIN - width, 54.0);
         self.add(format_args!(
             r#"<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="18" fill="{PAPER}" stroke="{LINE}"/>"#
         ));
@@ -282,8 +348,10 @@ mod tests {
             place,
             name: name.into(),
             owner_name: None,
+            leaves_at: None,
             pin: None,
             thinking: false,
+            says: None,
             cue: None,
         }
     }
@@ -298,9 +366,9 @@ mod tests {
         let painter = Painter::new();
         let paint = |name: &str| {
             let scene = Scene { actors: vec![actor(Place::Own, name)], ..Scene::default() };
-            painter.paint(&scene, 0, 2.0, false)
+            painter.paint(&scene, None, 0, 2.0, false)
         };
-        assert_eq!((paint("ミモ").width, paint("ミモ").height), (660, 460));
+        assert_eq!((paint("ミモ").width, paint("ミモ").height), (660, 560));
         // The system has a font with Japanese: different letters give different pictures, and not the same empty box.
         assert!(dark(&paint("ミモ")) > 20);
         assert_ne!(paint("ミモ").pixels, paint("ポポ").pixels);
@@ -324,8 +392,22 @@ mod tests {
             notice: Some(Notice::Invited { host_name: long }),
             ..Scene::default()
         };
-        for hit in painter.paint(&scene, 0, 1.0, true).hits {
+        for hit in painter.paint(&scene, None, 0, 1.0, true).hits {
             assert!(hit.x >= 0.0 && hit.x + hit.width <= SIZE.0 && hit.y + hit.height <= SIZE.1, "{hit:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_said_stays_inside() {
+        let painter = Painter::new();
+        let bubbles = painter.bubbles(&"とてもながいはなしをするよ。\n".repeat(9));
+        assert_eq!(bubbles.iter().map(|b| b.lines().count()).collect::<Vec<_>>(), [4, 4, 1]);
+        for place in [Place::Own, Place::Guest] {
+            let scene = Scene { actors: vec![actor(place, "ミモ")], ..Scene::default() };
+            let words = Words { place, text: painter.bubbles(&"あ".repeat(200))[0].clone(), to_person: true };
+            let overlay = painter.paint(&scene, Some(&words), 0, 1.0, false);
+            let hit = overlay.hits.last().unwrap();
+            assert!(hit.x >= 0.0 && hit.y >= 0.0 && hit.x + hit.width <= SIZE.0, "{hit:?}");
         }
     }
 

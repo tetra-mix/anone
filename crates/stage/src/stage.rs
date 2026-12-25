@@ -2,7 +2,8 @@
 use crate::trip::Ground;
 use crate::{
     Event, Frame, SIZE,
-    overlay::{Painter, time_left},
+    overlay::{Painter, Words, time_left},
+    speech::Speech,
     trip::Roams,
     window::Window,
 };
@@ -17,6 +18,8 @@ use uuid::Uuid;
 const LOOK: Duration = Duration::from_millis(80);
 /// How often to look whether the time that is left reads differently.
 const COUNT_DOWN: Duration = Duration::from_secs(10);
+/// How often to look whether something else is to be said.
+const SPEAKING: Duration = Duration::from_millis(200);
 /// How long the window has to stay somewhere before that is its place.
 const SETTLED: Duration = Duration::from_millis(300);
 
@@ -39,6 +42,8 @@ pub struct Heed {
 pub struct Wishes {
     pub heed: Option<Heed>,
     pub roams: Roams,
+    /// The person has the bubble open to write in. Nobody runs away from that.
+    pub writing: bool,
     pub put_away: bool,
 }
 
@@ -46,6 +51,7 @@ pub struct Wishes {
 pub struct Stage {
     window: Window,
     painter: Painter,
+    speech: Speech,
     scene: Scene,
     shown: bool,
     painted: Option<Painted>,
@@ -75,6 +81,7 @@ struct Way {
 #[derive(PartialEq)]
 struct Painted {
     scene: Scene,
+    words: Option<Words>,
     left: Option<String>,
     scale: f64,
     bodies: bool,
@@ -94,6 +101,7 @@ impl Stage {
         Ok(Self {
             window,
             painter: Painter::new(),
+            speech: Speech::default(),
             scene: Scene::default(),
             shown: false,
             painted: None,
@@ -161,10 +169,14 @@ impl Stage {
             self.shown = true;
         }
 
-        let mut pauses = [None; 4];
+        let mut pauses = [None; 5];
         #[cfg(feature = "ambit")]
         {
-            pauses[0] = self.artist.draw(&self.window, &self.scene, wishes, self.ground());
+            pauses[0] = {
+                let answers = self.painted.as_ref().and_then(|p| p.words.as_ref()).filter(|w| w.to_person);
+                let ground = self.ground().filter(|_| !wishes.writing);
+                self.artist.draw(&self.window, &self.scene, wishes, answers.map(|w| w.place), ground)
+            };
             // It may just have given up.
             self.paint();
         }
@@ -182,6 +194,8 @@ impl Stage {
         pauses[1] = self.moved.map(|_| SETTLED);
         pauses[2] = self.window.follow_pointer().then_some(LOOK);
         pauses[3] = self.scene.cushion.as_ref().and_then(|cushion| cushion.until).map(|_| COUNT_DOWN);
+        // It is what reads the clock for the bubbles.
+        pauses[4] = self.painted.as_ref().and_then(|painted| painted.words.as_ref()).map(|_| SPEAKING);
         pauses.into_iter().flatten().min()
     }
 
@@ -241,10 +255,24 @@ impl Stage {
         })
     }
 
+    /// An answer to the person comes before what the mascots say to each other.
+    fn words(&mut self) -> Option<Words> {
+        if let Some((place, text)) = self.speech.tick(&self.scene, &self.painter, Instant::now()) {
+            return Some(Words { place, text: text.into(), to_person: true });
+        }
+        #[cfg(feature = "ambit")]
+        if let Some((place, line)) = self.artist.line() {
+            let text = self.painter.bubbles(line).swap_remove(0);
+            return Some(Words { place, text, to_person: false });
+        }
+        None
+    }
+
     fn paint(&mut self) {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         let wanted = Painted {
             scene: self.scene.clone(),
+            words: self.words(),
             left: self.scene.cushion.as_ref().and_then(|c| c.until).map(|until| time_left(until, now)),
             scale: self.window.scale(),
             #[cfg(feature = "ambit")]
@@ -253,7 +281,13 @@ impl Stage {
             bodies: true,
         };
         if self.painted.as_ref() != Some(&wanted) {
-            self.window.set_overlay(self.painter.paint(&wanted.scene, now, wanted.scale, wanted.bodies));
+            self.window.set_overlay(self.painter.paint(
+                &wanted.scene,
+                wanted.words.as_ref(),
+                now,
+                wanted.scale,
+                wanted.bodies,
+            ));
             self.painted = Some(wanted);
         }
     }

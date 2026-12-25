@@ -34,9 +34,23 @@ pub struct Actor {
     pub name: String,
     /// Whose mascot it is, for a guest.
     pub owner_name: Option<String>,
+    /// When a guest has to go home, in Unix milliseconds.
+    pub leaves_at: Option<i64>,
     pub pin: Option<Pin>,
     pub thinking: bool,
+    pub says: Option<Says>,
     pub cue: Option<Cue>,
+}
+
+/// The latest answer to the person at this PC, if it came while the app ran.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Says {
+    pub turn: Uuid,
+    /// All of it so far. Empty until the first words come.
+    pub text: String,
+    pub done: bool,
+    /// Unix milliseconds.
+    pub at: i64,
 }
 
 /// How the mascot got here, to be shown once. The same `id` again is the same cue.

@@ -9,7 +9,10 @@ mod cast;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod director;
 mod input;
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod lines;
 mod overlay;
+mod speech;
 mod stage;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod trip;
@@ -19,12 +22,13 @@ mod trip;
 mod window;
 
 pub use input::{Event, Target};
+pub use overlay::box_of;
 pub use stage::{Heed, Options, Stage, Wishes};
 pub use trip::Roams;
 pub use window::Window;
 
-/// The size of the window in logical pixels.
-const SIZE: (f64, f64) = (330.0, 230.0);
+/// The size of the window in logical pixels. The upper part is for what the mascots say.
+const SIZE: (f64, f64) = (330.0, 280.0);
 
 /// A place on the desktop, from the top left of the main screen. It counts as the system does: in physical pixels on
 /// Windows, and in logical ones elsewhere.

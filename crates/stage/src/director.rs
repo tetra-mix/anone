@@ -1,9 +1,11 @@
 use crate::{
     Heed,
+    lines::{AFTER_CHASE, AFTER_PLAY, Lines, SMALL_TALK, Topic},
+    speech::reading,
     trip::{Ground, Roams, Trip},
 };
 use anone_core::{Entrance, Place, Scene};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
@@ -19,6 +21,10 @@ const HEEDS: Duration = Duration::from_secs(20);
 const FOLLOWS: Duration = ms(400);
 /// From when two are together until they first do something.
 const FIRST_ACT: Duration = Duration::from_secs(30);
+/// How long after something has happened they talk about it.
+const TOPIC_AFTER: Duration = ms(3400);
+/// When a guest begins to think of going home, in milliseconds before that.
+const LEAVES_SOON: i64 = 3 * 60_000;
 /// Between the acts. They take turns, so that it does not look like a clock.
 const PAUSES: [Duration; 3] = [Duration::from_secs(48), Duration::from_secs(75), Duration::from_secs(61)];
 /// How long they stay turned to each other after an act.
@@ -52,6 +58,7 @@ enum Act {
     /// Degrees towards the other mascot.
     Turn(f32),
     Play(&'static str),
+    Say(&'static str),
 }
 
 struct Beat {
@@ -77,11 +84,18 @@ pub struct Director {
     /// When the next act of the two begins. None unless they are together and left alone.
     next_act: Option<Instant>,
     acts: usize,
+    topic: Option<Topic>,
+    /// The guest has said that it leaves soon.
+    farewell: bool,
+    /// What is being said, and until when.
+    line: Option<(Place, &'static str, Instant)>,
     /// Until when the act takes.
     busy_until: Option<Instant>,
     trip: Option<Trip>,
     next_trip: Option<Instant>,
     trips: usize,
+    /// Whether the last trip was away from home.
+    leaves_home: bool,
     steps_out: Option<Instant>,
     advanced: Option<Instant>,
     /// When something last began.
@@ -91,6 +105,7 @@ pub struct Director {
 struct Member {
     mascot: uuid::Uuid,
     cue: Option<u64>,
+    has_pin: bool,
     /// Towards the other one.
     turned: f32,
 }
@@ -111,7 +126,7 @@ impl Director {
     }
 
     /// Takes in what is so at `now`. The same again changes nothing.
-    pub fn set(&mut self, scene: &Scene, heed: Option<Heed>, still: bool, now: Instant) {
+    pub fn set(&mut self, scene: &Scene, heed: Option<Heed>, answers: Option<Place>, still: bool, now: Instant) {
         self.still = still;
         let mut entrances = Vec::new();
         let mut changed = false;
@@ -119,7 +134,8 @@ impl Director {
             let actor = scene.actors.iter().find(|a| a.place == place);
             let member = self.member(place);
             if member.as_ref().map(|m| m.mascot) != actor.map(|a| a.mascot_id) {
-                *member = actor.map(|a| Member { mascot: a.mascot_id, cue: None, turned: 0.0 });
+                *member =
+                    actor.map(|a| Member { mascot: a.mascot_id, cue: None, has_pin: a.pin.is_some(), turned: 0.0 });
                 changed = true;
             }
             if let (Some(member), Some(cue)) = (member, actor.and_then(|a| a.cue))
@@ -136,10 +152,14 @@ impl Director {
             self.beats.clear();
             self.next_act = None;
             self.steps_out = None;
+            self.line = None;
+            self.topic = None;
+            self.farewell = false;
         }
+        self.notice_topics(scene, now);
 
-        // One that thinks about an answer has the person waiting for it.
-        let thinks = scene.actors.iter().find(|a| a.thinking).map(|a| (a.place, now + HEEDS));
+        // One that thinks about an answer has the person waiting for it, or reading it.
+        let thinks = scene.actors.iter().find(|a| a.thinking).map(|a| a.place).or(answers).map(|p| (p, now + HEEDS));
         let heed = heed.and_then(|heed| {
             let actor = scene.actors.iter().find(|a| a.mascot_id == heed.mascot)?;
             Some((actor.place, heed.at + HEEDS))
@@ -194,6 +214,7 @@ impl Director {
                 trip.stop();
             }
             self.busy_until = None;
+            self.line = None;
             // An arrival goes on, but nobody turns away from the person for it.
             self.beats.retain(|beat| beat.place != place && !matches!(beat.act, Act::Turn(_)));
             self.next_act = None;
@@ -201,7 +222,7 @@ impl Director {
             self.beat(now + FOLLOWS, other(place), Act::Turn(0.0));
         } else if self.together() {
             self.rest(now);
-            self.next_act = Some(now + FIRST_ACT);
+            self.next_act = Some(now + if self.topic.is_some() { TOPIC_AFTER } else { FIRST_ACT });
         } else {
             self.beat(now, Place::Own, Act::Turn(0.0));
             self.beat(now, Place::Guest, Act::Turn(0.0));
@@ -218,10 +239,30 @@ impl Director {
         }
     }
 
+    /// Looks for what the two could talk about.
+    fn notice_topics(&mut self, scene: &Scene, now: Instant) {
+        let guest = scene.actors.iter().find(|a| a.place == Place::Guest);
+        let (Some(actor), Some(member)) = (guest, &mut self.guest) else { return };
+        let mut topic = None;
+        if std::mem::replace(&mut member.has_pin, actor.pin.is_some()) != actor.pin.is_some() && actor.pin.is_some() {
+            topic = Some(Topic::Pin);
+        }
+        let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        if !self.farewell && actor.leaves_at.is_some_and(|at| at - clock <= LEAVES_SOON) {
+            self.farewell = true;
+            topic = Some(Topic::LeavesSoon);
+        }
+        if topic.is_some() {
+            self.topic = topic;
+            self.next_act = self.next_act.map(|at| at.min(now + TOPIC_AFTER).max(self.busy_until.unwrap_or(now)));
+        }
+    }
+
     fn enter(&mut self, place: Place, entrance: Entrance, now: Instant) {
         match entrance {
             Entrance::CameHome => self.beat(now, place, Act::Play("SlowNod")),
             Entrance::FirstVisit => {
+                self.topic = Some(Topic::FirstVisit);
                 self.beat(now, place, Act::Play("Peek"));
                 if self.own.is_some() {
                     self.steps_out = (!self.still).then_some(now + LOOKS_OUT);
@@ -229,6 +270,7 @@ impl Director {
                 }
             }
             Entrance::VisitAgain => {
+                self.topic = Some(Topic::VisitAgain);
                 self.beat(now, place, Act::Play("Wave"));
                 self.beat(now + ms(1900), place, Act::Play("EyeSmile"));
             }
@@ -240,6 +282,7 @@ impl Director {
         self.trip = None;
         self.next_trip = self.roams.pause().map(|pause| now + pause);
         if self.next_act.is_some() {
+            self.line = None;
             self.busy_until = None;
             self.beats.clear();
             self.settle(now);
@@ -251,16 +294,16 @@ impl Director {
         if self.advanced.replace(now).is_some_and(|before| now - before > MISSED) {
             // Only where they look is still true.
             self.beats.retain(|beat| matches!(beat.act, Act::Turn(_)));
+            self.line = None;
             self.next_act = self.next_act.map(|at| at.max(now + FIRST_ACT));
             self.next_trip = self.next_trip.map(|at| at.max(now + FIRST_ACT));
             self.busy_until = None;
         }
         self.travel(now);
         if let Some(at) = self.next_act.filter(|at| *at <= now && self.trip.is_none()) {
-            let lasts = if self.still { Duration::ZERO } else { self.begin(at) };
-            self.busy_until = Some(at + lasts);
-            self.next_act = Some(at + lasts + PAUSES[self.acts % PAUSES.len()]);
-            self.acts += 1;
+            let until = self.begin(at);
+            self.busy_until = Some(until);
+            self.next_act = Some(until + PAUSES[self.acts % PAUSES.len()]);
         }
         let due = self.beats.partition_point(|beat| beat.at <= now);
         if due > 0 {
@@ -272,10 +315,17 @@ impl Director {
             match (act, self.member(place)) {
                 (Act::Turn(degrees), Some(member)) => member.turned = degrees,
                 (Act::Play(motion), Some(_)) => plays.push((place, motion)),
+                (Act::Say(line), Some(_)) => self.line = Some((place, line, now + reading(line))),
                 (_, None) => {}
             }
         }
+        self.line = self.line.filter(|(_, _, until)| now < *until);
         plays
+    }
+
+    /// What a mascot says to the other one right now.
+    pub fn line(&self) -> Option<(Place, &'static str)> {
+        self.line.map(|(place, line, _)| (place, line))
     }
 
     /// Ends a trip that is over, and begins one that is due.
@@ -289,7 +339,14 @@ impl Director {
                         self.beat(now, place, Act::Turn(TALK));
                         self.beat(now + ms(500), place, Act::Play("EyeSmile"));
                     }
-                    self.rest(now + ms(2500));
+                    // Home again, the one who was chased has something to say.
+                    let until = if self.trips.is_multiple_of(2) && !self.leaves_home {
+                        self.talk(now + ms(1800), Place::Guest, AFTER_CHASE[self.trips / 2 % AFTER_CHASE.len()])
+                    } else {
+                        now + ms(2500)
+                    };
+                    self.busy_until = Some(until);
+                    self.rest(until);
                     self.next_act = self.next_act.map(|at| at.max(now + FIRST_ACT));
                 } else {
                     self.beat(now, Place::Own, Act::Turn(0.0));
@@ -316,9 +373,11 @@ impl Director {
         };
         let ahead = if trip.goes_right() { AHEAD } else { -AHEAD };
         self.beats.clear();
+        self.line = None;
         self.beat(now, Place::Own, Act::Turn(-ahead));
         self.beat(now, Place::Guest, Act::Turn(ahead));
         self.trips += usize::from(leaves);
+        self.leaves_home = leaves;
         let stay = if self.guest.is_some() { STAY_IN_GAME } else { STAY };
         let pause = if leaves { Some(trip.lasts() + stay) } else { self.roams.pause() };
         self.next_trip = pause.map(|pause| now + pause);
@@ -330,30 +389,60 @@ impl Director {
         self.trip.as_ref().map(|trip| trip.x(now))
     }
 
-    /// Begins an act of the two, and says how long it takes. Play is first, and then every third time.
-    fn begin(&mut self, at: Instant) -> Duration {
-        let first = if self.acts.is_multiple_of(2) { Place::Guest } else { Place::Own };
+    /// Begins an act of the two, and says when it ends.
+    fn begin(&mut self, at: Instant) -> Instant {
+        let topic = self.topic.take();
+        // They play, and later they talk. In between it takes no words.
+        let turn = self.acts;
+        if topic.is_none() {
+            self.acts += 1;
+        }
+        let first = if topic.is_some() || turn.is_multiple_of(2) { Place::Guest } else { Place::Own };
         let second = other(first);
+        let round = turn / 4;
+        let lines = topic.map(Topic::lines).or((turn % 4 == 2).then(|| SMALL_TALK[round % SMALL_TALK.len()]));
+        if self.still && lines.is_none() {
+            return at;
+        }
         self.beats.clear();
         self.beat(at, first, Act::Turn(TALK));
         self.beat(at + ms(350), second, Act::Turn(TALK));
-        let lasts = if self.acts.is_multiple_of(3) {
-            self.beat(at + ms(1200), first, Act::Play("LittleHop"));
-            self.beat(at + ms(1650), second, Act::Play("LittleHop"));
-            self.beat(at + ms(2700), first, Act::Play("EyeSmile"));
-            self.beat(at + ms(3000), second, Act::Play("EyeSmile"));
-            ms(5000)
+        let from = at + ms(1200);
+        let until = if let Some(lines) = lines {
+            self.talk(from, first, lines)
+        } else if turn.is_multiple_of(4) {
+            self.beat(from, first, Act::Play("LittleHop"));
+            self.beat(from + ms(450), second, Act::Play("LittleHop"));
+            self.beat(from + ms(1500), first, Act::Play("EyeSmile"));
+            self.beat(from + ms(1800), second, Act::Play("EyeSmile"));
+            self.talk(from + ms(3300), first, AFTER_PLAY[round % AFTER_PLAY.len()])
         } else {
-            // One speaks and the other listens, and then the other way round.
-            for (turn, speaker) in [(0, first), (1, second)] {
-                let (from, count) = (at + ms(1200) + ms(3600) * turn, self.acts + turn as usize);
-                self.beat(from, speaker, Act::Play(SPEAKS[count % SPEAKS.len()]));
-                self.beat(from + ms(500), other(speaker), Act::Play(LISTENS[count % LISTENS.len()]));
-            }
-            ms(9000)
+            self.gesture(from, first, turn);
+            self.gesture(from + ms(3600), second, turn + 1);
+            from + ms(7800)
         };
-        self.rest(at + lasts);
-        lasts
+        self.rest(until);
+        until
+    }
+
+    /// Lets them say the lines by turns, and says when they are through.
+    fn talk(&mut self, from: Instant, first: Place, lines: Lines) -> Instant {
+        let (mut at, mut speaker) = (from, first);
+        for (count, line) in lines.iter().enumerate() {
+            self.beat(at, speaker, Act::Say(line));
+            if !self.still {
+                self.gesture(at, speaker, count);
+            }
+            at += reading(line) + ms(400);
+            speaker = other(speaker);
+        }
+        at
+    }
+
+    /// One turns to the other with something, and the other shows that it listens.
+    fn gesture(&mut self, at: Instant, speaker: Place, count: usize) {
+        self.beat(at, speaker, Act::Play(SPEAKS[count % SPEAKS.len()]));
+        self.beat(at + ms(500), other(speaker), Act::Play(LISTENS[count % LISTENS.len()]));
     }
 
     /// Which way a mascot looks, in degrees to the right of the picture. The guest is on the left.
@@ -404,8 +493,10 @@ mod tests {
             place,
             name: "ミモ".into(),
             owner_name: None,
+            leaves_at: None,
             pin: None,
             thinking: false,
+            says: None,
             cue: entrance.map(|entrance| Cue { id: 1, entrance }),
         }
     }
@@ -429,7 +520,7 @@ mod tests {
             let mut plays = Vec::new();
             while self.at <= ms(end) {
                 let now = self.now();
-                self.director.set(&self.scene, self.heed, self.still, now);
+                self.director.set(&self.scene, self.heed, None, self.still, now);
                 plays.extend(self.director.advance(now));
                 self.at += ms(50);
             }
@@ -475,15 +566,59 @@ mod tests {
     }
 
     #[test]
-    fn they_play_after_half_a_minute_and_talk_later() {
+    fn they_play_after_half_a_minute() {
         let mut play = Play::pair(None);
         assert_eq!(play.until(29_900), []);
         assert_eq!(play.yaws(), (0.0, 0.0), "to the front once in a while");
         assert_eq!(play.until(32_000), [(Guest, "LittleHop"), (Own, "LittleHop")]);
         assert_eq!(play.yaws(), (TALK, -TALK));
-        assert_eq!(play.until(80_000).len(), 2, "they smile");
-        let talk = play.until(100_000);
-        assert_eq!(talk.iter().map(|(place, _)| *place).collect::<Vec<_>>(), [Own, Guest, Guest, Own]);
+        let after = play.until(80_000);
+        assert_eq!(after[..2], [(Guest, "EyeSmile"), (Own, "EyeSmile")]);
+        let quiet = play.until(130_000);
+        assert_eq!(quiet.iter().map(|(place, _)| *place).collect::<Vec<_>>(), [Own, Guest, Guest, Own]);
+    }
+
+    impl Play {
+        /// Like `until`, but returns what was said.
+        fn hears(&mut self, end: u64) -> Vec<(Place, &'static str)> {
+            let mut heard = Vec::new();
+            while self.at <= ms(end) {
+                self.until(self.at.as_millis() as u64);
+                let line = self.director.line();
+                if line.is_some() && heard.last().copied() != line {
+                    heard.extend(line);
+                }
+            }
+            heard
+        }
+    }
+
+    fn by_turns(lines: Lines, first: Place) -> Vec<(Place, &'static str)> {
+        let places = [first, other(first)];
+        lines.iter().enumerate().map(|(count, line)| (places[count % 2], *line)).collect()
+    }
+
+    #[test]
+    fn they_talk_about_what_has_just_happened() {
+        let mut play = Play::pair(Some(Entrance::FirstVisit));
+        assert_eq!(play.hears(25_000), by_turns(Topic::FirstVisit.lines(), Guest));
+        play.scene.actors[1].pin = Some(anone_core::types::Pin::Star);
+        assert_eq!(play.hears(45_000), by_turns(Topic::Pin.lines(), Guest));
+        play.scene.actors[1].leaves_at = Some(0);
+        assert_eq!(play.hears(65_000), by_turns(Topic::LeavesSoon.lines(), Guest));
+    }
+
+    #[test]
+    fn small_talk_comes_rarely_and_ends_when_the_person_speaks() {
+        let mut play = Play::pair(None);
+        let heard = play.hears(300_000);
+        assert_eq!(heard, [by_turns(AFTER_PLAY[0], Guest), by_turns(SMALL_TALK[0], Guest)].concat());
+        let mut play = Play::pair(None);
+        while play.director.line().is_none() {
+            play.until(play.at.as_millis() as u64);
+        }
+        play.heeds(Guest);
+        assert_eq!(play.hears(play.at.as_millis() as u64 + 15_000), []);
     }
 
     #[test]
@@ -519,7 +654,7 @@ mod tests {
             while self.at <= ms(end) {
                 let now = self.now();
                 let ground = Ground { x: *x, min: 500.0, max: 1000.0, home: 1000.0 };
-                self.director.set(&self.scene, self.heed, self.still, now);
+                self.director.set(&self.scene, self.heed, None, self.still, now);
                 self.director.set_ground(Roams::Often, Some(ground), near, now);
                 plays.extend(self.director.advance(now));
                 *x = self.director.x(now).unwrap_or(*x);
@@ -619,7 +754,7 @@ mod tests {
     fn with_reduced_motion_they_only_look_at_each_other() {
         let mut play = Play::pair(None);
         play.still = true;
-        assert_eq!(play.until(200_000), []);
+        assert_eq!(play.until(400_000), []);
         assert_eq!(play.yaws(), (REST, -REST));
     }
 

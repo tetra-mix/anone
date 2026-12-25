@@ -136,8 +136,10 @@ mod tests {
             place,
             name: "ミモ".into(),
             owner_name: None,
+            leaves_at: None,
             pin: None,
             thinking: false,
+            says: None,
             cue: None,
         }
     }

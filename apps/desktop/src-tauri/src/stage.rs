@@ -76,6 +76,32 @@ pub fn heed(app: &AppHandle, mascot: Option<Uuid>) {
     shared.changed.notify_one();
 }
 
+/// The bubble that the person writes in is open.
+pub fn set_writing(app: &AppHandle, writing: bool) {
+    let shared = app.state::<Shared>();
+    shared.wishes.lock().unwrap().writing = writing;
+    shared.changed.notify_one();
+}
+
+/// The part of the window that must not be covered, in logical pixels from its left, and the middle of one mascot.
+#[derive(Clone, Copy)]
+pub struct Feet {
+    pub left: f64,
+    pub right: f64,
+    pub center: f64,
+}
+
+pub fn feet(app: &AppHandle, mascot: Option<Uuid>) -> Feet {
+    let shared = app.state::<Shared>();
+    let scene = shared.scene.lock().unwrap();
+    let places = || scene.actors.iter().map(|actor| (actor, anone_stage::box_of(actor.place)));
+    let (left, right) = places().fold((f64::MAX, f64::MIN), |(l, r), (_, (left, right))| (l.min(left), r.max(right)));
+    let (own_left, own_right) = anone_stage::box_of(Place::Own);
+    let found = places().find(|(actor, _)| Some(actor.mascot_id) == mascot).map(|(_, place)| place);
+    let (from, to) = found.unwrap_or((own_left, own_right));
+    Feet { left: left.min(own_left), right: right.max(own_right), center: (from + to) / 2.0 }
+}
+
 pub fn roams(app: &AppHandle) -> Roams {
     app.state::<Shared>().wishes.lock().unwrap().roams
 }
@@ -134,7 +160,7 @@ pub fn close() {
 
 fn on_event(app: &AppHandle, event: Event) {
     let result = match event {
-        Event::Click(Target::Mascot(mascot)) => windows::open_chat(app, mascot),
+        Event::Click(Target::Mascot(mascot)) => windows::open_bubble(app, mascot),
         Event::Click(Target::Home) => windows::open_home(app),
         Event::Menu => {
             let handle = app.clone();
@@ -178,7 +204,11 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let scene = shared.scene.lock().unwrap().clone();
         let pause = stage.tick(&scene, *shared.wishes.lock().unwrap());
         let (window, area, units) = stage.surroundings();
-        *shared.around.lock().unwrap() = area.map(|area| Around { window, area, units });
+        let around = area.map(|area| Around { window, area, units });
+        let before = std::mem::replace(&mut *shared.around.lock().unwrap(), around);
+        if before.map(|around| around.window) != around.map(|around| around.window) {
+            windows::place_bubble(app);
+        }
         if let Some(position) = stage.moved() {
             save(app, |saved| saved.place = Some(position));
         }

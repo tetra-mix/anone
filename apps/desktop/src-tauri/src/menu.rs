@@ -102,7 +102,7 @@ pub fn check_roams(app: &AppHandle) {
 
 fn talk(app: &AppHandle, place: Place) {
     if let Some(mascot) = stage::mascot_at(app, place) {
-        let _ = windows::open_chat(app, mascot);
+        let _ = windows::open_bubble(app, mascot);
     }
 }
 

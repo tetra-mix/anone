@@ -19,7 +19,7 @@ const ATTEMPTS: u32 = 3;
 
 /// The square a mascot is drawn in, in logical pixels of the window.
 const SIDE: f64 = 166.0;
-const TOP: f64 = 46.0;
+const TOP: f64 = 96.0;
 fn left(place: Place) -> f64 {
     match place {
         Place::Own => SIZE.0 - SIDE,
@@ -59,13 +59,25 @@ impl Artist {
         self.director.disturb(Instant::now());
     }
 
+    /// What a mascot says to the other one.
+    pub fn line(&self) -> Option<(Place, &'static str)> {
+        self.director.line().filter(|_| !self.has_given_up())
+    }
+
     /// Where the window is to go, in logical pixels from the left.
     pub fn x(&self) -> Option<f64> {
         self.director.x(Instant::now())
     }
 
     /// Draws one picture. Says when the next one is due.
-    pub fn draw(&mut self, window: &Window, scene: &Scene, wishes: Wishes, ground: Option<Ground>) -> Option<Duration> {
+    pub fn draw(
+        &mut self,
+        window: &Window,
+        scene: &Scene,
+        wishes: Wishes,
+        answers: Option<Place>,
+        ground: Option<Ground>,
+    ) -> Option<Duration> {
         if self.has_given_up() {
             return None;
         }
@@ -78,7 +90,7 @@ impl Artist {
             return Some(wait);
         }
         let director = &mut self.director;
-        director.set(scene, wishes.heed, window.reduced_motion(), now);
+        director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
         director.set_ground(wishes.roams, ground, window.pointer_is_near(), now);
         let result = match &mut self.picture {
             Some(picture) => picture.draw(window, scene, director, now),
