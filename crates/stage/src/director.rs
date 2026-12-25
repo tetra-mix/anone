@@ -1083,8 +1083,8 @@ impl Director {
             || self.room.mind(place).is_some_and(|mind| mind.activity() == Activity::Rest && !mind.is_offended())
                 && self.regards(place).is_none()
                 && !self.is_nodding(place)
-                // One that goes about on the desktop shows itself whether it sleeps there.
-                && !(self.playing.is_on && place == Place::Own)
+                // What they do on the desktop says whether they sleep there.
+                && !self.playing.is_on
     }
 
     /// How far a mascot is to the right of its place and above it, in logical pixels.
@@ -1175,7 +1175,7 @@ impl Director {
         self.held.as_ref().is_none_or(|held| held.place != place)
             && self.member(place).is_none_or(|member| member.petted.is_none() && !self.is_nodding(place))
             && self.room.mind(place).is_none_or(|mind| !mind.is_offended())
-            && (place != Place::Own || self.playing.show.is_none())
+            && self.show_of(place).is_none()
             && !self.room.is_cross()
     }
 
@@ -1717,6 +1717,8 @@ mod tests {
         assert!(!play.director.may_play() && play.yaw(Own) == 0.0);
         let mut pair = Play::pair(1, None);
         pair.goes_on(100);
+        assert!(pair.director.may_play(), "two do it together");
+        pair.director.touch(Guest, Touch::Grab, pair.now());
         assert!(!pair.director.may_play());
     }
 

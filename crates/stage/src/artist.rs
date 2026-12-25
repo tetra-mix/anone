@@ -141,6 +141,11 @@ impl Artist {
         self.director.wants_to_play()
     }
 
+    /// Whether they talk or play. What they do on the desktop goes on after that.
+    pub fn is_engrossed(&self) -> bool {
+        self.director.is_engrossed()
+    }
+
     pub fn roams(&self) -> Roams {
         self.director.roams()
     }

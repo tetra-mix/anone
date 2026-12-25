@@ -49,6 +49,8 @@ pub(super) struct Play {
 }
 
 struct Running {
+    /// How many do it. When someone comes or leaves, it is over.
+    who: usize,
     steps: VecDeque<Step>,
     now: Option<Doing>,
 }
@@ -78,9 +80,9 @@ struct Pointer {
 }
 
 impl Play {
-    fn begin(&mut self, steps: Vec<Step>) {
+    fn begin(&mut self, who: usize, steps: Vec<Step>) {
         self.flees = false;
-        self.running = Some(Running { steps: steps.into(), now: None });
+        self.running = Some(Running { who, steps: steps.into(), now: None });
         self.is_out = true;
     }
 
@@ -108,6 +110,10 @@ impl Stage {
                 self.artist.shows(None);
             }
             return None;
+        }
+        if self.play.running.as_ref().is_some_and(|running| running.who != self.scene.actors.len()) {
+            self.play.stops();
+            self.artist.shows(None);
         }
         if swoops {
             self.flee(now);
@@ -150,7 +156,7 @@ impl Stage {
         };
         self.play.last = Some(name);
         self.play.next = Some(now + Duration::from_secs_f32(60.0 * (minutes.0 + dice.up_to(minutes.1 - minutes.0))));
-        self.play.begin(steps);
+        self.play.begin(self.scene.actors.len(), steps);
     }
 
     /// The names of what it does of its own accord on the desktop.
@@ -171,7 +177,7 @@ impl Stage {
         let Some((_, steps)) = self.sight(now, idle, new, |sight| antics::named(sight, name, &mut dice)) else {
             return false;
         };
-        self.play.begin(steps);
+        self.play.begin(self.scene.actors.len(), steps);
         true
     }
 
@@ -196,6 +202,10 @@ impl Stage {
                     Some(Doing::Stays(until)) => (until - now).min(LOOK),
                     _ => LOOK,
                 });
+            }
+            // Not away in the middle of a talk, or of a game.
+            if self.artist.is_engrossed() && !matches!(running.steps.front(), Some(Step::Stay(..))) {
+                return Some(LOOK);
             }
             let Some(step) = running.steps.pop_front() else {
                 self.play.running = None;
@@ -262,13 +272,14 @@ impl Stage {
             steps.push(Step::Leap((lands, self.home.1), None));
         }
         steps.push(Step::Walk(self.home.0));
-        self.play.begin(steps);
+        self.play.begin(self.scene.actors.len(), steps);
     }
 
     fn flee(&mut self, now: Instant) {
         // On its way home or up somewhere it has something else to do.
         let may = self.play.flees_from.is_none_or(|at| now >= at + FLEES_AGAIN)
             && !self.climb.is_up()
+            && self.scene.actors.len() == 1
             && !self.artist.walks();
         let Some((traits, mut dice)) = self.artist.temper().filter(|_| may && self.artist.wants_to_play()) else {
             return;
@@ -278,7 +289,7 @@ impl Stage {
         }
         if let Some(steps) = self.sight(now, Duration::ZERO, None, antics::flees) {
             self.play.flees_from = Some(now);
-            self.play.begin(steps);
+            self.play.begin(self.scene.actors.len(), steps);
             self.play.flees = true;
             self.artist.plays(true, true);
         }

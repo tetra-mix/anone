@@ -113,27 +113,36 @@ impl Director {
         }
     }
 
-    /// Whether nobody wants anything of the own mascot, and it is alone.
+    /// Whether nobody wants anything of the own mascot, nor of its guest.
     pub fn may_play(&self) -> bool {
-        self.guest.is_none()
-            && self.own.as_ref().is_some_and(|own| !own.asleep)
+        let is_up = |member: &Member| !member.asleep;
+        self.own.as_ref().is_some_and(is_up)
+            && self.guest.as_ref().is_none_or(is_up)
+            && !self.room.is_cross()
             && self.heeded.is_none()
             && self.held.is_none()
             && !self.is_read
             && !self.still
             && self.roams.pause().is_some()
-            && self.room.mind(Place::Own).is_some_and(|mind| !mind.is_offended())
+            && self.walkers().iter().all(|place| self.room.mind(*place).is_some_and(|mind| !mind.is_offended()))
+    }
+
+    /// Whether they talk or play. What they do on the desktop goes on after that.
+    pub fn is_engrossed(&self) -> bool {
+        self.line.is_some() || self.round.is_some() || BOTH.into_iter().any(|place| self.room.is_engaged(place))
     }
 
     /// Whether it is awake too, and has nothing else to do.
     pub fn wants_to_play(&self) -> bool {
         self.may_play()
-            && self.line.is_none()
+            && !self.is_engrossed()
             && !self.is_moving()
             && !self.goes_home
             && self.hiding.out == 0.0
-            && self.own.as_ref().is_some_and(|own| own.petted.is_none())
-            && self.room.mind(Place::Own).is_some_and(|mind| mind.activity() != Activity::Rest)
+            && self.walkers().iter().all(|place| {
+                self.member(*place).is_some_and(|member| member.petted.is_none())
+                    && self.room.mind(*place).is_some_and(|mind| mind.activity() != Activity::Rest)
+            })
     }
 
     pub fn roams(&self) -> Roams {
@@ -161,10 +170,10 @@ impl Director {
             return;
         }
         self.last_beat = Some(now);
-        if show.is_some()
-            && let Some(own) = &mut self.own
-        {
-            (own.nods, own.sign) = (None, None);
+        if show.is_some() {
+            for member in [&mut self.own, &mut self.guest].into_iter().flatten() {
+                (member.nods, member.sign) = (None, None);
+            }
         }
     }
 
@@ -179,15 +188,21 @@ impl Director {
         self.trip.is_some()
     }
 
-    fn looks(&self, look: Look) -> (f32, f32) {
+    /// What someone shows of what they do on the desktop. Two who talk up there look at each other.
+    pub(super) fn show_of(&self, place: Place) -> Option<Show> {
+        self.playing.show.filter(|_| self.guest.is_none() || self.regards(place).is_none())
+    }
+
+    fn looks(&self, look: Look, place: Place) -> (f32, f32) {
         match look {
             Look::Person => (0.0, 0.0),
             Look::Down => (0.0, 14.0),
             Look::Up => (0.0, -14.0),
             Look::Left => (-WATCH, 0.0),
             Look::Right => (WATCH, 0.0),
+            Look::Other => (TALK * inward(place), 0.0),
             Look::Pointer => {
-                self.pointer.map_or((0.0, 0.0), |(x, y)| antics::toward(touch::head(Place::Own), (x, y), FARTHEST))
+                self.pointer.map_or((0.0, 0.0), |(x, y)| antics::toward(touch::head(place), (x, y), FARTHEST))
             }
         }
     }
@@ -203,8 +218,8 @@ impl Director {
     }
 
     pub(super) fn face_alone(&self, place: Place) -> Option<(f32, f32)> {
-        if let Some(show) = self.playing.show.filter(|_| place == Place::Own) {
-            return Some(self.looks(show.look));
+        if let Some(show) = self.show_of(place) {
+            return Some(self.looks(show.look, place));
         }
         if let Some((_, _, down, side)) = self.nodding(place).filter(|_| self.regards(place).is_none()) {
             return Some((side, down));
@@ -223,14 +238,14 @@ impl Director {
         if place == Place::Own && self.hiding.until.is_some() {
             pose.lean = -12.0;
         }
-        if let Some(show) = self.playing.show.filter(|_| place == Place::Own) {
+        if let Some(show) = self.show_of(place) {
             pose = Pose { lean: show.lean, lids: show.lids, worry: show.worry, ..Pose::default() };
         }
         pose
     }
 
     pub(super) fn sign_alone(&self, place: Place, now: Instant) -> Option<Sign> {
-        if let Some(show) = self.playing.show.filter(|_| place == Place::Own) {
+        if let Some(show) = self.show_of(place) {
             return show.sign;
         }
         let since = self.member(place)?.nods?;
