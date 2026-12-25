@@ -261,6 +261,8 @@ pub struct Visit {
     pub note: Option<String>,
     /// Only the host is told.
     pub deadline: Option<i64>,
+    /// It may tell others what it hears.
+    pub loose: bool,
     /// With the mascot that lives there. Only the host is told.
     pub bond: Option<Bond>,
     /// What the host has given it to say at home. Only the host is told, and the owner hears it from the mascot.
@@ -307,6 +309,7 @@ pub struct Me {
     pub look: Option<Look>,
     pub nature: Nature,
     pub fondness: Fondness,
+    pub loose: bool,
     /// Until when no mascot comes to visit, in Unix milliseconds.
     pub rest_until: Option<i64>,
 }
@@ -342,6 +345,8 @@ pub struct Turn {
     pub answer: String,
     pub status: TurnStatus,
     pub at: i64,
+    /// The mascot tells nobody. Once it is so, it stays so.
+    pub secret: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

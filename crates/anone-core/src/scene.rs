@@ -44,6 +44,8 @@ pub struct Actor {
     pub bond: Bond,
     /// How attached the own mascot is to the person.
     pub fondness: Fondness,
+    /// It may tell others what it hears, and says so.
+    pub loose: bool,
     pub pin: Option<Pin>,
     pub thinking: bool,
     /// It has not been called by its name yet. Then it is not registered either.

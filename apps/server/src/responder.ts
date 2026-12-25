@@ -1,7 +1,28 @@
-/** What the mascot may know at home and on a visit. A visit has no field for what was said at the owner's home. */
-export type Conversation =
-  | { place: 'home'; mascotName: string; turns: Line[]; prompt: string }
-  | { place: 'visit'; mascotName: string; hostTurns: Line[]; prompt: string }
+import type { Habit } from '@anone/contracts'
+import type { Traits } from './traits.ts'
+
+/**
+ * All that a model ever gets to know. What was said elsewhere is only in `hearsay`, and what is to be kept secret, or was said
+ * to a mascot that keeps things to itself, is not even there. Nobody has to ask the model not to tell.
+ */
+export type Conversation = {
+  mascotName: string
+  /** What it is like decides how it says things. What it does is decided elsewhere. */
+  character: Character
+  hearsay: Hearsay[]
+  prompt: string
+} & ({ place: 'home'; turns: Line[] } | { place: 'visit'; hostTurns: Line[] })
+
+export interface Character {
+  traits: Traits
+  habits: Habit[]
+}
+
+/** Something that a friend of the listener has said to the mascot in another home. */
+export interface Hearsay {
+  by: string
+  text: string
+}
 
 export interface Line {
   prompt: string
@@ -9,6 +30,8 @@ export interface Line {
 }
 
 export interface Responder {
+  /** Whether it makes use of `hearsay`. Otherwise nobody looks for any. */
+  readonly letsSlip: boolean
   /** Yields the answer piece by piece. */
   reply(conversation: Conversation, signal: AbortSignal): AsyncIterable<string>
 }
@@ -18,6 +41,8 @@ const VISIT_LINES = ['おじゃましてます', 'いいとこだね', 'うん�
 
 /** Fixed lines, until a model is connected. It claims nothing about anyone. */
 export class ScriptedResponder implements Responder {
+  readonly letsSlip = false
+
   async *reply(conversation: Conversation, signal: AbortSignal) {
     const lines = conversation.place === 'home' ? HOME_LINES : VISIT_LINES
     const said = conversation.place === 'home' ? conversation.turns.length : conversation.hostTurns.length
@@ -27,4 +52,12 @@ export class ScriptedResponder implements Responder {
       await new Promise((resolve) => setTimeout(resolve, 60))
     }
   }
+}
+
+/** Always the same line, so that it cannot give anything away. */
+export const innocent: Responder = {
+  letsSlip: false,
+  async *reply() {
+    yield 'な、なにも聞いてないよ'
+  },
 }

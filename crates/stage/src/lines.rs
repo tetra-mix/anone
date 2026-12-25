@@ -52,6 +52,9 @@ pub fn tale(tale: &Tale) -> String {
     }
 }
 
+/// To the person, before they tell it anything. The write bubble says the same.
+pub const LOOSE_TONGUE: &str = "わたし、口が軽いよ";
+
 /// By a guest that finds only the cushion, and before it goes home again.
 pub const NOBODY_HOME: &str = "あれ、いないの？";
 pub const LEAVES: &str = "そろそろ帰るね";

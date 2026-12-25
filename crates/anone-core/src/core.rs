@@ -130,17 +130,21 @@ impl Core {
         if !self.leases.contains_key(&turn.mascot_id) {
             return;
         }
+        // What was said long ago is to be kept secret now. That is nothing new to be read out.
+        let known = self.turns.get_mut(&turn.mascot_id).and_then(|turns| turns.iter_mut().find(|t| t.id == turn.id));
+        if let Some(known) = known.filter(|known| known.status != TurnStatus::Pending) {
+            known.secret |= turn.secret;
+            return;
+        }
         self.heard.insert(turn.mascot_id, turn.id);
         self.note = None;
         let turns = self.turns.entry(turn.mascot_id).or_default();
         match turns.iter_mut().find(|t| t.id == turn.id) {
             // Answers only grow. An older one came late.
-            Some(known) if known.status != TurnStatus::Pending || turn.answer.len() < known.answer.len() => {
-                if turn.status != TurnStatus::Pending && known.status == TurnStatus::Pending {
-                    *known = turn;
-                }
+            Some(known) if turn.status == TurnStatus::Pending && turn.answer.len() < known.answer.len() => {
+                known.secret |= turn.secret;
             }
-            Some(known) => *known = turn,
+            Some(known) => *known = Turn { secret: known.secret || turn.secret, ..turn },
             None => turns.push(turn),
         }
         let extra = turns.len().saturating_sub(MAX_TURNS);
@@ -443,6 +447,7 @@ impl Core {
             leaves_at: None,
             bond: Bond::default(),
             fondness: Fondness::default(),
+            loose: false,
             pin,
             thinking: self.turns.get(&mascot_id).is_some_and(|t| t.iter().any(|t| t.status == TurnStatus::Pending)),
             asleep: false,
@@ -454,7 +459,7 @@ impl Core {
         if self.leases.contains_key(&me.mascot_id) {
             let worn = state.memories.iter().find(|m| m.owner_id == me.user_id && m.worn).map(|m| m.pin);
             let own = actor(me.mascot_id, Place::Own, &me.mascot_name, &me.look, &me.nature, worn);
-            actors.push(Actor { fondness: me.fondness, ..own });
+            actors.push(Actor { fondness: me.fondness, loose: me.loose, ..own });
             tales.extend(self.tales(state).cloned());
         }
         let guest = state.visits.iter().find(|v| v.host_id == me.user_id && v.state == VisitState::Active);
@@ -467,6 +472,7 @@ impl Core {
                 owner_name: Some(visit.owner_name.clone()),
                 leaves_at: visit.deadline,
                 bond: visit.bond.unwrap_or_default(),
+                loose: visit.loose,
                 ..guest
             });
         }
@@ -655,6 +661,7 @@ mod tests {
             look: away.visits[0].look.clone(),
             nature: away.visits[0].nature.clone(),
             fondness: Fondness::Plain,
+            loose: false,
             rest_until: None,
         };
         let mut core = Core::default();
@@ -728,6 +735,7 @@ mod tests {
             prompt: "ねえ".into(),
             answer: answer.into(),
             status,
+            secret: false,
             at: 0,
         };
         let shown = |core: &Core| core.view().turns[&state().me.mascot_id][0].clone();
@@ -741,6 +749,12 @@ mod tests {
         assert!(!core.scene().actors[0].thinking);
         let says = core.scene().actors[0].says.clone().unwrap();
         assert_eq!((says.text.as_str(), says.done), ("うん、聞いてるよ。", true));
+        // It is marked as a secret afterwards, and an older event does not undo that.
+        core.turn_changed(Turn { id: Uuid::from_u128(77), ..turn("それで？", TurnStatus::Done) });
+        core.turn_changed(Turn { secret: true, ..turn("", TurnStatus::Done) });
+        core.turn_changed(turn("", TurnStatus::Done));
+        assert_eq!(shown(&core), Turn { secret: true, ..turn("うん、聞いてるよ。", TurnStatus::Done) });
+        assert_eq!(core.scene().actors[0].says.clone().unwrap().text, "それで？", "nothing old is said again");
         core.forget_turns(state().me.mascot_id);
         assert_eq!(core.scene().actors[0].says, None);
     }

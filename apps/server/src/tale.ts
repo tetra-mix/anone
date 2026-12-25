@@ -13,6 +13,9 @@ const KINDS: TaleKind[] = ['quarrelled', 'made_up', 'pin', 'played', 'host_out',
 /** How easily it tells what it has seen, from 0 to 100. The same as in crates/anone-behavior. */
 export const gossip = ({ extraversion, conscientiousness }: Traits) => (extraversion + 100 - conscientiousness) / 2
 
+/** Whether it tells others what it hears and how they are doing. It says so itself, before anyone has told it anything. */
+export const isLoose = (traits: Traits) => gossip(traits) >= 50
+
 /** All that has happened on a visit and can be told. */
 export function happened(trip: Trip, deeds: Deeds, hostWasOut: boolean): TaleKind[] {
   const start = trip.startedAt ?? 0
@@ -46,8 +49,8 @@ export function talesOf(trip: Trip, kinds: TaleKind[], traits: Traits, now: numb
   const tales = trip.reply ? [tale('message', false, now, trip.reply)] : []
   const talks = gossip(traits) + 30 * dice() - 15
   const most = talks < 25 ? 0 : talks < 45 ? 1 : talks < 65 ? 2 : 3
-  // About the person there it only talks when it talks a lot.
-  const told = kinds.filter((kind) => talks >= 50 || !['late', 'busy', 'host_slept'].includes(kind)).slice(0, most)
+  // How someone there is doing, only the loose-tongued tell.
+  const told = kinds.filter((kind) => isLoose(traits) || !['late', 'busy', 'host_slept'].includes(kind)).slice(0, most)
   told.forEach((kind, i) => {
     if (dice() < 0.2) tales.push(tale(kind, false, now + ((1 + 3 * dice()) * DAY) / pace))
     else tales.push(tale(kind, talks < 50, now + (i * 3 * 60_000) / pace))

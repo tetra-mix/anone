@@ -14,7 +14,7 @@ export const CALL_AGAIN_MS = 10 * MINUTE
 export type Party = 'owner' | 'host'
 
 /** The visit as the mascot's home base knows it. `pin` is there from the moment the host picks it. */
-export type Trip = Visit & {
+export type Trip = Omit<Visit, 'loose'> & {
   deadline: number
   bond: Bond
   /** The mascot that lives there. */
@@ -137,12 +137,13 @@ export function nextTick(trip: Trip, leaseUntil: number): number | null {
 }
 
 /** What one of the two may know. */
-export function viewFor(party: Party, trip: Trip): Visit {
+export function viewFor(party: Party, trip: Trip, loose: boolean): Visit {
   const { stayMs, hostReady, sourceHidden, startedAt, calledAt, endedAt, hostMascotId, hostMascotName, epochs, ...visit } =
     trip
-  if (party === 'host') return { ...visit, called: null }
+  if (party === 'host') return { ...visit, loose, called: null }
   return {
     ...visit,
+    loose,
     deadline: null,
     bond: null,
     reply: null,

@@ -6,7 +6,8 @@
       "prompt": "おはよう",
       "answer": "おは",
       "status": "pending",
-      "at": 1798144200000
+      "at": 1798144200000,
+      "secret": false
     }
   ]
 }

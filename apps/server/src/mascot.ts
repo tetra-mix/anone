@@ -1,12 +1,12 @@
-import type { Deeds, Fondness, Lease, Look, Nature, Pin, Visit, VisitAction } from '@anone/contracts'
+import type { Deeds, Fondness, Habit, Lease, Look, Nature, Pin, Visit, VisitAction } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Outcome, type Ties, areCross, bondOf, closeness, lived, outcomeOf, strangers } from './bond.ts'
 import { type Env, homeOf, mascotOf } from './env.ts'
 import { type Diary, begin, dayOf, emptyDiary, fondnessOf, goOut, grow, hear, newborn, nothing, startOf } from './growth.ts'
 import { MAX_OUTINGS_PER_DAY, SAME_HOME_MS, answerCall, soonMs, stayFor, waitMs } from './outing.ts'
 import { type Result, fail, ok } from './result.ts'
-import { happened, talesOf } from './tale.ts'
-import { traitsOf } from './traits.ts'
+import { happened, isLoose, talesOf } from './tale.ts'
+import { type Traits, traitsOf } from './traits.ts'
 import { type Input, LEASE_MS, PREPARE_MS, type Party, RENEW_MS, type Trip, nextTick, step, viewFor } from './visit.ts'
 
 /** From when nobody could have it over until it tries again. */
@@ -37,6 +37,15 @@ interface Plans {
   /** Since when someone at home has it before their eyes, and when they last said something to it. */
   seen: number
   spoken: number
+}
+
+/** Who talks to a person right now, and where. */
+export interface Audience {
+  mascotName: string
+  ownerId: string
+  visitId: string | null
+  traits: Traits
+  habits: Habit[]
 }
 
 interface Held {
@@ -193,14 +202,15 @@ export class Mascot extends DurableObject<Env> {
   }
 
   /** Who the mascot talks to right now, when `userId` may talk to it with this lease. */
-  audience(userId: string, epoch: number): { mascotName: string; visitId: string | null } | null {
+  audience(userId: string, epoch: number): Audience | null {
     const self = this.self()
     if (!self) return null
     this.tick()
     const held = this.held()
     if (!this.isWith(userId) || held.epoch !== epoch || held.until <= this.now()) return null
     this.plan({ spoken: this.now() })
-    return { mascotName: self.mascotName, visitId: this.away()?.id ?? null }
+    const { mascotName, ownerId } = self
+    return { mascotName, ownerId, visitId: this.away()?.id ?? null, traits: this.traits(), habits: self.nature.habits }
   }
 
   async alarm() {
@@ -434,7 +444,7 @@ export class Mascot extends DurableObject<Env> {
         try {
           if (party === 'after') {
             if (trip) await this.settle(trip)
-          } else if (trip) await homeOf(this.env, party === 'owner' ? trip.ownerId : trip.hostId).visitChanged(viewFor(party, trip))
+          } else if (trip) await homeOf(this.env, party === 'owner' ? trip.ownerId : trip.hostId).visitChanged(viewFor(party, trip, isLoose(this.traits())))
           if (this.trip(trip_id)?.version === trip?.version)
             this.sql.exec('delete from notices where trip_id = ? and party = ?', trip_id, party)
         } catch {
@@ -506,7 +516,7 @@ export class Mascot extends DurableObject<Env> {
   }
 
   private view(userId: string, trip: Trip): Result<Visit> {
-    return ok(viewFor(userId === trip.ownerId ? 'owner' : 'host', trip))
+    return ok(viewFor(userId === trip.ownerId ? 'owner' : 'host', trip, isLoose(this.traits())))
   }
 
   private self(): Self | undefined {

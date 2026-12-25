@@ -41,6 +41,7 @@ fn drawings() -> BTreeMap<&'static str, String> {
         leaves_at: None,
         bond: Default::default(),
         fondness: Default::default(),
+        loose: false,
         pin: None,
         thinking: false,
         asleep: false,

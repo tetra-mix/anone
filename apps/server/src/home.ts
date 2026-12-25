@@ -14,13 +14,18 @@ import type {
   Turn,
   Visit,
 } from '@anone/contracts'
-import { PROTOCOL } from '@anone/contracts'
+import { CONVERSATION_MS, PROTOCOL } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf, mascotOf } from './env.ts'
 import { dayOf, newborn, startOf } from './growth.ts'
-import { ScriptedResponder } from './responder.ts'
+import { asksToKeep, conversations } from './hearsay.ts'
+import type { Audience } from './mascot.ts'
+import type { Dice } from './outing.ts'
+import { type Hearsay, type Responder, ScriptedResponder, innocent } from './responder.ts'
 import { type Result, fail, ok } from './result.ts'
 import { digest, homeIdOf, makeCode } from './secret.ts'
+import { isLoose } from './tale.ts'
+import { traitsOf } from './traits.ts'
 
 const DAY = 24 * 3_600_000
 const INVITE_MS = DAY
@@ -35,6 +40,11 @@ const TURNS_PER_MINUTE = 10
 const TURNS_PER_DAY = 200
 const CONTEXT_TURNS = 12
 const REPLY_MS = 30_000
+/** For how long a mascot may let slip what it has heard, and how much of it at once. */
+const HEARSAY_MS = 3 * DAY
+const MOST_HEARSAY = 5
+/** How often one with a loose tongue begins with: I have heard nothing. */
+const INNOCENT = 0.1
 
 export interface Person {
   userId: string
@@ -57,12 +67,18 @@ type TurnRow = {
   answer: string
   status: Turn['status']
   at: number
+  /** 1 when nobody else may hear of it. */
+  secret: number
+  /** 1 when the mascot had a loose tongue then, and the person could see that. */
+  loose: number
 }
 
 /** One person: who they are, their friends, their guest, their memories and what they said. */
 export class Home extends DurableObject<Env> {
   private readonly sql = this.ctx.storage.sql
-  private readonly responder = new ScriptedResponder()
+  /** Tests replace these. */
+  responder: Responder = new ScriptedResponder()
+  dice: Dice = Math.random
   /** Tests replace it. */
   now = () => Date.now()
 
@@ -89,7 +105,7 @@ export class Home extends DurableObject<Env> {
       create table memories (visit_id text primary key, peer_id text not null, at integer not null, data text not null);
       create table turns (
         id text primary key, mascot_id text not null, visit_id text, prompt text not null, answer text not null,
-        status text not null, at integer not null
+        status text not null, at integer not null, secret integer not null, loose integer not null
       );
       create index recent_turns on turns(at);
       create table farewells (peer_id text primary key, mascot_id text not null, tries integer not null, due_at integer not null);
@@ -122,11 +138,19 @@ export class Home extends DurableObject<Env> {
         .exec<{ data: string }>(query)
         .toArray()
         .map((row): T => JSON.parse(row.data))
+    const me = this.me()!
+    const nature = this.ctx.storage.kv.get<Nature>('nature') ?? newborn()
     return {
       protocol: PROTOCOL,
       revision: this.revision(),
       serverTime: this.now(),
-      me: { ...this.me()!, nature: this.ctx.storage.kv.get<Nature>('nature') ?? newborn(), fondness: this.ctx.storage.kv.get<Fondness>('fondness') ?? 'plain', restUntil: this.restUntil() },
+      me: {
+        ...me,
+        nature,
+        fondness: this.ctx.storage.kv.get<Fondness>('fondness') ?? 'plain',
+        loose: isLoose(traitsOf(me.mascotId, nature)),
+        restUntil: this.restUntil(),
+      },
       friends: this.friends(),
       visits: rows<Visit>('select data from visits order by updated_at, id'),
       memories: rows<Memory>('select data from memories order by at desc limit 200'),
@@ -424,13 +448,16 @@ export class Home extends DurableObject<Env> {
       answer: '',
       status: 'pending',
       at: now,
+      secret: 0,
+      loose: isLoose(audience.traits) ? 1 : 0,
     }
     const history = this.history(row.mascot_id, row.visit_id, CONTEXT_TURNS)
       .filter((t) => t.status === 'done')
       .map(({ prompt, answer }) => ({ prompt, answer }))
-    this.sql.exec('insert into turns values (?, ?, ?, ?, ?, ?, ?)', ...Object.values(row))
+    this.sql.exec('insert into turns values (?, ?, ?, ?, ?, ?, ?, ?, ?)', ...Object.values(row))
+    row.secret = this.keepSecret(row, asksToKeep(row.prompt)) ? 1 : 0
     await this.schedule()
-    this.ctx.waitUntil(this.reply(row, audience.mascotName, history, input.epoch))
+    this.ctx.waitUntil(this.reply(row, audience, history, input.epoch))
     return ok(toTurn(row))
   }
 
@@ -451,16 +478,84 @@ export class Home extends DurableObject<Env> {
     this.sql.exec('delete from turns where mascot_id = ?', mascotId)
   }
 
-  private async reply(row: TurnRow, mascotName: string, history: { prompt: string; answer: string }[], epoch: number) {
+  /** The person wants nobody else to hear of what they said here, now or earlier. */
+  setSecret(turnId: string): Result<null> {
+    const turn = this.turn(turnId)
+    if (!turn) return fail('NOT_FOUND')
+    this.keepSecret(turn, true)
+    return ok(null)
+  }
+
+  /** Locks the whole conversation that has this turn in it, if that is wanted or some of it is locked already. */
+  private keepSecret(turn: TurnRow, isWanted: boolean): boolean {
+    const all = this.sql
+      .exec<TurnRow>('select * from turns where mascot_id = ? and visit_id is ? order by at, rowid', turn.mascot_id, turn.visit_id)
+      .toArray()
+    const conversation = conversations(all).find((turns) => turns.some(({ id }) => id === turn.id)) ?? []
+    if (!isWanted && !conversation.some((t) => t.secret)) return false
+    for (const open of conversation.filter((t) => !t.secret)) {
+      this.sql.exec('update turns set secret = 1 where id = ?', open.id)
+      if (open.id !== turn.id || open.status !== 'pending') this.send({ type: 'turn', turn: toTurn({ ...open, secret: 1 }) })
+    }
+    return true
+  }
+
+  /**
+   * What this person has said to a mascot with a loose tongue and `listenerId` may hear from it: only a friend, only for some days, and nothing of a
+   * conversation that is to be kept secret or that still goes on. It is looked up each time and copied nowhere, so whatever
+   * the person takes back is gone at once.
+   */
+  hearsay(listenerId: string, mascotId: string): Hearsay[] {
+    const now = this.now()
+    if (!this.friend(listenerId)) return []
+    const isOwn = mascotId === this.me()!.mascotId
+    const turns = this.sql
+      .exec<TurnRow>(
+        `select * from turns where mascot_id = ? and visit_id is ${isOwn ? '' : 'not'} null and at > ? order by at, rowid`,
+        mascotId,
+        now - HEARSAY_MS - DAY,
+      )
+      .toArray()
+    return conversations(turns)
+      .filter((turns) => !turns.some((turn) => turn.secret) && turns.at(-1)!.at <= now - CONVERSATION_MS)
+      .flat()
+      .filter((turn) => turn.loose && turn.at > now - HEARSAY_MS)
+      .slice(-MOST_HEARSAY)
+      .map(({ prompt }) => ({ by: this.me()!.name, text: prompt }))
+  }
+
+  /** What the mascot has heard elsewhere and may let slip here. One that keeps things to itself is not even given it. */
+  private async heardElsewhere(row: TurnRow, { ownerId, traits }: Audience): Promise<Hearsay[]> {
+    if (!this.responder.letsSlip || !isLoose(traits)) return []
+    const others = row.visit_id
+      ? [ownerId]
+      : this.sql
+          .exec<{ id: string }>(
+            "select distinct json_extract(data, '$.hostId') id from visits where state = 'closed' and json_extract(data, '$.ownerId') = ?",
+            ownerId,
+          )
+          .toArray()
+          .map(({ id }) => id)
+    const friends = others.filter((id) => this.friend(id))
+    const heard = await Promise.all(friends.map((id) => homeOf(this.env, id).hearsay(this.me()!.userId, row.mascot_id)))
+    return heard.flat().slice(-MOST_HEARSAY)
+  }
+
+  private async reply(row: TurnRow, audience: Audience, history: { prompt: string; answer: string }[], epoch: number) {
     const signal = AbortSignal.timeout(REPLY_MS)
-    const common = { mascotName, prompt: row.prompt }
+    const { mascotName, traits, habits } = audience
+    // It says that now and then, whether there is something or not. So nobody learns anything from it.
+    const plays = isLoose(traits) && !history.length && this.dice() < INNOCENT
+    const responder = plays ? innocent : this.responder
+    const hearsay = plays ? [] : await this.heardElsewhere(row, audience).catch(() => [])
+    const common = { mascotName, character: { traits, habits }, hearsay, prompt: row.prompt }
     const conversation = row.visit_id
       ? { ...common, place: 'visit' as const, hostTurns: history }
       : { ...common, place: 'home' as const, turns: history }
     let answer = ''
     let status: Turn['status'] = 'failed'
     try {
-      for await (const piece of this.responder.reply(conversation, signal)) {
+      for await (const piece of responder.reply(conversation, signal)) {
         answer += piece
         // On a visit the answer is held back until it is clear that the mascot is still here.
         if (!row.visit_id) this.send({ type: 'turn', turn: toTurn({ ...row, answer }) })
@@ -573,11 +668,12 @@ export class Home extends DurableObject<Env> {
   }
 }
 
-const toTurn = ({ id, mascot_id, prompt, answer, status, at }: TurnRow): Turn => ({
+const toTurn = ({ id, mascot_id, prompt, answer, status, at, secret }: TurnRow): Turn => ({
   id,
   mascotId: mascot_id,
   prompt,
   answer,
   status,
+  secret: secret === 1,
   at,
 })

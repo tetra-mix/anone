@@ -165,6 +165,7 @@ app.patch('/v1/memories/:id', async (c) => {
 })
 
 app.post('/v1/turns', async (c) => c.json(unwrap(await myHome(c).say(await read(c, contracts.sendTurn))), 202))
+app.put('/v1/turns/:id/secret', async (c) => c.json(unwrap(await myHome(c).setSecret(param(c, 'id')))))
 app.get('/v1/mascots/:mascot/turns', async (c) => c.json({ turns: await myHome(c).turns(param(c, 'mascot')) }))
 app.delete('/v1/mascots/:mascot/turns', async (c) => {
   await myHome(c).clearTurns(param(c, 'mascot'))

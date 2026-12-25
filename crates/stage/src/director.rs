@@ -89,6 +89,8 @@ const TELLS_ON: Duration = Duration::from_secs(60);
 const TELLS_MORE: Duration = Duration::from_secs(6);
 /// From when the person turns to it until it tells what it has kept for them.
 const RECALLS: Duration = ms(1200);
+/// From when a guest is here for the first time until it says what it is like, if it has to.
+const OWNS_UP: Duration = Duration::from_secs(12);
 /// How often one that is attached to the person looks at them, at most.
 const GLIMPSES: Duration = Duration::from_secs(4 * 60);
 
@@ -147,6 +149,8 @@ pub struct Director {
     passed: Duration,
     /// How near to each other they are right now, in logical pixels from their places.
     nearer: f64,
+    /// When a new guest with a loose tongue says that it has one.
+    owns_up: Option<Instant>,
     /// What there is to tell, and when it may go on with that.
     tales: Vec<Tale>,
     tells_at: Option<Instant>,
@@ -304,6 +308,7 @@ impl Director {
             self.line = None;
             self.held = None;
             self.farewell = false;
+            self.owns_up = None;
         }
         if changed && self.own.is_some() && self.guest.is_some() && !self.hushed {
             // The guest may have gone for a walk when it was alone here.
@@ -316,6 +321,9 @@ impl Director {
         self.fondness = own.map_or(Fondness::Plain, |own| own.fondness);
         self.room.set_ties(guest.map_or_else(Default::default, |guest| guest.bond), self.fondness);
         self.tales.clone_from(&scene.tales);
+        if entrances.contains(&(Place::Guest, Entrance::FirstVisit)) {
+            self.owns_up = guest.filter(|guest| guest.loose).map(|_| now + OWNS_UP);
+        }
         if own_changed {
             self.tells_at = self.own.is_some().then_some(now + SETTLES);
             self.glimpses_at = Some(now + GLIMPSES);
@@ -341,6 +349,9 @@ impl Director {
             self.beats.retain(|(_, whose, _)| *whose != place);
             if place == Place::Own {
                 self.tells_at = Some(now + RECALLS);
+            } else if let Some(at) = &mut self.owns_up {
+                // The person is about to say something to it.
+                *at = now;
             }
         }
 
@@ -635,6 +646,7 @@ impl Director {
         self.travel(now);
         self.follow_habits(now);
         self.run_errand(now);
+        self.own_up(now);
         self.tell(now);
         self.glimpse(now);
         self.shuffle(now);
@@ -689,6 +701,17 @@ impl Director {
         if self.trip.is_none() {
             self.errand = None;
         }
+    }
+
+    /// A guest with a loose tongue says so itself, before anyone has told it anything.
+    fn own_up(&mut self, now: Instant) {
+        let is_spoken_to = self.heeded.is_some_and(|(place, _)| place == Place::Guest);
+        let waits = self.line.is_some() || self.is_read || self.is_moving() || self.hushed && !is_spoken_to;
+        if waits || self.owns_up.take_if(|at| now >= *at).is_none() {
+            return;
+        }
+        self.glance(Place::Guest, Toward::Person, now, GLANCES);
+        self.say(Place::Guest, lines::LOOSE_TONGUE.into(), false, now);
     }
 
     /// The own mascot tells the person something of where it was, if it has a mind to and they have time.
@@ -996,6 +1019,7 @@ mod tests {
             leaves_at: None,
             bond: Default::default(),
             fondness: Default::default(),
+            loose: false,
             pin: None,
             thinking: false,
             asleep: false,
@@ -1575,6 +1599,29 @@ mod tests {
         play.goes_on(600_000);
         assert_eq!(play.heard.iter().filter(|(_, line)| *line == "アキから伝言だよ").count(), 1);
         assert_eq!(play.director.told(), [], "the person has not heard it yet");
+    }
+
+    #[test]
+    fn a_new_guest_says_that_it_has_a_loose_tongue() {
+        let comes = |entrance, loose| {
+            let mut play = Play::new(vec![actor(Own, 1, None), actor(Guest, 2, Some(entrance))]);
+            play.scene.actors[1].loose = loose;
+            play
+        };
+        let says = |play: &Play| play.heard.iter().filter(|(_, line)| *line == lines::LOOSE_TONGUE).count();
+        for (entrance, loose, times) in
+            [(Entrance::FirstVisit, true, 1), (Entrance::FirstVisit, false, 0), (Entrance::VisitAgain, true, 0)]
+        {
+            let mut play = comes(entrance, loose);
+            play.goes_on(120_000);
+            assert_eq!(says(&play), times);
+        }
+        // Whoever wants to talk to it hears it at once.
+        let mut play = comes(Entrance::FirstVisit, true);
+        play.goes_on(3000);
+        play.heeds(Guest);
+        play.goes_on(1500);
+        assert_eq!(says(&play), 1);
     }
 
     #[test]

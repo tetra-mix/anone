@@ -136,6 +136,11 @@ impl Api {
         self.call(Method::POST, "/v1/turns", turn).await
     }
 
+    /// Nobody else is to hear of the conversation that this is part of.
+    pub async fn keep_secret(&self, turn: Uuid) -> Result<(), Error> {
+        self.call(Method::PUT, &format!("/v1/turns/{turn}/secret"), ()).await
+    }
+
     pub async fn turns(&self, mascot: Uuid) -> Result<Vec<Turn>, Error> {
         let Turns { turns } = self.call(Method::GET, &format!("/v1/mascots/{mascot}/turns"), ()).await?;
         Ok(turns)

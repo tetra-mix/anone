@@ -53,6 +53,7 @@ export const host = {
   setReceive: (friend: string, receive: ReceiveMode) => invoke<void>('set_receive', { friend, receive }),
   setNote: (friend: string, note: string | null) => invoke<void>('set_note', { friend, note }),
   setReply: (mascot: string, visit: string, note: string) => invoke<void>('set_reply', { mascot, visit, note }),
+  keepSecret: (turn: string) => invoke<void>('keep_secret', { turn }),
   rest: (on: boolean) => invoke<void>('rest', { on }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
   setWorn: (visit: string, worn: boolean) => invoke<void>('set_worn', { visit, worn }),

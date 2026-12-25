@@ -19,7 +19,8 @@
       "habits": []
     },
     "restUntil": null,
-    "fondness": "close"
+    "fondness": "close",
+    "loose": true
   },
   "friends": [
     {
@@ -76,7 +77,8 @@
       "pin": "paper-plane",
       "version": 4,
       "bond": "close",
-      "reply": null
+      "reply": null,
+      "loose": false
     },
     {
       "id": "00000006-0000-4000-8000-000000000000",
@@ -122,7 +124,8 @@
       "pin": null,
       "version": 6,
       "bond": "close",
-      "reply": null
+      "reply": null,
+      "loose": false
     }
   ],
   "memories": [

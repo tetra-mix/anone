@@ -83,6 +83,8 @@ export const visit = z.object({
   note: z.string().nullable(),
   /** The end of the preparation or of the stay, in Unix milliseconds. Only the host is told. */
   deadline: z.number().int().nullable(),
+  /** It may tell others what it hears. The person can see that before they say anything. */
+  loose: z.boolean(),
   /** With the mascot that lives there. Only the host is told. */
   bond: bond.nullable(),
   /** What the host has given it to say at home. The owner hears it from the mascot. */
@@ -157,6 +159,7 @@ export const state = z.object({
     look: look.nullable(),
     nature,
     fondness,
+    loose: z.boolean(),
     /** Until when no mascot comes to visit, in Unix milliseconds. Nobody else is told. */
     restUntil: z.number().int().nullable(),
   }),
@@ -166,6 +169,8 @@ export const state = z.object({
   tales: z.array(tale),
 })
 
+/** A conversation goes on until nothing was said for this long. What is to be kept secret counts for all of it. */
+export const CONVERSATION_MS = 30 * 60_000
 export const turn = z.object({
   id,
   mascotId: id,
@@ -173,6 +178,8 @@ export const turn = z.object({
   /** What there is of the answer so far. */
   answer: z.string(),
   status: z.enum(['pending', 'done', 'failed']),
+  /** The mascot tells nobody. Once it is so, it stays so. */
+  secret: z.boolean(),
   at: z.number().int(),
 })
 export const turns = z.object({ turns: z.array(turn) })
