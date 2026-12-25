@@ -273,7 +273,9 @@ impl Picture {
         }
         for actor in &scene.actors {
             self.cast.pose(actor.place, director.face(actor.place), director.dozes(actor.place))?;
-            self.cast.bend(actor.place, &director.body(actor.place), director.is_at_ease(actor.place))?;
+            // That it thinks is only to be seen from what it does of its own, so it goes on also when it is offended.
+            let at_ease = actor.thinking || director.is_at_ease(actor.place);
+            self.cast.bend(actor.place, &director.body(actor.place), at_ease)?;
         }
 
         let scale = window.scale();
