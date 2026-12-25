@@ -46,6 +46,8 @@ struct Picture {
     /// What the cast was last given.
     scene: Option<Scene>,
     drawn: Option<Instant>,
+    /// When it was ready, which takes a while without a GPU.
+    done: Instant,
     lively_until: Instant,
 }
 
@@ -87,6 +89,46 @@ impl Artist {
     /// What a mascot says, other than an answer to the person alone.
     pub fn line(&self) -> Option<(Place, std::borrow::Cow<'static, str>)> {
         self.director.line().filter(|_| !self.has_given_up())
+    }
+
+    /// Whether the person holds someone.
+    pub fn is_held(&self) -> bool {
+        self.director.is_held()
+    }
+
+    /// Whether someone was let go since the last call.
+    pub fn was_let_go(&mut self) -> bool {
+        self.director.was_let_go()
+    }
+
+    /// Whether the own mascot would like to be on something higher, since the last call.
+    pub fn wants_up(&mut self, now: Instant) -> bool {
+        self.director.wants_up(now)
+    }
+
+    /// There is nothing up there, so it goes for a walk.
+    pub fn stays_down(&mut self) {
+        self.director.stays_down(Instant::now());
+    }
+
+    /// Whether nobody has anything to do with anyone.
+    pub fn is_free(&self) -> bool {
+        self.director.is_idle()
+    }
+
+    /// They fall, or leap to the right or the left, which `leaps` says.
+    pub fn is_in_the_air(&mut self, falls: bool, leaps: Option<Option<bool>>) {
+        self.director.takes_off(falls, leaps, Instant::now());
+    }
+
+    /// They are on the ground again, so fast in logical pixels in a second.
+    pub fn lands(&mut self, speed: f64, was_fall: bool) {
+        self.director.lands(speed, was_fall, Instant::now());
+    }
+
+    /// What they stand on has moved so far.
+    pub fn rides(&mut self, went: (f64, f64)) {
+        self.director.rides(went, Instant::now());
     }
 
     /// The signs beside the mascots.
@@ -183,12 +225,14 @@ impl Artist {
 impl Picture {
     fn new(window: &Window, catalog: &std::path::Path, now: Instant) -> Result<Self, Error> {
         let cast = Cast::new(Renderer::new(window.surface()?, catalog)?);
-        Ok(Self { cast, scene: None, drawn: None, lively_until: now })
+        Ok(Self { cast, scene: None, drawn: None, done: now, lively_until: now })
     }
 
     /// How long the last picture is still good for.
     fn wait(&self, scene: &Scene, now: Instant) -> Option<Duration> {
-        let until = self.drawn? + SHORTEST;
+        self.drawn?;
+        // The system needs time to show it.
+        let until = self.done + SHORTEST;
         (self.scene.as_ref() == Some(scene)).then(|| until.checked_duration_since(now)).flatten()
     }
 
@@ -235,6 +279,7 @@ impl Picture {
             Err(error) => return Err(error),
         }
         self.drawn = Some(now);
+        self.done = Instant::now();
         Ok(Some(match () {
             () if director.gives_way() => QUICK,
             () if now < self.lively_until || director.is_busy(now) => LIVELY,

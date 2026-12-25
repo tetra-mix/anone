@@ -1,7 +1,9 @@
+mod air;
 mod alone;
 mod touch;
 
 use self::{
+    air::Air,
     alone::{Gaze, Hiding},
     touch::{Eyed, Held, Petted},
 };
@@ -164,6 +166,7 @@ pub struct Director {
     /// It is about to reach for someone.
     near: bool,
     hiding: Hiding,
+    air: Air,
     typed: Option<Instant>,
     /// The person is at work.
     hushed: bool,
@@ -670,7 +673,7 @@ impl Director {
     }
 
     fn is_moving(&self) -> bool {
-        self.trip.is_some() || self.sets_off.is_some() || self.busy_until.is_some()
+        self.trip.is_some() || self.sets_off.is_some() || self.busy_until.is_some() || self.air.is_up()
     }
 
     /// Moves on to `now`, and says who is to play what.
@@ -947,6 +950,9 @@ impl Director {
         if self.trip.is_none()
             && let Some((_, comes_back)) = self.sets_off.take_if(|(at, _)| *at <= now)
         {
+            if !comes_back && self.looks_up(now) {
+                return;
+            }
             self.trip = self.plan(now);
             self.trips += usize::from(self.trip.is_some());
             if let Some(trip) = self.trip.as_ref().filter(|_| comes_back) {
@@ -977,6 +983,9 @@ impl Director {
         let Some(mind) = self.room.mind(place) else { return if self.dozes(place) { (6.0, 9.0) } else { (0.0, 0.0) } };
         if let Some(trip) = &self.trip {
             return (if trip.goes_right() { AHEAD } else { -AHEAD }, 0.0);
+        }
+        if let Some(face) = self.air.face() {
+            return face;
         }
         let is_heeded = self.heeded.is_some_and(|(heeded, _)| heeded == place);
         if let Some(face) = self.face_of_touch(place) {
@@ -1042,17 +1051,21 @@ impl Director {
 
     /// Moves the bodies on, and the signs beside them.
     fn give_way(&mut self, now: Instant) {
-        let (went, passed, still) = (self.went, self.passed, self.still);
+        let went = if self.held.is_some() { self.went } else { self.air.went() };
+        let (passed, still) = (self.passed, self.still);
         for place in BOTH {
             let (touched, alone) = (self.pose_of_touch(place, now), self.pose_alone(place, now));
             let dozes = self.dozes(place);
             let sign = self.sign_at(place, now);
+            let air = self.air.pose(now, self.member(place).map_or(0.0, |member| member.body.flurry()));
             let Some(member) = self.seat(place) else { continue };
             // One whose lids are closed already does not open them to sleep.
             let sleeps = if dozes && member.body.lids() > 0.3 { 1.0 } else { 0.0 };
             let pose = Pose {
+                rides: air.rides,
+                worry: touched.worry.max(air.worry),
                 lean: touched.lean + alone.lean,
-                surprise: touched.surprise.max(alone.surprise),
+                surprise: touched.surprise.max(alone.surprise).max(air.surprise),
                 lids: touched.lids.max(alone.lids).max(sleeps),
                 ..touched
             };
@@ -1070,6 +1083,7 @@ impl Director {
         let is_offended = self.room.mind(place).is_some_and(Mind::is_offended);
         shown
             .or_else(|| self.sign_of_touch(place, now))
+            .or_else(|| self.air.sign(now, member.body.flurry()))
             .or_else(|| self.sign_alone(place, now))
             .or_else(|| is_offended.then_some(Sign::Anger))
             .or_else(|| self.dozes(place).then_some(Sign::Sleep))

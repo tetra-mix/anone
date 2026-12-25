@@ -271,8 +271,14 @@ use picture::Picture;
 #[cfg(feature = "ambit")]
 mod picture {
     use super::*;
+    use crate::ledge::Ledge;
     use objc2_app_kit::{NSWindowOcclusionState, NSWorkspace};
-    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType};
+    use objc2_core_graphics::{
+        CGEventSource, CGEventSourceStateID, CGEventType, CGRectMakeWithDictionaryRepresentation,
+        CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber,
+        kCGWindowOwnerPID,
+    };
     use objc2_quartz_core::CAMetalLayer;
     use std::time::Duration;
 
@@ -331,6 +337,18 @@ mod picture {
             Some(self.pointer_at())
         }
 
+        /// The windows of other apps, the front one first. Only where they are is read, which needs no permission, unlike
+        /// what they are called or show.
+        pub fn others(&self) -> Vec<Ledge> {
+            let which = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+            let Some(windows) = CGWindowListCopyWindowInfo(which, 0) else { return Vec::new() };
+            // SAFETY: this is what the documentation says is in the list.
+            let windows: CFRetained<objc2_core_foundation::CFArray<CFDictionary<CFString, CFType>>> =
+                unsafe { CFRetained::cast_unchecked(windows) };
+            let own = i64::from(std::process::id());
+            windows.iter().filter_map(|window| ledge(&window, own)).collect()
+        }
+
         /// The system tells of all that the pointer does.
         pub fn attend(&self) {}
 
@@ -345,5 +363,26 @@ mod picture {
         pub fn reduced_motion(&self) -> bool {
             NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
         }
+    }
+
+    fn ledge(window: &CFDictionary<CFString, CFType>, own: i64) -> Option<Ledge> {
+        let number = |key: &CFString| window.get(key)?.downcast_ref::<CFNumber>()?.as_i64();
+        // SAFETY: the constants are there on every version of macOS.
+        let (id, layer, owner, bounds) =
+            unsafe { (kCGWindowNumber, kCGWindowLayer, kCGWindowOwnerPID, kCGWindowBounds) };
+        // Those of the system are on other layers.
+        if number(layer)? != 0 || number(owner)? == own {
+            return None;
+        }
+        let bounds = window.get(bounds)?;
+        let mut frame = CGRect::ZERO;
+        // SAFETY: the rectangle is there to be filled in.
+        if !unsafe { CGRectMakeWithDictionaryRepresentation(bounds.downcast_ref::<CFDictionary>(), &mut frame) } {
+            return None;
+        }
+        // These count from the top already.
+        let CGRect { origin, size } = frame;
+        let frame = Frame { x: origin.x, y: origin.y, width: size.width, height: size.height };
+        Some(Ledge { id: number(id)? as u64, frame })
     }
 }

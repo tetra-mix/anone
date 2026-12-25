@@ -12,6 +12,8 @@ mod cast;
 mod director;
 mod input;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod ledge;
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod lines;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod marks;

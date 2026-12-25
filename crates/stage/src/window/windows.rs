@@ -3,8 +3,6 @@
 
 use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
 use muda::{ContextMenu, Menu};
-#[cfg(feature = "ambit")]
-use std::time::Duration;
 use std::{cell::Cell, rc::Rc, sync::Once, time::Instant};
 use windows::{
     Win32::{
@@ -16,6 +14,12 @@ use windows::{
         UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
     core::{PCWSTR, w},
+};
+#[cfg(feature = "ambit")]
+use {
+    crate::ledge::Ledge,
+    std::time::Duration,
+    windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
 };
 
 #[derive(Clone)]
@@ -246,6 +250,19 @@ impl Window {
         Some((f64::from(at.x - from.x) / scale, f64::from(at.y - from.y) / scale))
     }
 
+    /// The windows of other apps, the front one first. Only where they are is asked for, not what they are called or show.
+    pub fn others(&self) -> Vec<Ledge> {
+        unsafe extern "system" fn add(window: HWND, list: LPARAM) -> windows::core::BOOL {
+            // SAFETY: `list` is the vector below, which nothing else uses meanwhile.
+            unsafe { (*(list.0 as *mut Vec<Ledge>)).extend(ledge(window)) };
+            true.into()
+        }
+        let mut ledges: Vec<Ledge> = Vec::new();
+        // SAFETY: it calls `add` only before it returns.
+        let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut ledges as isize)) };
+        ledges
+    }
+
     /// The system tells of all that the pointer does.
     pub fn attend(&self) {}
 
@@ -271,6 +288,31 @@ impl Window {
             )
         };
         known.is_ok() && !animates.as_bool()
+    }
+}
+
+#[cfg(feature = "ambit")]
+fn ledge(window: HWND) -> Option<Ledge> {
+    // SAFETY: it only asks, and what is filled in has the size that is given.
+    unsafe {
+        let mut owner = 0;
+        GetWindowThreadProcessId(window, Some(&mut owner));
+        let style = WINDOW_EX_STYLE(GetWindowLongPtrW(window, GWL_EXSTYLE) as u32);
+        let is_shown = IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool();
+        if !is_shown || owner == std::process::id() || window == GetShellWindow() || style.contains(WS_EX_TOOLWINDOW) {
+            return None;
+        }
+        // On another desktop, or an app that the system has put to sleep.
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32);
+        // Without the shadow, which the size of a window would include.
+        let mut frame = RECT::default();
+        let size = size_of::<RECT>() as u32;
+        DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut frame).cast(), size).ok()?;
+        let RECT { left, top, right, bottom } = frame;
+        let frame =
+            Frame { x: left.into(), y: top.into(), width: (right - left).into(), height: (bottom - top).into() };
+        (cloaked == 0).then_some(Ledge { id: window.0 as u64, frame })
     }
 }
 

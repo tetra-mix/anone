@@ -102,6 +102,7 @@ impl Director {
         self.held = Some(Held { place, since: now, manner: Manner::of(&mind.traits), is_startled: false });
         self.stop_moving();
         self.trip = None;
+        self.air = Air::default();
         self.beats.retain(|(_, whose, _)| *whose != place);
         if let Some(member) = self.seat(place) {
             member.glances.clear();
@@ -116,6 +117,7 @@ impl Director {
 
     pub fn let_go(&mut self, now: Instant) {
         let Some(Held { place, is_startled, .. }) = self.held.take() else { return };
+        self.air.is_let_go = true;
         let is_dizzy = self.member(place).is_some_and(|member| member.body.is_dizzy()) && !self.still;
         let lands = now + if is_dizzy { DIZZY } else { LANDS };
         if is_dizzy {

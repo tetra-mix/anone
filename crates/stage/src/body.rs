@@ -54,6 +54,8 @@ impl Manner {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose {
     pub held: bool,
+    /// What it stands on moves, which it feels less.
+    pub rides: bool,
     /// In degrees, clockwise.
     pub lean: f64,
     /// From 0 to 1.
@@ -135,7 +137,12 @@ impl Body {
         ease(&mut self.smile, pose.smile, time, 0.12);
         ease(&mut self.lids, pose.lids, time, 0.2);
 
-        let hand = if pose.held { (went.0 / time, went.1 / time) } else { (0.0, 0.0) };
+        let feels = match () {
+            () if pose.held => 1.0,
+            () if pose.rides => 0.7,
+            () => 0.0,
+        };
+        let hand = (feels * went.0 / time, feels * went.1 / time);
         ease(&mut self.carried.0, hand.0, time, 0.05);
         ease(&mut self.carried.1, hand.1, time, 0.05);
         let speed = self.carried.0.hypot(self.carried.1);
@@ -179,6 +186,17 @@ impl Body {
         self.stretches -= 3.6;
         self.shaken = 0.0;
         self.way = 0.0;
+    }
+
+    /// It gets ready to leap.
+    pub fn crouches(&mut self) {
+        self.stretches -= 3.4;
+    }
+
+    /// It comes down from somewhere, so fast in logical pixels in a second.
+    pub fn lands(&mut self, speed: f64) {
+        self.stretches -= (speed * 0.012).min(5.0);
+        self.rises = (speed * 0.2).min(230.0);
     }
 
     /// It runs into something at its right, or at its left.
@@ -241,7 +259,7 @@ mod tests {
     use super::*;
 
     const FRAME: Duration = Duration::from_millis(20);
-    const HELD: Pose = Pose { held: true, lean: 0.0, surprise: 0.0, worry: 1.0, smile: 0.0, lids: 0.0 };
+    const HELD: Pose = Pose { held: true, rides: false, lean: 0.0, surprise: 0.0, worry: 1.0, smile: 0.0, lids: 0.0 };
 
     fn run(body: &mut Body, pose: &Pose, went: (f64, f64), frames: usize) {
         for _ in 0..frames {

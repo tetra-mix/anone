@@ -4,9 +4,13 @@
 use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
 use gtk::{cairo, gdk, glib, prelude::*};
 use muda::{ContextMenu, Menu};
-#[cfg(feature = "ambit")]
-use std::time::Duration;
 use std::{cell::RefCell, rc::Rc, time::Instant};
+#[cfg(feature = "ambit")]
+use {
+    crate::ledge::Ledge,
+    std::time::Duration,
+    x11rb::{connection::Connection, rust_connection::RustConnection},
+};
 
 #[derive(Clone)]
 pub struct Window(Rc<Inner>);
@@ -207,17 +211,15 @@ impl Window {
         }
     }
 
-    /// How long the keyboard and the mouse have been at rest. Under Wayland the system does not tell: what X11 says there
-    /// is only about windows like this one.
+    /// The windows of other apps, the front one first. Only where they are is asked for, not what they are called or show.
+    pub fn others(&self) -> Vec<Ledge> {
+        on_x11(others).unwrap_or_default()
+    }
+
+    /// How long the keyboard and the mouse have been at rest.
     pub fn idle(&self) -> Option<Duration> {
-        use x11rb::{connection::Connection, protocol::screensaver::ConnectionExt, rust_connection::RustConnection};
-        thread_local! {
-            static X11: Option<(RustConnection, usize)> =
-                std::env::var_os("WAYLAND_DISPLAY").is_none().then(|| x11rb::connect(None).ok()).flatten();
-        }
-        X11.with(|x11| {
-            let (connection, screen) = x11.as_ref()?;
-            let root = connection.setup().roots.get(*screen)?.root;
+        use x11rb::protocol::screensaver::ConnectionExt;
+        on_x11(|connection, root| {
             let info = connection.screensaver_query_info(root).ok()?.reply().ok()?;
             Some(Duration::from_millis(info.ms_since_user_input.into()))
         })
@@ -226,6 +228,58 @@ impl Window {
     pub fn reduced_motion(&self) -> bool {
         gtk::Settings::default().is_some_and(|settings| !settings.is_gtk_enable_animations())
     }
+}
+
+/// Nothing under Wayland, where the system does not tell: what X11 says there is only about windows like this one.
+#[cfg(feature = "ambit")]
+fn on_x11<T>(ask: impl FnOnce(&RustConnection, u32) -> Option<T>) -> Option<T> {
+    thread_local! {
+        static X11: Option<(RustConnection, usize)> =
+            std::env::var_os("WAYLAND_DISPLAY").is_none().then(|| x11rb::connect(None).ok()).flatten();
+    }
+    X11.with(|x11| {
+        let (connection, screen) = x11.as_ref()?;
+        ask(connection, connection.setup().roots.get(*screen)?.root)
+    })
+}
+
+#[cfg(feature = "ambit")]
+fn others(connection: &RustConnection, root: u32) -> Option<Vec<Ledge>> {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, MapState};
+    let atom = |name: &str| Some(connection.intern_atom(false, name.as_bytes()).ok()?.reply().ok()?.atom);
+    let list = |window, name, kind: AtomEnum| -> Option<Vec<u32>> {
+        let reply = connection.get_property(false, window, atom(name)?, kind, 0, 4096).ok()?.reply().ok()?;
+        Some(reply.value32()?.collect())
+    };
+    let (normal, dialog) = (atom("_NET_WM_WINDOW_TYPE_NORMAL")?, atom("_NET_WM_WINDOW_TYPE_DIALOG")?);
+    let own = std::process::id();
+    let look = |window: u32| -> Option<Ledge> {
+        let is_shown = connection.get_window_attributes(window).ok()?.reply().ok()?.map_state == MapState::VIEWABLE;
+        let types = list(window, "_NET_WM_WINDOW_TYPE", AtomEnum::ATOM).unwrap_or_default();
+        let is_window = types.is_empty() || types.contains(&normal) || types.contains(&dialog);
+        let is_ours = list(window, "_NET_WM_PID", AtomEnum::CARDINAL).is_some_and(|pid| pid == [own]);
+        if !is_shown || !is_window || is_ours {
+            return None;
+        }
+        let size = connection.get_geometry(window).ok()?.reply().ok()?;
+        let at = connection.translate_coordinates(window, root, 0, 0).ok()?.reply().ok()?;
+        // What the window manager puts around it, or how much around it is only its shadow.
+        let sides = |name| {
+            let sides = list(window, name, AtomEnum::CARDINAL).and_then(|sides| <[u32; 4]>::try_from(sides).ok());
+            sides.unwrap_or_default().map(f64::from)
+        };
+        let (frame, shadow) = (sides("_NET_FRAME_EXTENTS"), sides("_GTK_FRAME_EXTENTS"));
+        let [left, right, top, bottom] = std::array::from_fn(|side| frame[side] - shadow[side]);
+        let frame = Frame {
+            x: f64::from(at.dst_x) - left,
+            y: f64::from(at.dst_y) - top,
+            width: f64::from(size.width) + left + right,
+            height: f64::from(size.height) + top + bottom,
+        };
+        Some(Ledge { id: window.into(), frame })
+    };
+    let windows = list(root, "_NET_CLIENT_LIST_STACKING", AtomEnum::WINDOW)?;
+    Some(windows.into_iter().rev().filter_map(look).collect())
 }
 
 impl Drop for Inner {
