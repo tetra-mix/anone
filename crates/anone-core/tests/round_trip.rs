@@ -127,7 +127,7 @@ async fn a_visit_a_pin_and_home_again() {
     assert_eq!(aki.visit().deadline, None);
 
     // Ren talks to Mimo and picks a pin. Aki hears nothing of it.
-    ren.engine.say(aki.mascot, "この前の飛行機どうなった？".into()).await.unwrap();
+    ren.engine.say(aki.mascot, "この前の飛行機どうなった？".into(), None).await.unwrap();
     ren.sees("an answer", |_, view| {
         view.turns.get(&aki.mascot).is_some_and(|all| all.iter().any(|t| t.status == TurnStatus::Done))
     })

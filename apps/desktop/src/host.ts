@@ -69,7 +69,8 @@ export const host = {
   setLook: (mascot: string, look: Look) => invoke<void>('set_look', { mascot, look }),
   act: (mascot: string, visit: string, action: VisitAction) => invoke<void>('act', { mascot, visit, action }),
   givePin: (mascot: string, visit: string, pin: Pin) => invoke<void>('give_pin', { mascot, visit, pin }),
-  say: (mascot: string, text: string) => invoke<void>('say', { mascot, text }),
+  /** `sentTo` is the company that the person has been told it goes to. */
+  say: (mascot: string, text: string, sentTo?: string) => invoke<void>('say', { mascot, text, sentTo }),
   clearTurns: (mascot: string) => invoke<void>('clear_turns', { mascot }),
   draft: (mascot: string) => invoke<string>('draft', { mascot }),
   setDraft: (mascot: string, text: string) => invoke<void>('set_draft', { mascot, text }),

@@ -112,6 +112,9 @@ export function useEscape(action: () => void) {
   }, [action])
 }
 
+/** Where what is said goes to. To be read before anything is said. */
+export const whoAnswers = (company: string) => `話した内容と名前は、返事を作るために${company}に送られます`
+
 /** Whom the mascot tells what is said to it. To be read before anything is said. */
 export const whoHears = ({ loose, mascotName }: { loose: boolean; mascotName: string }) =>
   loose ? `${mascotName}は口が軽いです。「ないしょ」は守ります` : `${mascotName}は、聞いたことを誰にも話しません`
