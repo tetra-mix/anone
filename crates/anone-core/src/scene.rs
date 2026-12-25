@@ -1,4 +1,4 @@
-use crate::types::Pin;
+use crate::types::{Look, Pin};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -32,6 +32,8 @@ pub struct Actor {
     pub mascot_id: Uuid,
     pub place: Place,
     pub name: String,
+    /// None is the look that everyone starts with.
+    pub look: Option<Look>,
     /// Whose mascot it is, for a guest.
     pub owner_name: Option<String>,
     /// When a guest has to go home, in Unix milliseconds.

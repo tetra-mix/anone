@@ -1,7 +1,8 @@
 import { type Friend, type Memory, type ReceiveMode, type State, VISIT_MINUTES, type Visit } from '@anone/contracts'
-import { useState } from 'react'
-import { type Snapshot, host, useAction, useHost } from './host.ts'
-import { Button, Field, PIN_NAMES, PinIcon, Problem, useLeft } from './ui.tsx'
+import { useEffect, useState } from 'react'
+import { Dressing } from './Dressing.tsx'
+import { type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
+import { Button, Field, Name, PIN_NAMES, PinIcon, Problem, useLeft } from './ui.tsx'
 
 export function HomeView() {
   const snapshot = useHost('snapshot', host.snapshot)
@@ -16,7 +17,7 @@ export function HomeView() {
 const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
   <main className="h-full overflow-y-auto bg-paper">
     {title && (
-      <header className="flex items-baseline justify-between gap-4 bg-own px-8 py-6 text-on-own">
+      <header className="flex items-baseline justify-between gap-4 border-b-2 border-ink px-8 py-5">
         <h1 className="truncate text-3xl font-bold">{title}</h1>
         {aside && <span className="shrink-0 text-sm font-bold">{aside}</span>}
       </header>
@@ -32,10 +33,8 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
   </section>
 )
 
-const TONES = { own: 'bg-own text-on-own', guest: 'bg-guest text-on-guest', plain: 'border-2 border-ink' }
-
-const Card = ({ tone = 'plain', children }: { tone?: keyof typeof TONES; children: React.ReactNode }) => (
-  <div className={`space-y-3 rounded-2xl p-4 ${TONES[tone]}`}>{children}</div>
+const Card = ({ children }: { children: React.ReactNode }) => (
+  <div className="space-y-3 rounded-2xl border-2 border-ink p-4">{children}</div>
 )
 
 function Join() {
@@ -94,6 +93,15 @@ function Rejected() {
 
 function House({ snapshot, state }: { snapshot: Snapshot; state: State }) {
   const { me } = state
+  const [wardrobe, setWardrobe] = useState<Wardrobe | null>(null)
+  const [dressing, setDressing] = useState(false)
+  useEffect(() => void host.wardrobe().then(setWardrobe), [])
+  if (dressing && wardrobe)
+    return (
+      <Page title={`${me.mascotName}の着せ替え`}>
+        <Dressing wardrobe={wardrobe} me={me} done={() => setDressing(false)} />
+      </Page>
+    )
   const open = state.visits.filter((v) => v.state !== 'closed')
   const mine = state.memories.filter((m) => m.ownerId === me.userId)
   return (
@@ -101,6 +109,7 @@ function House({ snapshot, state }: { snapshot: Snapshot; state: State }) {
       {!snapshot.saved && (
         <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
+      {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
       {open.length > 0 && (
         <Section title="おでかけと来客">
           {open.map((visit) => (
@@ -138,20 +147,21 @@ function VisitCard({ visit, state }: { visit: Visit; state: State }) {
   const text = {
     requested: undecided
       ? isOwner
-        ? `${visit.hostName}が${who}を呼んでいます（${visit.minutes}分）`
-        : `${who}が来たがっています（${visit.minutes}分）`
+        ? `を${visit.hostName}が呼んでいます（${visit.minutes}分）`
+        : `が来たがっています（${visit.minutes}分）`
       : isOwner
-        ? `${who}は${visit.hostName}の返事を待っています`
-        : `${who}を待っています`,
-    preparing: `${who}が移動中です`,
-    active: isOwner ? `${who}は${visit.hostName}のところ` : `${who}が来ています`,
-    returning: `${who}が帰り道です`,
+        ? `は${visit.hostName}の返事を待っています`
+        : 'を待っています',
+    preparing: 'が移動中です',
+    active: isOwner ? `は${visit.hostName}のところ` : 'が来ています',
+    returning: 'が帰り道です',
     closed: '',
   }[visit.state]
 
   return (
-    <Card tone={isOwner ? 'own' : 'guest'}>
+    <Card>
       <p className="font-bold">
+        <Name guest={!isOwner}>{who}</Name>
         {text}
         {(visit.state === 'active' || (visit.state === 'requested' && !undecided)) && <span className="ml-3 text-sm">{left}</span>}
       </p>
@@ -198,8 +208,8 @@ function FriendCard({ friend, state }: { friend: Friend; state: State }) {
   const toggle = (next: typeof form) => setForm(form === next ? null : next)
   return (
     <Card>
-      <h3 className="-m-4 mb-4 rounded-t-[14px] bg-guest px-4 py-2.5 font-bold text-on-guest">
-        {friend.name}と{friend.mascotName}
+      <h3 className="font-bold">
+        {friend.name}と <Name guest>{friend.mascotName}</Name>
       </h3>
       <div className="flex flex-wrap gap-2">
         <Button aria-expanded={form === 'send'} disabled={going} onClick={() => toggle('send')}>

@@ -164,7 +164,7 @@ async fn run(
 
 async fn ask(api: &Api, job: Job) -> Result<Answer, Error> {
     Ok(match job {
-        Job::State => Answer::State(api.state().await?),
+        Job::State => Answer::State(Box::new(api.state().await?)),
         Job::Claim { mascot } => Answer::Lease(api.claim(mascot).await?),
         Job::Renew { mascot, epoch } => Answer::Lease(api.renew(mascot, epoch).await?),
         Job::Report { mascot, visit, action } => {

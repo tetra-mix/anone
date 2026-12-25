@@ -1,7 +1,9 @@
 import type { Turn } from '@anone/contracts'
 import { useLayoutEffect, useRef } from 'react'
 import { host, useAction, useHost } from './host.ts'
-import { PinIcon, Problem, useEscape } from './ui.tsx'
+import { Name, PinIcon, Problem, useEscape } from './ui.tsx'
+
+const SAID = 'w-fit max-w-[85%] rounded-2xl px-4 py-2 font-bold break-words whitespace-pre-wrap'
 
 const close = () => void host.close()
 
@@ -19,18 +21,18 @@ export function HistoryView() {
   const turns = snapshot.turns[mascotId] ?? []
   const name = isOwn ? state.me.mascotName : visit?.mascotName
   if (!snapshot.here.includes(mascotId) || !name) return <p className="h-full bg-paper p-4">いまは留守です</p>
-  const tone = isOwn ? 'bg-own text-on-own' : 'bg-guest text-on-guest'
   return (
     <main className="flex h-full flex-col bg-paper">
-      <h1 className={`px-4 py-3 font-bold ${tone}`}>{name}との話</h1>
+      <h1 className="border-b-2 border-ink px-4 py-3">
+        <Name guest={!isOwn}>{name}</Name>
+      </h1>
       <Lines
         turns={turns}
-        tone={tone}
         opening={
           <>
             <p className="text-xs">{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</p>
             {visit?.note && (
-              <p className={`w-fit max-w-[85%] rounded-2xl px-4 py-2 font-bold ${tone}`}>
+              <p className={`${SAID} border-2 border-ink`}>
                 {visit.ownerName}から「{visit.note}」
               </p>
             )}
@@ -60,7 +62,7 @@ function Clear({ mascotId }: { mascotId: string }) {
   )
 }
 
-function Lines({ turns, tone, opening }: { turns: Turn[]; tone: string; opening: React.ReactNode }) {
+function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
   // Someone who scrolled up is reading. The new line waits below.
@@ -78,12 +80,12 @@ function Lines({ turns, tone, opening }: { turns: Turn[]; tone: string; opening:
       {opening}
       {turns.map((turn) => (
         <div key={turn.id} className="space-y-2">
-          <p className="ml-auto w-fit max-w-[85%] rounded-2xl bg-me px-4 py-2 font-bold break-words whitespace-pre-wrap text-on-me">
+          <p className={`${SAID} ml-auto bg-ink text-paper`}>
             {turn.prompt}
           </p>
           <p
             aria-live={turn.status === 'pending' ? 'off' : 'polite'}
-            className={`w-fit max-w-[85%] rounded-2xl px-4 py-2 font-bold break-words whitespace-pre-wrap ${tone}`}
+            className={`${SAID} border-2 border-ink`}
           >
             {turn.status === 'failed' ? '返事できなかった…' : turn.answer || '…'}
           </p>

@@ -78,6 +78,7 @@ mod tests {
                 mascot_id: Uuid::nil(),
                 place: Place::Own,
                 name: "ミモ".into(),
+                look: None,
                 owner_name: None,
                 leaves_at: None,
                 pin: None,

@@ -21,13 +21,19 @@ pub fn open_home(app: &AppHandle) -> tauri::Result<()> {
         window.unminimize()?;
         return window.set_focus();
     }
-    WebviewWindowBuilder::new(app, "home", WebviewUrl::default())
+    let window = WebviewWindowBuilder::new(app, "home", WebviewUrl::default())
         .title("anoneの家")
         .inner_size(620.0, 640.0)
         .min_inner_size(420.0, 420.0)
         .center()
-        .build()?
-        .set_focus()
+        .build()?;
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::Destroyed = event {
+            stage::try_on(&handle, None);
+        }
+    });
+    window.set_focus()
 }
 
 /// The bubble that the person writes in. There is one, and talking to the other mascot takes it over.

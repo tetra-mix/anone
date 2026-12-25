@@ -2,7 +2,7 @@ import type { Pin } from '@anone/contracts'
 import { type ComponentProps, useEffect, useState } from 'react'
 
 export function Button({ primary, className = '', ...props }: ComponentProps<'button'> & { primary?: boolean }) {
-  const look = primary ? 'bg-ink text-paper hover:bg-own hover:text-on-own' : 'bg-paper text-ink hover:bg-ink hover:text-paper'
+  const look = primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-paper text-ink hover:bg-own'
   return (
     <button
       type="button"
@@ -27,7 +27,7 @@ export function Field({ label, hint, ...props }: ComponentProps<'input'> & { lab
 
 export const Problem = ({ text }: { text: string | null }) =>
   text && (
-    <p role="alert" className="rounded-xl bg-gift px-3 py-2 text-sm font-bold text-on-gift">
+    <p role="alert" className="rounded-xl border-2 border-ink bg-gift px-3 py-2 text-sm font-bold">
       {text}
     </p>
   )
@@ -64,9 +64,14 @@ const PIN_SHAPES: Record<Pin, React.ReactNode> = {
 
 export const PinIcon = ({ pin, size = 28 }: { pin: Pin; size?: number }) => (
   <svg width={size} height={size} viewBox="-3 -3 30 30" strokeWidth="1.5" strokeLinejoin="round" role="img" aria-label={PIN_NAMES[pin]}>
-    <circle cx="12" cy="12" r="15" className="fill-gift" />
-    <g className="fill-on-gift stroke-gift">{PIN_SHAPES[pin]}</g>
+    <circle cx="12" cy="12" r="14" className="fill-gift stroke-ink" strokeWidth="2" />
+    <g className="fill-ink stroke-gift">{PIN_SHAPES[pin]}</g>
   </svg>
+)
+
+/** The name of a mascot, as it is below the mascot on the desktop. */
+export const Name = ({ guest, children }: { guest?: boolean; children: React.ReactNode }) => (
+  <span className={`rounded-full border-2 border-ink px-3 py-0.5 font-bold ${guest ? 'bg-guest' : 'bg-own'}`}>{children}</span>
 )
 
 /** The time that is left, in words. */

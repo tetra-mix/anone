@@ -11,7 +11,7 @@ body,
   height: 100%;
 }
 body {
-  accent-color: var(--color-own);
+  accent-color: var(--color-ink);
   @apply overflow-hidden font-sans text-[15px] leading-[1.55] text-ink;
 }
 :focus-visible {
@@ -22,22 +22,18 @@ body {
 /* The bubble the person writes in. It has the outline and the tail of those that crates/stage draws. */
 .bubble {
   --tail: 10px;
-  color-scheme: dark;
   position: relative;
   padding: 10px 12px 10px 15px;
-  border: 2px solid var(--color-paper);
+  border: 2px solid var(--color-ink);
   border-radius: 16px;
-  @apply bg-me text-[14px] font-bold text-on-me;
-}
-.bubble :focus-visible {
-  outline-color: var(--color-on-me);
+  @apply bg-paper text-[14px] font-bold;
 }
 .bubble::after {
   content: '';
   position: absolute;
   width: 12px;
   height: 12px;
-  border: solid var(--color-paper);
+  border: solid var(--color-ink);
   border-width: 2px 2px 0 0;
   background: inherit;
 }

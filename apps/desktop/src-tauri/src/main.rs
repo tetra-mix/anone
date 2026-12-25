@@ -4,6 +4,7 @@ mod commands;
 mod credentials;
 mod menu;
 mod stage;
+mod wardrobe;
 mod windows;
 
 use anone_core::{Api, Engine, Error, View, types::Account};

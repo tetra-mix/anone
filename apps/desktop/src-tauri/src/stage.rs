@@ -1,7 +1,7 @@
 //! Connects the window with the mascots to the rest of the app. The window is on the main thread; everything else tells it
 //! what to show from wherever it is.
 
-use anone_core::{Place, Scene};
+use anone_core::{Place, Scene, types::Look};
 use anone_stage::{Event, Frame, Heed, Options, Roams, Stage, Target, Wishes};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,6 +28,8 @@ thread_local! {
 pub struct Shared {
     scene: Mutex<Scene>,
     wishes: Mutex<Wishes>,
+    /// What the own mascot tries on, on this screen only.
+    trying: Mutex<Option<Look>>,
     changed: Notify,
     around: Mutex<Option<Around>>,
 }
@@ -80,6 +82,13 @@ pub fn heed(app: &AppHandle, mascot: Option<Uuid>) {
 pub fn set_writing(app: &AppHandle, writing: bool) {
     let shared = app.state::<Shared>();
     shared.wishes.lock().unwrap().writing = writing;
+    shared.changed.notify_one();
+}
+
+/// Shows the own mascot in another look, without telling anyone. None ends that.
+pub fn try_on(app: &AppHandle, look: Option<Look>) {
+    let shared = app.state::<Shared>();
+    *shared.trying.lock().unwrap() = look;
     shared.changed.notify_one();
 }
 
@@ -201,8 +210,18 @@ fn tick(app: &AppHandle) -> Option<Duration> {
     STAGE.with_borrow_mut(|stage| {
         let stage = stage.as_mut()?;
         let shared = app.state::<Shared>();
-        let scene = shared.scene.lock().unwrap().clone();
-        let pause = stage.tick(&scene, *shared.wishes.lock().unwrap());
+        let mut scene = shared.scene.lock().unwrap().clone();
+        let mut wishes = *shared.wishes.lock().unwrap();
+        let trying = shared.trying.lock().unwrap().clone();
+        if trying.is_some()
+            && let Some(own) = scene.actors.iter_mut().find(|actor| actor.place == Place::Own)
+        {
+            own.look = trying;
+            // It stands still and shows its face.
+            wishes.writing = true;
+            wishes.heed = Some(Heed { mascot: own.mascot_id, at: Instant::now() });
+        }
+        let pause = stage.tick(&scene, wishes);
         let (window, area, units) = stage.surroundings();
         let around = area.map(|area| Around { window, area, units });
         let before = std::mem::replace(&mut *shared.around.lock().unwrap(), around);
@@ -216,7 +235,7 @@ fn tick(app: &AppHandle) -> Option<Duration> {
     })
 }
 
-fn catalog(app: &AppHandle) -> PathBuf {
+pub fn catalog(app: &AppHandle) -> PathBuf {
     #[cfg(feature = "ambit")]
     if cfg!(debug_assertions) {
         return ambit::DEV_CATALOG.into();

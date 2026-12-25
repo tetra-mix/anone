@@ -492,6 +492,7 @@ mod tests {
             mascot_id: Uuid::from_u128(place as u128 + 1),
             place,
             name: "ミモ".into(),
+            look: None,
             owner_name: None,
             leaves_at: None,
             pin: None,

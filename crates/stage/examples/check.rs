@@ -27,6 +27,7 @@ fn scene() -> Scene {
         mascot_id: Uuid::from_u128(id << 120),
         place,
         name: name.into(),
+        look: None,
         owner_name: None,
         leaves_at: None,
         pin: None,

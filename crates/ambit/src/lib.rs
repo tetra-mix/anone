@@ -163,6 +163,13 @@ impl Renderer {
         check(unsafe { ffi::anr_face(self.context, actor, generation, yaw, pitch) })
     }
 
+    /// Gives an actor the whole look of `preset`, the JSON of an appearance of version 2. What the preset leaves out is as
+    /// it was after [`Self::load`]. When something in it is not in the catalog, nothing changes. This reads files.
+    pub fn dress(&mut self, actor: u64, preset: &str) -> Result {
+        let generation = self.generation(actor)?;
+        check(unsafe { ffi::anr_dress(self.context, actor, generation, preset.into()) })
+    }
+
     /// Puts on an accessory of the catalog, in the slot that it names itself.
     pub fn equip(&mut self, actor: u64, accessory: &str) -> Result {
         self.apply(actor, ffi::EQUIP, accessory, "")

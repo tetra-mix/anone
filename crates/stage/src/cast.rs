@@ -1,10 +1,13 @@
 use ambit::{Error, Rect, Renderer, Result};
-use anone_core::{Actor, Place, Scene};
+use anone_core::{
+    Actor, Place, Scene,
+    types::{CHARACTER, Look},
+};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-/// Everyone looks the same until mascots have looks of their own.
-const CHARACTER: &str = "soft-boy";
+const FIRST_LOOK: &str =
+    r#"{"version":2,"characterId":"human-v1","parts":{},"morphs":{},"materials":{},"accessories":{}}"#;
 /// How long a motion may wait for the one before it to end. Later it would no longer fit what happened.
 const PLAY_WAITS: Duration = Duration::from_secs(2);
 
@@ -17,6 +20,7 @@ pub struct Cast {
 struct Member {
     place: Place,
     mascot: Uuid,
+    look: Option<Look>,
     thinking: bool,
     reduced_motion: bool,
     yaw: f32,
@@ -63,6 +67,15 @@ impl Cast {
                 }
             };
             let member = &mut self.members[index];
+            if member.look != actor.look {
+                let preset = actor.look.as_ref().map_or_else(|| FIRST_LOOK.into(), Look::preset);
+                match renderer.dress(number, &preset) {
+                    // This app may be older than the look. The mascot is still the same one.
+                    Err(Error::Refused(why)) => eprintln!("a look cannot be shown: {why}"),
+                    result => result?,
+                }
+                member.look.clone_from(&actor.look);
+            }
             if member.reduced_motion != reduced_motion {
                 renderer.set_reduced_motion(number, reduced_motion)?;
                 member.reduced_motion = reduced_motion;
@@ -114,6 +127,7 @@ impl Member {
         Self {
             place: actor.place,
             mascot: actor.mascot_id,
+            look: None,
             thinking: false,
             reduced_motion: false,
             yaw: 0.0,
@@ -126,6 +140,7 @@ impl Member {
 mod tests {
     use super::*;
     use ambit::{DEV_CATALOG, Surface};
+    use anone_core::types::Material;
     use std::path::Path;
 
     const STEP: Duration = Duration::from_millis(33);
@@ -135,6 +150,7 @@ mod tests {
             mascot_id: Uuid::from_u128(mascot),
             place,
             name: "ミモ".into(),
+            look: None,
             owner_name: None,
             leaves_at: None,
             pin: None,
@@ -212,6 +228,24 @@ mod tests {
         assert!(!waiting);
         let (turned, _) = run(&own, |cast, _| cast.face(Place::Own, -30.0).unwrap());
         assert_ne!(turned, without);
+        let look = |hair: &str| Look {
+            version: 2,
+            character_id: CHARACTER.into(),
+            parts: [("hair".into(), Some(hair.into()))].into(),
+            morphs: [("faceWidth".into(), 0.4)].into(),
+            materials: [("hair".into(), Material { color: "#8567b8".into() })].into(),
+        };
+        let bob = Actor { look: Some(look("hair-bob@1")), ..own.clone() };
+        let (dressed, _) = run(&bob, |_, _| {});
+        assert!(dressed != without);
+        // It can be changed and taken off again, and one that this app does not know leaves the mascot as it was.
+        let mut show = Show::new();
+        let changes = [None, Some(look("hair-bob@1")), Some(look("hair-of-tomorrow@1")), None];
+        let seen = changes.map(|look| show.frames(&[Actor { look, ..own.clone() }], 1));
+        assert!(seen[0] != seen[1]);
+        drop(show);
+        let unknown = Actor { look: Some(look("hair-of-tomorrow@1")), ..own.clone() };
+        assert_eq!(run(&unknown, |_, _| {}).0, without);
         let thinking = Actor { thinking: true, ..own.clone() };
         assert_ne!(run(&thinking, |_, _| {}).0, without);
     }

@@ -2,24 +2,17 @@
 
 const THEME: &str = include_str!("../../../theme.css");
 
-/// A color and the one for what is written on it.
-#[derive(Clone, Copy)]
-pub struct Tone {
-    pub fill: &'static str,
-    pub text: &'static str,
-}
-
 pub struct Theme {
     pub paper: &'static str,
-    pub own: Tone,
-    pub guest: Tone,
-    pub gift: Tone,
+    pub ink: &'static str,
+    pub own: &'static str,
+    pub guest: &'static str,
+    pub gift: &'static str,
 }
 
 impl Theme {
     pub fn new() -> Self {
-        let tone = |name| Tone { fill: color(name), text: color(&format!("on-{name}")) };
-        Self { paper: color("paper"), own: tone("own"), guest: tone("guest"), gift: tone("gift") }
+        Self { paper: color("paper"), ink: color("ink"), own: color("own"), guest: color("guest"), gift: color("gift") }
     }
 }
 
@@ -32,26 +25,22 @@ fn color(name: &str) -> &'static str {
 mod tests {
     use super::*;
 
-    /// The contrast of WCAG.
-    fn contrast(Tone { fill, text }: Tone) -> f64 {
-        let light = |color: &str| {
-            let part = |at: usize| {
-                let value = f64::from(u8::from_str_radix(&color[at..at + 2], 16).unwrap()) / 255.0;
-                if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
-            };
-            0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5) + 0.05
+    /// The relative luminance of WCAG.
+    fn luminance(color: &str) -> f64 {
+        assert!(color.len() == 7 && color.starts_with('#'), "{color}");
+        let part = |at: usize| {
+            let value = f64::from(u8::from_str_radix(&color[at..at + 2], 16).unwrap()) / 255.0;
+            if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
         };
-        let (a, b) = (light(fill), light(text));
-        a.max(b) / a.min(b)
+        0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5)
     }
 
     #[test]
-    fn what_is_written_can_be_read() {
-        let Theme { paper, own, guest, gift } = Theme::new();
-        let me = Tone { fill: color("me"), text: color("on-me") };
-        for tone in [own, guest, gift, me, Tone { fill: paper, text: color("ink") }] {
-            assert_eq!((tone.fill.len(), tone.text.len()), (7, 7));
-            assert!(contrast(tone) >= 4.5, "{} on {}", tone.text, tone.fill);
+    fn ink_can_be_read_on_every_color() {
+        let Theme { paper, ink, own, guest, gift } = Theme::new();
+        for color in [paper, own, guest, gift] {
+            let (a, b) = (luminance(color) + 0.05, luminance(ink) + 0.05);
+            assert!(a.max(b) / a.min(b) >= 4.5, "{ink} on {color}");
         }
     }
 }

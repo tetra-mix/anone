@@ -77,6 +77,10 @@ impl Api {
         self.call(Method::PATCH, &format!("/v1/memories/{visit}"), json!({ "worn": worn })).await
     }
 
+    pub async fn set_look(&self, mascot: Uuid, look: &Look) -> Result<(), Error> {
+        self.call(Method::PUT, &format!("/v1/mascots/{mascot}/look"), json!({ "look": look })).await
+    }
+
     pub async fn request_visit(&self, mascot: Uuid, request: &RequestVisit) -> Result<Visit, Error> {
         self.call(Method::POST, &format!("/v1/mascots/{mascot}/visits"), request).await
     }

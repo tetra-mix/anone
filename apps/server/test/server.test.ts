@@ -72,6 +72,21 @@ describe('the round trip', () => {
   })
 })
 
+test('a mascot looks the same on a visit, and only its owner dresses it', async () => {
+  const { aki, ren } = await Person.pair()
+  const look = (hair: string) => ({ version: 2, characterId: 'human-v1', parts: { hair }, morphs: {}, materials: {} })
+  const path = `/v1/mascots/${aki.mascot}/look`
+  await aki.ok('PUT', path, { look: look('hair-bob@1') })
+  expect((await aki.state()).me.look).toEqual(look('hair-bob@1'))
+  const { visit } = await arrive(aki, ren)
+  expect((await ren.visit(visit.id))?.look).toEqual(look('hair-bob@1'))
+
+  await aki.ok('PUT', path, { look: look('hair-long@1') })
+  expect(await ren.visit(visit.id)).toMatchObject({ state: 'active', look: look('hair-long@1') })
+  expect(await ren.refused('PUT', path, { look: look('hair-bob@1') })).toBe('NOT_FOUND')
+  expect(await aki.refused('PUT', path, { look: look('https://example.com/x') })).toBe('INVALID')
+})
+
 describe('waiting', () => {
   test('the mascot stays home until the host is there', async () => {
     const { aki, ren } = await Person.pair()

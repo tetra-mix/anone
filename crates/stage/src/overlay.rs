@@ -4,7 +4,7 @@
 use crate::{
     SIZE,
     input::{Hit, Target},
-    theme::{Theme, Tone},
+    theme::Theme,
 };
 use anone_core::{Actor, Cushion, Notice, Place, Scene, types::Pin};
 use resvg::{
@@ -165,7 +165,7 @@ struct Sheet<'a> {
 }
 
 impl Sheet<'_> {
-    fn tone(&self, place: Place) -> Tone {
+    fn color(&self, place: Place) -> &'static str {
         match place {
             Place::Own => self.painter.theme.own,
             Place::Guest => self.painter.theme.guest,
@@ -191,14 +191,14 @@ impl Sheet<'_> {
         };
         // The pin hangs on the name, because the mascot moves and this picture does not.
         let room = if actor.pin.is_some() { 16.0 } else { 0.0 };
-        let (label, _) = self.label(&name, left + (BOX_WIDTH + room) / 2.0, BOX_WIDTH - room, self.tone(actor.place));
+        let (label, _) = self.label(&name, left + (BOX_WIDTH + room) / 2.0, BOX_WIDTH - room, self.color(actor.place));
         if let Some(pin) = actor.pin {
             let (x, y) = (label - 6.0, LABEL_TOP + LABEL_HEIGHT / 2.0);
-            let (paper, Tone { fill, text }) = (self.painter.theme.paper, self.painter.theme.gift);
+            let Theme { ink, gift, .. } = self.painter.theme;
             let shape = pin_shape(pin);
             self.add(format_args!(
-                r#"<circle cx="{x}" cy="{y}" r="15" fill="{fill}" stroke="{paper}" stroke-width="{OUTLINE}"/>
-                <g transform="translate({} {})" fill="{text}" stroke="{fill}" stroke-width="1.5" stroke-linejoin="round">{shape}</g>"#,
+                r#"<circle cx="{x}" cy="{y}" r="15" fill="{gift}" stroke="{ink}" stroke-width="{OUTLINE}"/>
+                <g transform="translate({} {})" fill="{ink}" stroke="{gift}" stroke-width="1.5" stroke-linejoin="round">{shape}</g>"#,
                 x - 12.0,
                 y - 12.0,
             ));
@@ -230,23 +230,23 @@ impl Sheet<'_> {
     }
 
     /// A small line of text at the bottom, around `center` but inside the window. Says where it begins and how wide it is.
-    fn label(&mut self, text: &str, center: f64, room: f64, tone: Tone) -> (f64, f64) {
+    fn label(&mut self, text: &str, center: f64, room: f64, fill: &str) -> (f64, f64) {
         const FONT: f64 = 12.0;
         const PADDING: f64 = 12.0;
         let text = self.painter.wrap(text, FONT, room - 2.0 * PADDING, 1).concat();
         let width = self.painter.width(&text, FONT) + 2.0 * PADDING;
         let left = (center - width / 2.0).min(SIZE.0 - MARGIN - width);
-        let (fill, paper) = (tone.fill, self.painter.theme.paper);
+        let ink = self.painter.theme.ink;
         self.add(format_args!(
-            r#"<rect x="{left}" y="{LABEL_TOP}" width="{width}" height="{LABEL_HEIGHT}" rx="{}" fill="{fill}" stroke="{paper}" stroke-width="{OUTLINE}"/>"#,
+            r#"<rect x="{left}" y="{LABEL_TOP}" width="{width}" height="{LABEL_HEIGHT}" rx="{}" fill="{fill}" stroke="{ink}" stroke-width="{OUTLINE}"/>"#,
             LABEL_HEIGHT / 2.0
         ));
-        self.text(&text, left + width / 2.0, LABEL_TOP + 15.4, FONT, "middle", tone);
+        self.text(&text, left + width / 2.0, LABEL_TOP + 15.4, FONT, "middle");
         (left, width)
     }
 
-    fn text(&mut self, text: &str, x: f64, y: f64, size: f64, anchor: &str, tone: Tone) {
-        let (text, fill) = (escape(text), tone.text);
+    fn text(&mut self, text: &str, x: f64, y: f64, size: f64, anchor: &str) {
+        let (text, fill) = (escape(text), self.painter.theme.ink);
         self.add(format_args!(
             r#"<text x="{x}" y="{y}" font-size="{size}" text-anchor="{anchor}" fill="{fill}">{text}</text>"#
         ));
@@ -258,12 +258,12 @@ impl Sheet<'_> {
             None => "移動中".into(),
         };
         let center = box_left(Place::Own) + BOX_WIDTH / 2.0;
-        let (left, width) = self.label(&text, center, SIZE.0 - 2.0 * MARGIN, self.tone(Place::Own));
+        let (left, width) = self.label(&text, center, SIZE.0 - 2.0 * MARGIN, self.color(Place::Own));
         let (x, y) = (center - 32.0, LABEL_TOP - 34.0);
-        let (fill, paper) = (self.painter.theme.own.fill, self.painter.theme.paper);
+        let Theme { ink, own, .. } = self.painter.theme;
         self.add(format_args!(
-            r#"<g transform="translate({x} {y})" stroke="{paper}" stroke-width="{OUTLINE}"><path d="M2 14v5c0 14 60 14 60 0v-5" fill="{fill}"/>
-            <ellipse cx="32" cy="14" rx="30" ry="10" fill="{fill}"/><circle cx="32" cy="14" r="2" fill="{paper}"/></g>"#
+            r#"<g transform="translate({x} {y})" stroke="{ink}" stroke-width="{OUTLINE}"><path d="M2 14v5c0 14 60 14 60 0v-5" fill="{own}"/>
+            <ellipse cx="32" cy="14" rx="30" ry="10" fill="{own}"/><circle cx="32" cy="14" r="2" fill="{ink}"/></g>"#
         ));
         self.hit(x, y, 64.0, 34.0, Target::Home);
         self.hit(left, LABEL_TOP, width, LABEL_HEIGHT, Target::Home);
@@ -278,11 +278,10 @@ impl Sheet<'_> {
         let left = (tip - width / 2.0).clamp(MARGIN, SIZE.0 - MARGIN - width);
         let (right, bottom) = (left + width, SPEECH_TIP - SPEECH_TAIL);
         let top = bottom - height;
-        let (tone, paper) = (self.tone(words.place), self.painter.theme.paper);
-        let fill = tone.fill;
+        let Theme { paper, ink, .. } = self.painter.theme;
         // One outline, so that no line is between the bubble and its tail.
         self.add(format_args!(
-            r##"<path d="M{0} {top}H{1}a16 16 0 0 1 16 16V{2}a16 16 0 0 1-16 16H{3}Q{4} {5} {tip} {SPEECH_TIP}Q{6} {5} {6} {bottom}H{0}a16 16 0 0 1-16-16V{7}a16 16 0 0 1 16-16Z" fill="{fill}" stroke="{paper}" stroke-width="{OUTLINE}"/>"##,
+            r##"<path d="M{0} {top}H{1}a16 16 0 0 1 16 16V{2}a16 16 0 0 1-16 16H{3}Q{4} {5} {tip} {SPEECH_TIP}Q{6} {5} {6} {bottom}H{0}a16 16 0 0 1-16-16V{7}a16 16 0 0 1 16-16Z" fill="{paper}" stroke="{ink}" stroke-width="{OUTLINE}"/>"##,
             left + 16.0,
             right - 16.0,
             bottom - 16.0,
@@ -293,7 +292,7 @@ impl Sheet<'_> {
             top + 16.0,
         ));
         for (row, line) in lines.iter().enumerate() {
-            self.text(line, left + SPEECH_PADDING, top + 23.0 + row as f64 * SPEECH_ROW, SPEECH_FONT, "start", tone);
+            self.text(line, left + SPEECH_PADDING, top + 23.0 + row as f64 * SPEECH_ROW, SPEECH_FONT, "start");
         }
         if let Some(mascot) = answers {
             self.hit(left, top, width, height, Target::Mascot(mascot));
@@ -312,13 +311,12 @@ impl Sheet<'_> {
         let widest = lines.iter().map(|line| self.painter.width(line, FONT)).fold(0.0, f64::max);
         let (width, height) = (widest + 2.0 * PADDING, lines.len() as f64 * ROW + 16.0);
         let (left, top) = (SIZE.0 - MARGIN - width, 54.0);
-        let (tone, paper) = (self.painter.theme.gift, self.painter.theme.paper);
-        let fill = tone.fill;
+        let Theme { ink, gift, .. } = self.painter.theme;
         self.add(format_args!(
-            r#"<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="18" fill="{fill}" stroke="{paper}" stroke-width="{OUTLINE}"/>"#
+            r#"<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="18" fill="{gift}" stroke="{ink}" stroke-width="{OUTLINE}"/>"#
         ));
         for (row, line) in lines.iter().enumerate() {
-            self.text(line, left + PADDING, top + 23.5 + row as f64 * ROW, FONT, "start", tone);
+            self.text(line, left + PADDING, top + 23.5 + row as f64 * ROW, FONT, "start");
         }
         // It may lie on a mascot, and is in front there.
         self.hits.insert(0, Hit { x: left, y: top, width, height, target: Target::Home });
@@ -364,6 +362,7 @@ mod tests {
             mascot_id: Uuid::from_u128(1),
             place,
             name: name.into(),
+            look: None,
             owner_name: None,
             leaves_at: None,
             pin: None,
@@ -373,9 +372,9 @@ mod tests {
         }
     }
 
-    /// How many pixels are as light as the text on a label.
-    fn light(overlay: &Overlay) -> usize {
-        overlay.pixels.chunks(4).filter(|p| p[3] > 200 && p[0] > 200 && p[1] > 200).count()
+    /// How many pixels are as dark as text and lines.
+    fn dark(overlay: &Overlay) -> usize {
+        overlay.pixels.chunks(4).filter(|p| p[3] > 200 && p[0] < 100 && p[1] < 100).count()
     }
 
     #[test]
@@ -386,13 +385,13 @@ mod tests {
             painter.paint(&scene, None, 0, 2.0, false)
         };
         assert_eq!((paint("ミモ").width, paint("ミモ").height), (660, 560));
-        // The outline of the label is light too.
-        let none = light(&paint(""));
+        // The outline of the label is dark too.
+        let none = dark(&paint(""));
         // The system has a font with Japanese: different letters give different pictures, and not the same empty box.
-        assert!(light(&paint("ミモ")) > none + 20);
+        assert!(dark(&paint("ミモ")) > none + 20);
         assert_ne!(paint("ミモ").pixels, paint("ポポ").pixels);
         // What means something in SVG is only text here.
-        assert!(light(&paint("<&\"'>\u{1}")) > none + 20);
+        assert!(dark(&paint("<&\"'>\u{1}")) > none + 20);
     }
 
     #[test]

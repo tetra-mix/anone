@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, stage, windows};
+use crate::{App, Snapshot, stage, wardrobe::Wardrobe, windows};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -45,6 +45,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         set_receive,
         unfriend,
         set_worn,
+        wardrobe,
+        try_on,
+        set_look,
         request_visit,
         act,
         give_pin,
@@ -138,6 +141,22 @@ async fn unfriend(app: State<'_, App>, friend: Uuid) -> Answer {
 #[tauri::command]
 async fn set_worn(app: State<'_, App>, visit: Uuid, worn: bool) -> Answer {
     change(&app, async |api| api.set_worn(visit, worn).await).await
+}
+
+/// None when the app draws its mascots without Ambit.
+#[tauri::command]
+async fn wardrobe(handle: AppHandle) -> Option<Wardrobe> {
+    Wardrobe::read(&stage::catalog(&handle)).ok()
+}
+
+#[tauri::command]
+fn try_on(handle: AppHandle, look: Option<Look>) {
+    stage::try_on(&handle, look);
+}
+
+#[tauri::command]
+async fn set_look(app: State<'_, App>, mascot: Uuid, look: Look) -> Answer {
+    change(&app, async |api| api.set_look(mascot, &look).await).await
 }
 
 #[tauri::command]

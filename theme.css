@@ -1,20 +1,14 @@
 /*
  * The colors of the app. This is the only place for them: the windows import this file, and crates/stage reads it when it is
- * compiled. A color is written as #rrggbb. What is in `x` is written in `on-x`, which has to be readable there.
+ * compiled. A color is written as #rrggbb. Ink is for text and lines, and has to be readable on all of the others.
  */
 @theme {
   --color-paper: #ffffff;
-  --color-ink: #0b0b14;
-  /* What the person at this PC says and does. */
-  --color-me: #0b0b14;
-  --color-on-me: #ffffff;
+  --color-ink: #2b3044;
   /* The own mascot. */
-  --color-own: #0a3cff;
-  --color-on-own: #ffffff;
-  /* A friend and their mascot. */
-  --color-guest: #ffd600;
-  --color-on-guest: #0b0b14;
+  --color-own: #8fcbe6;
+  /* A friend's mascot. */
+  --color-guest: #ffab91;
   /* Pins, and what waits for an answer. */
-  --color-gift: #e6002d;
-  --color-on-gift: #ffffff;
+  --color-gift: #ffd27a;
 }

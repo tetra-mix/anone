@@ -1,4 +1,4 @@
-import type { Pin, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
+import type { Look, Pin, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
@@ -16,6 +16,14 @@ export interface Snapshot {
   turns: Record<string, Turn[]>
 }
 
+/** What there is to choose from. See wardrobe.rs. */
+export interface Wardrobe {
+  characterId: Look['characterId']
+  slots: { id: string; name: string; first: string | null; required: boolean; parts: { id: string; part: string; name: string }[] }[]
+  colors: { id: string; name: string; slot: string | null; swatches: string[] }[]
+  faces: { name: string; morphs: Record<string, number> }[]
+}
+
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   openHome: () => invoke<void>('open_home'),
@@ -30,6 +38,9 @@ export const host = {
   setReceive: (friend: string, receive: ReceiveMode) => invoke<void>('set_receive', { friend, receive }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
   setWorn: (visit: string, worn: boolean) => invoke<void>('set_worn', { visit, worn }),
+  wardrobe: () => invoke<Wardrobe | null>('wardrobe'),
+  tryOn: (look: Look | null) => invoke<void>('try_on', { look }),
+  setLook: (mascot: string, look: Look) => invoke<void>('set_look', { mascot, look }),
   requestVisit: (mascot: string, host: string, minutes: number, note: string | null) =>
     invoke<void>('request_visit', { mascot, host, minutes, note }),
   act: (mascot: string, visit: string, action: VisitAction) => invoke<void>('act', { mascot, visit, action }),

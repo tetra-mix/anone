@@ -120,7 +120,7 @@ function Writing({ mascotId, name, here, online }: { mascotId: string; name: str
         readOnly={busy}
         aria-label={`${name}に話しかける。Enterで送る`}
         placeholder={`${name}に話しかける`}
-        className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent outline-0! placeholder:text-on-me/70"
+        className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent outline-0! placeholder:text-ink/70"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           // WebKit ends the composition before the Enter that did it, and marks that key with 229.

@@ -28,7 +28,7 @@ pub enum Job {
 
 #[derive(Clone, Debug)]
 pub enum Answer {
-    State(State),
+    State(Box<State>),
     Lease(Lease),
     Visit,
     Turns(Vec<Turn>),
@@ -200,7 +200,7 @@ impl Core {
         self.running.remove(&job);
         self.retry_at.retain(|_, at| *at > now);
         match (job, answer) {
-            (Job::State, Ok(Answer::State(state))) => self.new_state(state),
+            (Job::State, Ok(Answer::State(state))) => self.new_state(*state),
             (Job::Claim { mascot } | Job::Renew { mascot, .. }, Ok(Answer::Lease(lease))) => {
                 self.new_lease(mascot, lease, sent, now)
             }
@@ -314,10 +314,11 @@ impl Core {
             let text = if failed { UNANSWERED.into() } else { turn.answer.clone() };
             Some(Says { turn: turn.id, text, done: turn.status != TurnStatus::Pending, at: turn.at })
         };
-        let actor = |mascot_id: Uuid, place, name: &str, owner_name, leaves_at, pin| Actor {
+        let actor = |mascot_id: Uuid, place, name: &str, look: &Option<Look>, owner_name, leaves_at, pin| Actor {
             mascot_id,
             place,
             name: name.to_owned(),
+            look: look.clone(),
             owner_name,
             leaves_at,
             pin,
@@ -329,7 +330,7 @@ impl Core {
         let mut actors = Vec::new();
         if self.leases.contains_key(&me.mascot_id) {
             let worn = state.memories.iter().find(|m| m.owner_id == me.user_id && m.worn).map(|m| m.pin);
-            actors.push(actor(me.mascot_id, Place::Own, &me.mascot_name, None, None, worn));
+            actors.push(actor(me.mascot_id, Place::Own, &me.mascot_name, &me.look, None, None, worn));
         }
         let guest = state.visits.iter().find(|v| v.host_id == me.user_id && v.state == VisitState::Active);
         if let Some(visit) = guest.filter(|v| self.leases.contains_key(&v.mascot_id)) {
@@ -337,7 +338,15 @@ impl Core {
             let given = state.memories.iter().find(|m| m.mascot_id == visit.mascot_id && m.giver_id == me.user_id);
             let pin = visit.pin.or(given.map(|m| m.pin));
             let owner = Some(visit.owner_name.clone());
-            actors.push(actor(visit.mascot_id, Place::Guest, &visit.mascot_name, owner, Some(visit.deadline), pin));
+            actors.push(actor(
+                visit.mascot_id,
+                Place::Guest,
+                &visit.mascot_name,
+                &visit.look,
+                owner,
+                Some(visit.deadline),
+                pin,
+            ));
         }
 
         let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
@@ -397,7 +406,7 @@ mod tests {
             for job in jobs {
                 asked.push(job);
                 let answer = match job {
-                    Job::State => Answer::State(state.clone()),
+                    Job::State => Answer::State(Box::new(state.clone())),
                     Job::Claim { .. } | Job::Renew { .. } => Answer::Lease(lease(1)),
                     Job::Report { .. } => Answer::Visit,
                     Job::Turns { .. } => Answer::Turns(Vec::new()),
@@ -456,7 +465,7 @@ mod tests {
     #[test]
     fn a_lease_counts_from_when_it_was_asked_for() {
         let mut core = Core::default();
-        core.finished(Job::State, Ok(Answer::State(state())), at(0), at(0));
+        core.finished(Job::State, Ok(Answer::State(Box::new(state()))), at(0), at(0));
         let mascot = state().me.mascot_id;
         core.finished(Job::Claim { mascot }, Ok(Answer::Lease(lease(1))), at(0), at(50));
         assert_eq!(places(&core), [Place::Own]);
@@ -471,7 +480,7 @@ mod tests {
         let mut core = Core::default();
         run(&mut core, &state(), at(0));
         let next = with(&state(), |v| v.state = VisitState::Returning);
-        core.finished(Job::State, Ok(Answer::State(next.clone())), at(1), at(1));
+        core.finished(Job::State, Ok(Answer::State(Box::new(next.clone()))), at(1), at(1));
         let jobs = core.poll(at(1));
         let Visit { id: visit, mascot_id: mascot, .. } = next.visits[0];
         assert_eq!(jobs, [Job::Report { mascot, visit, action: VisitAction::Hidden }]);
@@ -483,7 +492,7 @@ mod tests {
     fn a_report_that_got_lost_is_made_again() {
         let mut core = Core::default();
         let next = with(&state(), |v| v.state = VisitState::Preparing);
-        core.finished(Job::State, Ok(Answer::State(next.clone())), at(0), at(0));
+        core.finished(Job::State, Ok(Answer::State(Box::new(next.clone()))), at(0), at(0));
         let ready = |jobs: &[Job]| jobs.iter().copied().find(|j| matches!(j, Job::Report { .. }));
         let job = ready(&core.poll(at(0))).unwrap();
         assert_eq!(ready(&core.poll(at(0))), None, "one at a time");
@@ -503,6 +512,7 @@ mod tests {
             name: "アキ".into(),
             mascot_id: away.visits[0].mascot_id,
             mascot_name: "ミモ".into(),
+            look: away.visits[0].look.clone(),
         };
         let mut core = Core::default();
         run(&mut core, &away, at(0));
@@ -535,10 +545,10 @@ mod tests {
         core.refresh();
         assert_eq!(core.poll(at(1)), [Job::State]);
         core.saw_revision(state().revision + 1);
-        core.finished(Job::State, Ok(Answer::State(state())), at(1), at(1));
+        core.finished(Job::State, Ok(Answer::State(Box::new(state()))), at(1), at(1));
         assert_eq!(core.poll(at(1)), [Job::State]);
         core.refresh();
-        core.finished(Job::State, Ok(Answer::State(with(&state(), |_| {}))), at(1), at(1));
+        core.finished(Job::State, Ok(Answer::State(Box::new(with(&state(), |_| {})))), at(1), at(1));
         assert_eq!(core.poll(at(1)), [Job::State]);
     }
 
