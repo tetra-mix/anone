@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { newborn } from '../src/growth.ts'
-import { HOST_GRACE_MS, type Input, PREPARE_MS, type Trip, WAIT_MS, nextTick, step, viewFor } from '../src/visit.ts'
+import { HOST_GRACE_MS, type Input, PREPARE_MS, type Trip, nextTick, step, viewFor } from '../src/visit.ts'
 
 const NOW = 1_000_000
 const LOOK = { version: 2, characterId: 'human-v1', parts: { hair: 'hair-bob@1' }, morphs: {}, materials: {} } as const
@@ -14,63 +14,51 @@ const trip = (over: Partial<Trip> = {}): Trip => ({
   ownerName: 'アキ',
   hostId: 'b',
   hostName: 'レン',
-  startedBy: 'owner',
-  state: 'requested',
-  ownerOk: true,
-  hostOk: false,
-  minutes: 30,
+  state: 'preparing',
   note: null,
-  deadline: NOW + WAIT_MS,
+  deadline: NOW + PREPARE_MS,
+  called: null,
   reason: null,
   pin: null,
   version: 1,
   hostReady: false,
   sourceHidden: false,
   startedAt: null,
+  stayMs: 30 * 60_000,
+  calledAt: null,
+  endedAt: null,
   ...over,
 })
 const inState = {
-  requested: trip(),
-  preparing: trip({ state: 'preparing', hostOk: true, deadline: NOW + PREPARE_MS }),
-  active: trip({ state: 'active', hostOk: true, startedAt: NOW, deadline: NOW + 30 * 60_000 }),
-  returning: trip({ state: 'returning', hostOk: true, startedAt: NOW, reason: 'recalled' }),
-  closed: trip({ state: 'closed', reason: 'recalled' }),
+  preparing: trip(),
+  active: trip({ state: 'active', startedAt: NOW, deadline: NOW + 30 * 60_000 }),
+  returning: trip({ state: 'returning', startedAt: NOW, reason: 'went_home' }),
+  closed: trip({ state: 'closed', reason: 'went_home' }),
 }
 const world = { now: NOW, leaseUntil: NOW + 60_000 }
 
 const inputs: Input[] = [
-  { type: 'begin' },
   { type: 'unfriend' },
   { type: 'tick' },
   { type: 'change', to: { look: LOOK } },
   ...(['owner', 'host'] as const).flatMap((by): Input[] => [
-    { type: 'accept', by },
-    { type: 'decline', by },
-    { type: 'cancel', by },
     { type: 'ready', by },
     { type: 'dismiss', by },
     { type: 'hidden', by },
-    { type: 'recall', by },
+    { type: 'call', by, answer: 'coming', inMs: 60_000 },
     { type: 'give', by, pin: 'star' },
   ]),
 ]
 
 // [state, input] -> what happens. Everything that is not here is refused or changes nothing.
 const allowed: Record<string, string> = {
-  'requested change': 'requested',
   'preparing change': 'preparing',
   'active change': 'active',
   'returning change': 'returning',
-  'requested accept host': 'requested',
-  'requested decline host': 'closed',
-  'requested cancel owner': 'closed',
-  'requested unfriend': 'closed',
-  'preparing cancel owner': 'closed',
-  'preparing cancel host': 'closed',
   'preparing ready host': 'preparing',
   'preparing hidden owner': 'preparing',
   'preparing unfriend': 'closed',
-  'active recall owner': 'returning',
+  'active call owner': 'active',
   'active dismiss host': 'returning',
   'active give host': 'active',
   'active unfriend': 'returning',
@@ -102,13 +90,12 @@ test('the mascot moves only when the host is ready and it is gone from home', ()
 
 test('time brings every state to an end', () => {
   const at = (before: Trip, now: number, leaseUntil = 0) => step(before, { type: 'tick' }, { now, leaseUntil })
-  expect(at(inState.requested, NOW + WAIT_MS)).toMatchObject({ state: 'closed', reason: 'expired' })
   expect(at(inState.preparing, NOW + PREPARE_MS)).toMatchObject({ state: 'closed', reason: 'prepare_failed' })
   const end = inState.active.deadline
-  expect(at(inState.active, end, end + 1)).toMatchObject({ state: 'returning', reason: 'time_up' })
-  expect(at(inState.active, end)).toMatchObject({ state: 'closed', reason: 'time_up' })
+  expect(at(inState.active, end, end + 1)).toMatchObject({ state: 'returning', reason: 'went_home' })
+  expect(at(inState.active, end)).toMatchObject({ state: 'closed', reason: 'went_home' })
   expect(at(inState.active, NOW + HOST_GRACE_MS)).toMatchObject({ state: 'closed', reason: 'host_offline' })
-  expect(at(inState.returning, NOW, NOW)).toMatchObject({ state: 'closed', reason: 'recalled' })
+  expect(at(inState.returning, NOW, NOW)).toMatchObject({ state: 'closed', reason: 'went_home' })
 })
 
 test('a tick at the time nextTick names always changes something', () => {
@@ -126,4 +113,5 @@ test('a visit has one pin, and the owner does not see it before the mascot is ba
   expect(viewFor('host', given).pin).toBe('star')
   expect(viewFor('owner', given).pin).toBeNull()
   expect(viewFor('owner', { ...given, state: 'closed' }).pin).toBe('star')
+  expect(viewFor('owner', { ...given, state: 'closed', reason: 'dismissed' }).reason).toBe('went_home')
 })

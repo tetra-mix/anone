@@ -19,7 +19,9 @@ const port = await new Promise((resolve) => {
 const store = await mkdtemp(join(tmpdir(), 'anone-e2e-'))
 const url = `http://127.0.0.1:${port}`
 
-const args = ['dev', '--ip', '127.0.0.1', '--port', String(port), '--persist-to', store, '--var', `SIGNUP_CODE:${code}`]
+// An hour of the mascots takes 36 seconds.
+const vars = ['--var', `SIGNUP_CODE:${code}`, '--var', 'PACE:100']
+const args = ['dev', '--ip', '127.0.0.1', '--port', String(port), '--persist-to', store, ...vars]
 const server = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...args], {
   cwd: join(root, 'apps/server'),
   stdio: ['ignore', 'pipe', 'pipe'],

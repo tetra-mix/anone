@@ -28,6 +28,8 @@ pub enum Topic {
     /// The person at this PC has given the guest a pin.
     Pin,
     LeavesSoon,
+    /// The own mascot comes home, and finds a guest there.
+    CameBack,
     /// The number goes up with each game.
     Played {
         count: usize,
@@ -91,6 +93,8 @@ pub struct Around {
     pub is_away: bool,
     /// The person has asked the system for less motion.
     pub is_still: bool,
+    /// The person is at work. Nobody begins anything that is heard or seen from afar.
+    pub is_hushed: bool,
 }
 
 /// One or two mascots in the same place. Each decides for itself, and here is only one voice and one ground for both.
@@ -157,6 +161,11 @@ impl Room {
         self.seat(place).as_mut().map(|(_, mind)| mind)
     }
 
+    /// The one who has the place to itself.
+    fn alone(&self) -> Option<Place> {
+        BOTH.into_iter().find(|place| self.mind(*place).is_some() && self.mind(other(*place)).is_none())
+    }
+
     fn is_shared(&self) -> bool {
         self.own.is_some() && self.guest.is_some()
     }
@@ -209,6 +218,13 @@ impl Room {
         self.deeds.extend(mascot.map(|mascot| (mascot, deed)));
     }
 
+    /// A mascot is about to go out. Says whether it tells the person, or just goes.
+    pub fn says_goodbye(&mut self, place: Place) -> bool {
+        self.talk = None;
+        self.stop_play();
+        self.mind_mut(place).is_some_and(Mind::says_goodbye)
+    }
+
     /// What has happened to whom since the last call.
     pub fn deeds(&mut self) -> Vec<(Uuid, Deed)> {
         std::mem::take(&mut self.deeds)
@@ -254,6 +270,9 @@ impl Room {
         let mut acts = Vec::new();
         if !around.is_moving {
             self.end_moves(&mut acts);
+            if around.is_hushed && matches!(self.talk, Some(Talk::Mascots { .. })) {
+                self.talk = None;
+            }
             if !around.is_loud {
                 self.talk_on(around, &mut acts);
             }
@@ -276,9 +295,11 @@ impl Room {
             }
             self.happens(first, topic);
         }
-        if let Some(mind) = self.mind_mut(Place::Own).filter(|mind| mind.activity() == Activity::Wander) {
+        if let Some(place) = self.alone()
+            && let Some(mind) = self.mind_mut(place).filter(|mind| mind.activity() == Activity::Wander)
+        {
             let next = mind.arrives();
-            acts.push(Act::Begins(Place::Own, next));
+            acts.push(Act::Begins(place, next));
             self.mutter(Activity::Wander, acts);
         }
     }
@@ -342,12 +363,10 @@ impl Room {
 
     fn mutter(&mut self, about: Activity, acts: &mut Vec<Act>) {
         let [last, before] = self.muttered;
-        if self.is_shared() || last < steps(MUTTERS) || before < steps(HOUR) {
-            return;
-        }
-        if self.mind_mut(Place::Own).is_some_and(Mind::mutters) {
+        let Some(place) = self.alone().filter(|_| last >= steps(MUTTERS) && before >= steps(HOUR)) else { return };
+        if self.mind_mut(place).is_some_and(Mind::mutters) {
             self.muttered = [0, last];
-            acts.push(Act::Mutters(Place::Own, about));
+            acts.push(Act::Mutters(place, about));
         }
     }
 
@@ -365,14 +384,16 @@ impl Room {
             if around.heeded == Some(place) || around.is_moving || self.is_engaged(place) {
                 continue;
             }
-            let free = shared && self.talk.is_none() && !around.is_loud && around.heeded.is_none();
+            let free = shared && self.talk.is_none() && !around.is_loud && around.heeded.is_none() && !around.is_hushed;
             let awake = |room: &Self| room.mind(other(place)).is_some_and(|mind| mind.activity() != Activity::Rest);
             let chances = Chances {
-                together: shared,
+                // A guest that nobody is home for stays by the cushion.
+                together: shared || (place == Place::Guest && !around.is_away),
                 speak: free && self.quiet == 0 && !around.is_typing,
                 play: free && self.quiet == 0 && !around.is_still && !around.is_typing && awake(self),
-                wander: around.roams.filter(|_| !shared && place == Place::Own && !around.is_still && !around.is_loud),
+                wander: around.roams.filter(|_| !shared && !around.is_still && !around.is_loud && !around.is_hushed),
                 away: around.is_away,
+                hushed: around.is_hushed,
             };
             let Some(wish) = self.mind_mut(place).and_then(|mind| mind.review(chances)) else { continue };
             match wish {
@@ -382,7 +403,9 @@ impl Room {
                     if activity == Activity::Wander {
                         return;
                     }
-                    self.mutter(activity, acts);
+                    if !around.is_hushed {
+                        self.mutter(activity, acts);
+                    }
                 }
                 Wish::Speak => {
                     let topic = self.mind_mut(place).and_then(Mind::mentions);

@@ -149,6 +149,15 @@ app.patch('/v1/friends/:id', async (c) => {
   const { receive } = await read(c, contracts.updateFriend)
   return c.json(unwrap(await myHome(c).setReceive(param(c, 'id'), receive)))
 })
+app.put('/v1/friends/:id/note', async (c) => {
+  const { note } = await read(c, contracts.setNote)
+  return c.json(unwrap(await myHome(c).setNote(param(c, 'id'), note)))
+})
+app.put('/v1/rest', async (c) => {
+  const { on } = await read(c, contracts.setRest)
+  await myHome(c).rest(on)
+  return c.json(null)
+})
 app.delete('/v1/friends/:id', async (c) => c.json(unwrap(await myHome(c).unfriend(param(c, 'id')))))
 app.patch('/v1/memories/:id', async (c) => {
   const { worn } = await read(c, contracts.updateMemory)
@@ -167,10 +176,6 @@ const mascot = (c: C) => mascotOf(c.env, param(c, 'mascot'))
 app.put('/v1/mascots/:mascot/look', async (c) => {
   const { look } = await read(c, contracts.setLook)
   return c.json(unwrap(await mascot(c).dress(c.var.me.userId, look)))
-})
-app.post('/v1/mascots/:mascot/visits', async (c) => {
-  const input = await read(c, contracts.requestVisit)
-  return c.json(unwrap(await mascot(c).request(c.var.me.userId, input)), 201)
 })
 app.post('/v1/mascots/:mascot/visits/:visit/actions', async (c) => {
   const { action } = await read(c, contracts.actOnVisit)

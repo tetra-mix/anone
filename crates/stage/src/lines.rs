@@ -11,7 +11,8 @@ pub fn of(subject: Subject) -> Lines {
         Subject::Topic(Topic::FirstVisit) => &["おじゃまします", "いらっしゃい！"],
         Subject::Topic(Topic::VisitAgain) => &["また来たよ", "おかえり…じゃないや"],
         Subject::Topic(Topic::Pin) => &["見て、もらった！", "いいなあ"],
-        Subject::Topic(Topic::LeavesSoon) => &["そろそろ帰るね", "え、もう？", "また来る！"],
+        Subject::Topic(Topic::LeavesSoon) => &[LEAVES, "え、もう？", "また来る！"],
+        Subject::Topic(Topic::CameBack) => &["あ、来てたの？", "おじゃましてるよ", "ゆっくりしてって"],
         Subject::Topic(Topic::Played { count }) => AFTER_PLAY[count % AFTER_PLAY.len()],
         Subject::Topic(Topic::Chased { count }) => AFTER_CHASE[count % AFTER_CHASE.len()],
         Subject::Small(count) => SMALL_TALK[count % SMALL_TALK.len()],
@@ -27,6 +28,13 @@ pub fn mutter(about: Activity) -> &'static str {
         Activity::Wander => "すみっこ、いいね",
     }
 }
+
+/// To the person, before it goes out. Where to is for them to find out.
+pub const GOODBYE: &str = "ちょっと行ってくる";
+
+/// By a guest that finds only the cushion, and before it goes home again.
+pub const NOBODY_HOME: &str = "あれ、いないの？";
+pub const LEAVES: &str = "そろそろ帰るね";
 
 /// The first thing that a mascot ever says, to the person who has called it.
 pub fn who_is_there(temper: Temper) -> &'static str {

@@ -31,6 +31,8 @@ pub struct Ground {
     pub max: f64,
     /// Where the person put it.
     pub home: f64,
+    /// The side of the screen that is nearest, as far as it may go there.
+    pub side: f64,
 }
 
 /// How far a mascot gets with one hop.
@@ -70,6 +72,15 @@ impl Trip {
             let (left, right) = (ground.x - ground.min, ground.max - ground.x);
             if left > right { -far.min(left) } else { far.min(right) }
         };
+        Self::by(way, ground, places, now)
+    }
+
+    /// To a certain place. None if they are there.
+    pub fn to(x: f64, ground: Ground, places: &[Place], now: Instant) -> Option<Self> {
+        Self::by(x - ground.x, ground, places, now)
+    }
+
+    fn by(way: f64, ground: Ground, places: &[Place], now: Instant) -> Option<Self> {
         let hops = (way.abs() / STRIDE).round();
         if hops < 1.0 {
             return None;

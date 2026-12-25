@@ -18,8 +18,8 @@ const STROKES_APART: Duration = Duration::from_millis(1500);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Mascot(Uuid),
-    /// A message or the cushion. The home tells more.
-    Home,
+    /// What the own mascot has left here. It tells where the mascot is.
+    Cushion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

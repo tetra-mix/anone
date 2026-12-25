@@ -65,6 +65,11 @@ impl Artist {
         self.director.deeds()
     }
 
+    /// The person has begun to work, or has their hands free again.
+    pub fn set_hushed(&mut self, hushed: bool) {
+        self.director.set_hushed(hushed, Instant::now());
+    }
+
     /// The person says something to everyone here.
     pub fn hear(&mut self, heard: Heard) {
         self.director.hear(heard);

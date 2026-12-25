@@ -17,7 +17,8 @@
         "conscientiousness": 0
       },
       "habits": []
-    }
+    },
+    "restUntil": null
   },
   "friends": [
     {
@@ -25,7 +26,8 @@
       "name": "アキ",
       "mascotId": "00000003-0000-4000-8000-000000000000",
       "mascotName": "ミモ",
-      "receive": "ask"
+      "receive": "auto",
+      "note": null
     }
   ],
   "visits": [
@@ -65,13 +67,10 @@
       "ownerName": "アキ",
       "hostId": "00000002-0000-4000-8000-000000000000",
       "hostName": "レン",
-      "startedBy": "owner",
       "state": "active",
-      "ownerOk": true,
-      "hostOk": true,
-      "minutes": 30,
       "note": "紙飛行機の続き、気になってるんだって",
       "deadline": 1798146000000,
+      "called": null,
       "reason": null,
       "pin": "paper-plane",
       "version": 4
@@ -112,14 +111,11 @@
       "ownerName": "アキ",
       "hostId": "00000002-0000-4000-8000-000000000000",
       "hostName": "レン",
-      "startedBy": "owner",
       "state": "closed",
-      "ownerOk": true,
-      "hostOk": true,
-      "minutes": 30,
       "note": null,
       "deadline": 1798146000000,
-      "reason": "time_up",
+      "called": null,
+      "reason": "went_home",
       "pin": null,
       "version": 6
     }

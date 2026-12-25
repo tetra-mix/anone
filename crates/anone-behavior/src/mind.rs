@@ -92,6 +92,8 @@ pub(crate) struct Chances {
     pub wander: Option<Duration>,
     /// Not where the person has put it.
     pub away: bool,
+    /// The person is at work, so it keeps to itself.
+    pub hushed: bool,
 }
 
 /// How much better than going on something has to be.
@@ -99,6 +101,8 @@ const WORTH_IT: f32 = 5.0;
 /// It turns its back on the person for this many seconds, and for longer when it takes things to heart.
 const OFFENDED: f32 = 10.0;
 const HURT: f32 = 0.4;
+/// How much more it is for a rest while the person works.
+const HUSHED: f32 = 15.0;
 /// How long one that is slow to wake goes on dreaming.
 const WAKES: Duration = Duration::from_secs(120);
 /// How long something that has happened is worth talking about.
@@ -211,8 +215,9 @@ impl Mind {
     fn wishes(&self, chances: Chances) -> Vec<(Wish, f32)> {
         let Drives { energy, curiosity, company, space } = self.drives;
         let Traits { curiosity: curious, sociability, .. } = self.traits;
+        let calm = if chances.hushed { HUSHED } else { 0.0 };
         let mut wishes = vec![
-            (Wish::Begin(Activity::Rest), 100.0 - energy),
+            (Wish::Begin(Activity::Rest), 100.0 - energy + calm),
             (Wish::Begin(Activity::Daydream), 46.0),
             (Wish::Begin(Activity::Watch), 22.0 + 0.4 * curiosity + 0.1 * curious),
         ];
@@ -276,6 +281,11 @@ impl Mind {
     /// Where it looks while it does this: from -1 for the left of the screen to 1 for the right.
     pub fn side(&self) -> f32 {
         self.side
+    }
+
+    /// Whether it tells anyone that it goes out.
+    pub(crate) fn says_goodbye(&mut self) -> bool {
+        self.dice.up_to(100.0) < self.traits.expressiveness
     }
 
     /// Whether it says out loud what it is up to.

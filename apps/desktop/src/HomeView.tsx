@@ -1,9 +1,9 @@
-import { type Friend, type Memory, type ReceiveMode, type State, VISIT_MINUTES, type Visit } from '@anone/contracts'
+import { type Friend, type Memory, type ReceiveMode, type State, type Visit } from '@anone/contracts'
 import { useEffect, useState } from 'react'
 import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
 import { type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
-import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem, useLeft } from './ui.tsx'
+import { Button, Field, Guests, Name, PIN_NAMES, Page, PinIcon, Problem } from './ui.tsx'
 
 export function HomeView() {
   const snapshot = useHost('snapshot', host.snapshot)
@@ -51,6 +51,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
       </Page>
     )
   const open = state.visits.filter((v) => v.state !== 'closed')
+  const untold = state.friends.filter((f) => f.receive === 'ask')
   const mine = state.memories.filter((m) => m.ownerId === me.userId)
   return (
     <Page title={`${me.name}の家`} aside={!snapshot.online && 'つなぎ直しています'}>
@@ -58,11 +59,13 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
         <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
       {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
-      {open.length > 0 && (
+      {state.friends.length > 0 && (
         <Section title="おでかけと来客">
+          {untold.length > 0 && <Told friends={untold} />}
           {open.map((visit) => (
             <VisitCard key={visit.id} visit={visit} state={state} />
           ))}
+          <Rest until={me.restUntil} />
         </Section>
       )}
       <Section title="友達">
@@ -85,23 +88,14 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
 
 export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
   const { busy, error, run } = useAction()
-  const left = useLeft(visit.deadline)
+  const [asked, setAsked] = useState(false)
   const isOwner = visit.ownerId === state.me.userId
   const who = isOwner ? visit.mascotName : `${visit.ownerName}の${visit.mascotName}`
-  const undecided = isOwner ? !visit.ownerOk : !visit.hostOk
-  const startedHere = (visit.startedBy === 'owner') === isOwner
   const act = (action: Parameters<typeof host.act>[2]) => run(() => host.act(visit.mascotId, visit.id, action))
 
   const text = {
-    requested: undecided
-      ? isOwner
-        ? `を${visit.hostName}が呼んでいます（${visit.minutes}分）`
-        : `が来たがっています（${visit.minutes}分）`
-      : isOwner
-        ? `は${visit.hostName}の返事を待っています`
-        : 'を待っています',
-    preparing: 'が移動中です',
-    active: isOwner ? `は${visit.hostName}のところ` : 'が来ています',
+    preparing: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
+    active: isOwner ? (asked ? `は${visit.hostName}のところ` : 'はおでかけ中') : 'が来ています',
     returning: 'が帰り道です',
     closed: '',
   }[visit.state]
@@ -111,72 +105,85 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
       <p className="font-medium">
         <Name guest={!isOwner}>{who}</Name>
         {text}
-        {(visit.state === 'active' || (visit.state === 'requested' && !undecided)) && <span className="ml-3 inline-block text-sm">{left}</span>}
+        {visit.called && <span className="ml-3 inline-block text-sm">{visit.called === 'coming' ? '帰るって' : 'まだ遊ぶって'}</span>}
       </p>
+      {visit.state === 'active' && (
+        <div className="flex flex-wrap gap-2">
+          {isOwner && !asked && <Button onClick={() => setAsked(true)}>どこ？</Button>}
+          {visit.called !== 'coming' && (
+            <Button disabled={busy} onClick={() => act(isOwner ? 'call' : 'dismiss')}>
+              {isOwner ? 'そろそろ帰っておいで' : '帰してあげる'}
+            </Button>
+          )}
+        </div>
+      )}
+      <Problem text={error} />
+    </Card>
+  )
+}
+
+/** Whether mascots may come at all today. Their owners are not told. */
+export function Rest({ until }: { until: number | null }) {
+  const { busy, error, run } = useAction()
+  return (
+    <Card>
+      <label className="flex min-h-10 items-center gap-2 font-medium">
+        <input type="checkbox" className="size-4 accent-ink" checked={until !== null && Date.now() < until} disabled={busy} onChange={(e) => run(() => host.rest(e.target.checked))} />
+        今日はおやすみ
+      </label>
+      <p className="text-sm">明日まで誰も来ません。友達には伝わりません。</p>
+      <Problem text={error} />
+    </Card>
+  )
+}
+
+/** For friends from before mascots came by themselves. None of theirs comes until this is answered. */
+export function Told({ friends }: { friends: Friend[] }) {
+  const { busy, error, run } = useAction()
+  const answer = (receive: ReceiveMode) =>
+    run(async () => {
+      for (const friend of friends) await host.setReceive(friend.userId, receive)
+    })
+  return (
+    <Card>
+      <h3 className="font-medium">友達の子が、自分で遊びに来るようになります</h3>
+      <Guests />
       <div className="flex flex-wrap gap-2">
-        {visit.state === 'requested' && undecided && (
-          <>
-            <Button primary disabled={busy} onClick={() => act('accept')}>
-              いいよ
-            </Button>
-            <Button disabled={busy} onClick={() => act('decline')}>
-              今回はなし
-            </Button>
-          </>
-        )}
-        {visit.state === 'requested' && startedHere && (
-          <Button disabled={busy} onClick={() => act('cancel')}>
-            やめる
-          </Button>
-        )}
-        {visit.state === 'active' && (
-          <Button disabled={busy} onClick={() => act(isOwner ? 'recall' : 'dismiss')}>
-            {isOwner ? '呼び戻す' : '帰す'}
-          </Button>
-        )}
+        <Button primary disabled={busy} onClick={() => answer('auto')}>
+          わかった
+        </Button>
+        <Button disabled={busy} onClick={() => answer('deny')}>
+          来ないでほしい
+        </Button>
       </div>
       <Problem text={error} />
     </Card>
   )
 }
 
-const RECEIVE: Record<ReceiveMode, string> = {
-  ask: '毎回きく',
-  auto: 'いつでも',
-  deny: 'いまはだめ',
+const RECEIVE: Partial<Record<ReceiveMode, string>> = {
+  auto: '来ていい',
+  deny: '来ないで',
 }
 
 export function FriendCard({ friend, state }: { friend: Friend; state: State }) {
-  const [form, setForm] = useState<'send' | 'invite' | 'leave' | null>(null)
+  const [leaves, setLeaves] = useState(false)
   const { busy, error, run } = useAction()
-  const { me } = state
-  const open = state.visits.filter((v) => v.state !== 'closed')
-  const going = open.some((v) => v.mascotId === me.mascotId && v.hostId === friend.userId)
-  const coming = open.some((v) => v.mascotId === friend.mascotId && v.hostId === me.userId)
-  const toggle = (next: typeof form) => setForm(form === next ? null : next)
   return (
     <Card>
       <h3 className="font-medium">
         <Name guest>{friend.mascotName}</Name>と{friend.name}
       </h3>
-      <div className="flex flex-wrap gap-2">
-        <Button aria-expanded={form === 'send'} disabled={going} onClick={() => toggle('send')}>
-          {me.mascotName}が行く
-        </Button>
-        <Button aria-expanded={form === 'invite'} disabled={coming} onClick={() => toggle('invite')}>
-          {friend.mascotName}を呼ぶ
-        </Button>
-      </div>
-      {form === 'send' && <VisitForm friend={friend} mascot={me.mascotId} hostId={friend.userId} withNote done={() => setForm(null)} />}
-      {form === 'invite' && <VisitForm friend={friend} mascot={friend.mascotId} hostId={me.userId} done={() => setForm(null)} />}
+      <Note friend={friend} me={state.me} />
       <label className="flex flex-wrap items-center gap-2 text-sm">
-        {friend.mascotName}が来るとき
+        {friend.mascotName}は
         <select
           value={friend.receive}
           disabled={busy}
           className="min-h-10 rounded-lg bg-ink/8 px-2"
           onChange={(e) => run(() => host.setReceive(friend.userId, e.target.value as ReceiveMode))}
         >
+          {friend.receive === 'ask' && <option value="ask">まだ来ない</option>}
           {Object.entries(RECEIVE).map(([mode, label]) => (
             <option key={mode} value={mode}>
               {label}
@@ -184,7 +191,7 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
           ))}
         </select>
       </label>
-      {form === 'leave' ? (
+      {leaves ? (
         <div className="space-y-2">
           <p className="text-sm">
             もらったピンも、あげたピンも消えます。元に戻せません。相手に通知は行きません。
@@ -193,11 +200,11 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
             <Button disabled={busy} onClick={() => run(() => host.unfriend(friend.userId))}>
               友達をやめる
             </Button>
-            <Button onClick={() => setForm(null)}>やめない</Button>
+            <Button onClick={() => setLeaves(false)}>やめない</Button>
           </div>
         </div>
       ) : (
-        <button type="button" className="text-xs underline" onClick={() => setForm('leave')}>
+        <button type="button" className="text-xs underline" onClick={() => setLeaves(true)}>
           友達をやめる…
         </button>
       )}
@@ -206,47 +213,31 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
   )
 }
 
-interface VisitFormProps {
-  friend: Friend
-  mascot: string
-  hostId: string
-  withNote?: boolean
-  done: () => void
-}
-
-function VisitForm({ friend, mascot, hostId, withNote, done }: VisitFormProps) {
-  const [minutes, setMinutes] = useState<number>(30)
-  const [note, setNote] = useState('')
+/** Something that the own mascot takes along the next time. When that is, is up to the mascot. */
+function Note({ friend, me }: { friend: Friend; me: State['me'] }) {
+  const [text, setText] = useState(friend.note ?? '')
   const { busy, error, run } = useAction()
+  // It has been told, or was changed elsewhere.
+  useEffect(() => setText(friend.note ?? ''), [friend.note])
+  const note = text.trim() || null
   return (
     <form
       className="space-y-3"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault()
-        if (await run(() => host.requestVisit(mascot, hostId, minutes, note.trim() || null))) done()
+        void run(() => host.setNote(friend.userId, note))
       }}
     >
-      <fieldset className="flex items-center gap-4 text-sm">
-        <legend className="sr-only">滞在の長さ</legend>
-        {VISIT_MINUTES.map((m) => (
-          <label key={m} className="flex min-h-11 items-center gap-1.5">
-            <input type="radio" name="minutes" checked={minutes === m} onChange={() => setMinutes(m)} />
-            {m}分
-          </label>
-        ))}
-      </fieldset>
-      {withNote && (
-        <Field
-          label="ひとこと（なくてもOK）"
-          hint={`${friend.name}にそのまま伝わります`}
-          maxLength={160}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
-      )}
+      <Field
+        label={`${friend.name}に伝えること`}
+        hint={`${me.mascotName}が次に行ったとき、そのまま伝わります`}
+        maxLength={160}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
       <Problem text={error} />
-      <Button primary type="submit" disabled={busy}>
-        {withNote ? '行っていい？' : 'おいでよ'}
+      <Button type="submit" disabled={busy || note === friend.note}>
+        {friend.note && !note ? 'やめておく' : 'あずける'}
       </Button>
     </form>
   )
@@ -279,6 +270,7 @@ export function Invites({ first }: { first: boolean }) {
         }}
       >
         <Field label="もらったコード" required maxLength={200} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+        <Guests />
         <Problem text={redeem.error} />
         <Button type="submit" disabled={redeem.busy}>
           友達になる

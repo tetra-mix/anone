@@ -1,5 +1,5 @@
 import type { Pin } from '@anone/contracts'
-import { type ComponentProps, useEffect, useState } from 'react'
+import { type ComponentProps, useEffect } from 'react'
 
 export const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
   <main className="h-full overflow-y-auto bg-paper">
@@ -49,6 +49,14 @@ export const Problem = ({ text }: { text: string | null }) =>
     </p>
   )
 
+/** What everyone is to know before a friend's mascot can come. */
+export const Guests = () => (
+  <ul className="list-disc space-y-1 pl-5 text-sm">
+    <li>友達の子は、突然遊びに来ます</li>
+    <li>ここで見たことを、家で話す子もいます</li>
+  </ul>
+)
+
 export const PIN_NAMES: Record<Pin, string> = {
   'paper-plane': '紙飛行機',
   star: '星',
@@ -93,21 +101,6 @@ export const Name = ({ guest, children }: { guest?: boolean; children: React.Rea
     {children}
   </span>
 )
-
-/** The time that is left, in words. */
-export function useLeft(until: number | null): string {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (until === null) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 10_000)
-    return () => clearInterval(timer)
-  }, [until])
-  if (until === null) return ''
-  const minutes = Math.ceil((until - now) / 60_000)
-  if (minutes <= 0) return 'もうすぐ'
-  return minutes < 60 ? `あと${minutes}分` : `あと${Math.floor(minutes / 60)}時間`
-}
 
 export function useEscape(action: () => void) {
   useEffect(() => {

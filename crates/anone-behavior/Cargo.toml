@@ -8,3 +8,7 @@ publish.workspace = true
 [dependencies]
 anone-core = { path = "../anone-core" }
 uuid.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true

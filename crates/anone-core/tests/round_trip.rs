@@ -8,6 +8,9 @@ use std::{
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
+/// The days go by a hundred times faster on this server, and a mascot still goes out only when it likes.
+const PATIENCE: Duration = Duration::from_secs(60);
+
 /// Who is on which screen. Fails the test as soon as one mascot is on two.
 #[derive(Clone, Default)]
 struct Screens(Arc<Mutex<Vec<(&'static str, Scene)>>>);
@@ -57,7 +60,7 @@ impl Pc {
                 sleep(Duration::from_millis(20)).await;
             }
         };
-        if timeout(Duration::from_secs(10), wait).await.is_err() {
+        if timeout(PATIENCE, wait).await.is_err() {
             panic!("{} never saw {what}: {:?} {:?}", self.name, self.scene(), *view.borrow());
         }
     }
@@ -66,12 +69,6 @@ impl Pc {
         let view = self.engine.view();
         let state = view.borrow().state.clone().unwrap();
         state.visits.into_iter().rfind(|v| v.state != VisitState::Closed).expect("a visit")
-    }
-
-    async fn asks(&self, host: &Pc, note: Option<&str>) {
-        let request = RequestVisit { id: Uuid::new_v4(), host_id: host.user, minutes: 15, note: note.map(Into::into) };
-        self.engine.api().request_visit(self.mascot, &request).await.unwrap();
-        self.engine.refresh().await;
     }
 
     async fn acts(&self, action: VisitAction) {
@@ -115,16 +112,15 @@ async fn a_visit_a_pin_and_home_again() {
     ren.sees("Popo", |pc, view| view.online && pc.actor(Place::Own).is_some()).await;
     aki.sees("Ren", |_, view| view.state.as_ref().unwrap().friends.len() == 1).await;
 
-    // Aki asks, Ren agrees, and Mimo moves.
-    aki.asks(&ren, Some("紙飛行機の続き、気になってるんだって")).await;
-    ren.sees("the question", |pc, _| pc.scene().notice.is_some()).await;
-    assert!(aki.actor(Place::Own).is_some(), "Mimo waits at home");
-    ren.acts(VisitAction::Accept).await;
+    // Mimo has a new friend and goes to see her, without asking anyone. Popo would like to come too, but Aki rests today.
+    aki.engine.api().rest(true).await.unwrap();
+    aki.engine.api().set_note(ren.user, Some("紙飛行機の続き、気になってるんだって")).await.unwrap();
     ren.sees("Mimo", |pc, _| pc.actor(Place::Guest).is_some()).await;
     let guest = ren.actor(Place::Guest).unwrap();
     assert_eq!((guest.name.as_str(), guest.pin, guest.cue.unwrap().entrance), ("ミモ", None, Entrance::FirstVisit));
-    aki.sees("the cushion", |pc, _| pc.scene().cushion.is_some_and(|c| c.until.is_some())).await;
+    aki.sees("the cushion", |pc, _| pc.scene().cushion.is_some()).await;
     assert_eq!(aki.actor(Place::Own), None);
+    assert_eq!(aki.visit().deadline, None);
 
     // Ren talks to Mimo and picks a pin. Aki hears nothing of it.
     ren.engine.say(aki.mascot, "この前の飛行機どうなった？".into()).await.unwrap();
@@ -138,30 +134,23 @@ async fn a_visit_a_pin_and_home_again() {
     // What Ren does with Mimo is kept, also when Mimo has just left.
     ren.engine.lived(aki.mascot, Deed::Stroke).await;
 
-    // Home again, with the pin.
-    aki.acts(VisitAction::Recall).await;
+    // Aki calls. Now or a little later Mimo is home again, with the pin.
+    aki.acts(VisitAction::Call).await;
+    aki.sees("an answer", |_, view| view.state.as_ref().unwrap().visits.iter().any(|v| v.called.is_some())).await;
     aki.sees("Mimo with the pin", |pc, _| pc.actor(Place::Own).is_some_and(|a| a.pin == Some(Pin::PaperPlane))).await;
     assert_eq!(aki.actor(Place::Own).unwrap().cue.unwrap().entrance, Entrance::CameHome);
     assert_eq!((aki.scene().cushion, ren.actor(Place::Guest)), (None, None));
 
-    // Ren's app is closed: Mimo waits. Then it opens, and Mimo comes without another word from Aki.
-    ren.engine.api().set_receive(aki.user, Receive::Auto).await.unwrap();
+    // Ren closes the app. Popo can go out all the same, now that Aki does not rest any more.
+    ren.engine.api().rest(true).await.unwrap();
     ren.engine.stop().await;
     drop(ren);
-    sleep(Duration::from_millis(500)).await;
-    let ren = Pc::start("ren", "http://127.0.0.1:1", &ren_account, &screens);
-    aki.asks(&ren, None).await;
-    aki.sees("its question", |_, view| {
-        view.state.as_ref().unwrap().visits.iter().any(|v| v.state == VisitState::Requested)
-    })
-    .await;
-    sleep(Duration::from_millis(500)).await;
-    assert!(aki.actor(Place::Own).is_some());
+    aki.engine.api().rest(false).await.unwrap();
+    aki.sees("Popo", |pc, _| pc.actor(Place::Guest).is_some_and(|a| a.name == "ポポ")).await;
     let ren = Pc::start("ren", &server, &ren_account, &screens);
-    ren.sees("Mimo with Ren's pin", |pc, _| pc.actor(Place::Guest).is_some_and(|a| a.pin == Some(Pin::PaperPlane)))
-        .await;
+    ren.sees("the cushion", |pc, _| pc.scene().cushion.is_some()).await;
 
-    // Ren closes the app, and Mimo goes home at once.
-    ren.engine.stop().await;
-    aki.sees("Mimo", |pc, _| pc.actor(Place::Own).is_some()).await;
+    // Aki closes the app, and Popo goes home at once.
+    aki.engine.stop().await;
+    ren.sees("Popo", |pc, _| pc.actor(Place::Own).is_some()).await;
 }

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Choice, Choices, complete, sameLook, surprise } from './Dressing.tsx'
 import candidates from './candidates.json'
 import { type Newborn, type Wardrobe, host, useAction } from './host.ts'
-import { Button, Field, Footer, Page, Problem } from './ui.tsx'
+import { Button, Field, Footer, Guests, Page, Problem } from './ui.tsx'
 
 const CANDIDATES = candidates as unknown as { id: string; look: Look }[]
 
@@ -40,6 +40,7 @@ function CodeForm({ button, primary }: { button: string; primary?: boolean }) {
         value={code}
         onChange={(e) => setCode(e.target.value)}
       />
+      <Guests />
       <Problem text={error} />
       <Button primary={primary} type="submit" disabled={busy}>
         {button}

@@ -9,8 +9,8 @@ const nature = {
   shifts: { extraversion: 0, openness: 0, agreeableness: 0, neuroticism: 0, conscientiousness: 0 },
   habits: [],
 }
-const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null, nature }
-export const aki: Friend = { userId: id(3), name: 'アキ', mascotId: id(4), mascotName: 'ミモ', receive: 'ask' }
+const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null, nature, restUntil: null }
+export const aki: Friend = { userId: id(3), name: 'アキ', mascotId: id(4), mascotName: 'ミモ', receive: 'auto', note: null }
 
 /** ミモ is with me. */
 export const coming: Visit = {
@@ -23,13 +23,10 @@ export const coming: Visit = {
   ownerName: aki.name,
   hostId: me.userId,
   hostName: me.name,
-  startedBy: 'owner',
   state: 'active',
-  ownerOk: true,
-  hostOk: true,
-  minutes: 30,
   note: '紙飛行機の続き、気になってるんだって',
   deadline: now + 24 * MINUTE,
+  called: null,
   reason: null,
   pin: null,
   version: 1,
@@ -44,6 +41,8 @@ export const going: Visit = {
   ownerName: me.name,
   hostId: aki.userId,
   hostName: aki.name,
+  note: null,
+  deadline: null,
 }
 
 export const pin: Memory = {
@@ -64,7 +63,7 @@ export const state: State = {
   serverTime: now,
   me,
   friends: [aki],
-  visits: [{ ...coming, state: 'requested', hostOk: false }],
+  visits: [going],
   memories: [pin, { ...pin, visitId: id(21), pin: 'coffee', worn: false }],
 }
 
