@@ -6,8 +6,9 @@
 
 use crate::{
     Frame, SIZE,
+    body::Face,
     ledge::{Desk, Ledge},
-    marks::Sign,
+    marks::{Idea, Sign},
 };
 use anone_behavior::{Dice, Traits};
 use std::time::Duration;
@@ -66,11 +67,17 @@ pub struct Show {
     pub lids: f64,
     pub worry: f64,
     pub sign: Option<Sign>,
+    pub face: Option<Face>,
+    /// How tall it is, where 1 is as always.
+    pub stretch: f64,
+    /// From 0 to 1.
+    pub shivers: f64,
+    pub munch: f64,
 }
 
 impl From<Look> for Show {
     fn from(look: Look) -> Self {
-        Self { look, lean: 0.0, lids: 0.0, worry: 0.0, sign: None }
+        Self { look, lean: 0.0, lids: 0.0, worry: 0.0, sign: None, face: None, stretch: 1.0, shivers: 0.0, munch: 0.0 }
     }
 }
 
@@ -78,9 +85,15 @@ impl Show {
     fn with(self, sign: Sign) -> Self {
         Self { sign: Some(sign), ..self }
     }
+
+    fn looking(self, face: Face) -> Self {
+        Self { face: Some(face), ..self }
+    }
 }
 
-const ASLEEP: Show = Show { look: Look::Down, lean: 0.0, lids: 1.0, worry: 0.0, sign: Some(Sign::Sleep) };
+fn asleep() -> Show {
+    Show { lids: 1.0, ..Show::from(Look::Down).with(Sign::Sleep) }
+}
 
 type Steps = Option<Vec<Step>>;
 
@@ -100,7 +113,7 @@ pub struct Antic {
     steps: fn(&Sight, &mut Dice) -> Steps,
 }
 
-pub const ANTICS: [Antic; 16] = [
+pub const ANTICS: [Antic; 17] = [
     Antic {
         name: "peers over the edge of a window",
         who: Who::One,
@@ -136,6 +149,12 @@ pub const ANTICS: [Antic; 16] = [
     Antic { name: "visits another screen", who: Who::One, likes: |t| 40.0 + t.openness, steps: visits_screen },
     Antic { name: "naps in a corner", who: Who::One, likes: |t| 80.0 - 0.6 * t.sociability, steps: naps_in_corner },
     Antic { name: "looks up at a window", who: Who::Any, likes: |t| 20.0 + 0.4 * t.openness, steps: looks_up },
+    Antic {
+        name: "has a snack on a window",
+        who: Who::Any,
+        likes: |t| 100.0 - 0.4 * t.conscientiousness,
+        steps: has_a_snack,
+    },
     Antic {
         name: "sits on a window together",
         who: Who::Two,
@@ -345,7 +364,10 @@ fn peers_over(sight: &Sight, dice: &mut Dice) -> Steps {
         stay(1.5, if side > 0.0 { Look::Right } else { Look::Left }),
         Step::Walk(end),
         Step::Stay(seconds(dice, 4.0, 9.0), over),
-        stay(1.6, Show { lean: -7.0 * side, worry: 0.8, ..Show::from(Look::Down).with(Sign::Sweat) }),
+        stay(
+            1.6,
+            Show { lean: -7.0 * side, shivers: 0.7, ..Show::from(Look::Down).with(Sign::Sweat).looking(Face::Scared) },
+        ),
         Step::Stay(seconds(dice, 15.0, 50.0), Look::Down.into()),
         stay(2.0, Look::Person),
     ]);
@@ -375,8 +397,9 @@ fn naps_up_there(sight: &Sight, dice: &mut Dice) -> Steps {
     let (mut steps, ..) = sight.up()?;
     steps.extend([
         stay(4.0, Look::Down),
-        stay(2.5, Show { lids: 0.6, ..Look::Down.into() }),
-        Step::Stay(seconds(dice, 60.0, 180.0), ASLEEP),
+        stay(1.8, Show::from(Look::Down).looking(Face::Yawn)),
+        stay(2.5, Show::from(Look::Down).looking(Face::Drowsy)),
+        Step::Stay(seconds(dice, 60.0, 180.0), asleep()),
         stay(2.0, Look::Person),
     ]);
     Some(steps)
@@ -399,7 +422,7 @@ fn leaps_on(sight: &Sight, dice: &mut Dice) -> Steps {
     steps.extend([
         stay(3.0, if to > from { Look::Right } else { Look::Left }),
         sight.onto(second, to),
-        stay(2.5, Show::from(Look::Person).with(Sign::Note)),
+        stay(2.5, Show::from(Look::Person).with(Sign::Note).looking(Face::Proud)),
         Step::Stay(seconds(dice, 15.0, 60.0), Look::Down.into()),
     ]);
     Some(steps)
@@ -413,11 +436,21 @@ fn looks_at_new(sight: &Sight, dice: &mut Dice) -> Steps {
         stay(1.2, Show::from(if middle > sight.foot() { Look::Right } else { Look::Left }).with(Sign::Alert));
     let reached = sight.desk.invites(sight.at).filter(|(ledge, _)| ledge.id == new.id && !sight.is_wary);
     if let Some((ledge, x)) = reached {
-        let up = [surprised, sight.onto(ledge, x), Step::Stay(seconds(dice, 8.0, 20.0), Look::Down.into())];
+        let up = [
+            surprised,
+            sight.onto(ledge, x),
+            stay(2.0, Show::from(Look::Person).looking(Face::Proud)),
+            Step::Stay(seconds(dice, 8.0, 20.0), Look::Down.into()),
+        ];
         return Some(up.into());
     }
     let to = sight.walks_to(sight.window(middle)).filter(|x| (x - sight.at.0).abs() / units < FAR)?;
-    Some(vec![surprised, Step::Walk(to), stay(5.0, Show::from(Look::Up).with(Sign::Question)), stay(2.0, Look::Person)])
+    Some(vec![
+        surprised,
+        Step::Walk(to),
+        stay(5.0, Show::from(Look::Up).looking(Face::Sparkle)),
+        stay(2.0, Look::Person),
+    ])
 }
 
 fn takes_the_middle(sight: &Sight, _: &mut Dice) -> Steps {
@@ -438,7 +471,8 @@ fn stalks(sight: &Sight, _: &mut Dice) -> Steps {
     let (from, to) = (sight.short_of(pointer.0, CROUCHES_AT)?, sight.short_of(pointer.0, BESIDE)?);
     Some(vec![
         Step::Walk(from),
-        stay(2.2, Look::Pointer),
+        // It ducks.
+        stay(2.2, Show { stretch: 0.8, ..Show::from(Look::Pointer).looking(Face::Sly) }),
         Step::Leap((to, sight.at.1), None),
         stay(2.5, Show::from(Look::Pointer).with(Sign::Question)),
         stay(6.0, Look::Pointer),
@@ -457,8 +491,8 @@ fn sleeps_beside(sight: &Sight, dice: &mut Dice) -> Steps {
     Some(vec![
         Step::Walk(to),
         stay(4.0, Look::Pointer),
-        stay(2.5, Show { lids: 0.6, ..Look::Pointer.into() }),
-        Step::Stay(seconds(dice, 60.0, 150.0), ASLEEP),
+        stay(2.5, Show::from(Look::Pointer).looking(Face::Drowsy)),
+        Step::Stay(seconds(dice, 60.0, 150.0), asleep()),
     ])
 }
 
@@ -476,7 +510,7 @@ fn peeks(sight: &Sight, dice: &mut Dice) -> Steps {
     let lean = if right { -12.0 } else { 12.0 };
     Some(vec![
         Step::Walk(to),
-        Step::Stay(seconds(dice, 15.0, 45.0), Show { lean, ..inside.into() }),
+        Step::Stay(seconds(dice, 15.0, 45.0), Show { lean, ..Show::from(inside).looking(Face::Sly) }),
         stay(2.0, Show { lean, ..Look::Person.into() }),
     ])
 }
@@ -514,7 +548,7 @@ fn visits_screen(sight: &Sight, dice: &mut Dice) -> Steps {
         Step::Walk(here),
         Step::Leap((there, sight.floor(&next)), None),
         Step::Walk(inside),
-        stay(2.5, Show::from(Look::Up).with(Sign::Question)),
+        stay(2.5, Show::from(Look::Up).looking(Face::Sparkle)),
         Step::Stay(seconds(dice, 30.0, 120.0), Look::Person.into()),
         Step::Walk(there),
         Step::Leap((here, sight.at.1), None),
@@ -530,8 +564,9 @@ fn naps_in_corner(sight: &Sight, dice: &mut Dice) -> Steps {
     Some(vec![
         Step::Walk(to),
         stay(4.0, look),
-        stay(2.5, Show { lids: 0.6, lean, ..look.into() }),
-        Step::Stay(seconds(dice, 60.0, 180.0), Show { lean, ..ASLEEP }),
+        stay(1.8, Show { lean, ..Show::from(look).looking(Face::Yawn) }),
+        stay(2.5, Show { lean, ..Show::from(look).looking(Face::Drowsy) }),
+        Step::Stay(seconds(dice, 60.0, 180.0), Show { lean, ..asleep() }),
     ])
 }
 
@@ -546,6 +581,18 @@ fn looks_up(sight: &Sight, dice: &mut Dice) -> Steps {
     let window = sight.desk.ledges.iter().find(is_far)?;
     let to = sight.walks_to(sight.window(window.frame.x + window.frame.width / 2.0))?;
     Some(vec![Step::Walk(to), Step::Stay(seconds(dice, 6.0, 14.0), Look::Up.into()), stay(2.0, Look::Person)])
+}
+
+fn has_a_snack(sight: &Sight, dice: &mut Dice) -> Steps {
+    let (mut steps, ..) = sight.up()?;
+    let food = if dice.up_to(3.0) < 2.0 { Idea::RiceBall } else { Idea::Cake };
+    steps.extend([
+        stay(3.5, Show::from(Look::Up).with(Sign::Thought(food))),
+        Step::Stay(seconds(dice, 8.0, 14.0), Show { munch: 1.0, ..Look::Person.into() }),
+        stay(2.5, Show::from(Look::Person).with(Sign::Note)),
+        Step::Stay(seconds(dice, 10.0, 30.0), Look::Down.into()),
+    ]);
+    Some(steps)
 }
 
 /// Side by side, with a look at each other now and then. Up there they talk and play as they do below.
@@ -566,7 +613,7 @@ fn shows_pointer(sight: &Sight, dice: &mut Dice) -> Steps {
     Some(vec![
         stay(1.5, Look::Other),
         Step::Walk(to),
-        stay(3.0, Show::from(Look::Pointer).with(Sign::Question)),
+        stay(3.0, Show::from(Look::Pointer).looking(Face::Sparkle)),
         Step::Stay(seconds(dice, 6.0, 15.0), Look::Pointer.into()),
         stay(2.5, Look::Other),
     ])
