@@ -28,8 +28,17 @@ pub enum Job {
     Renew { mascot: Uuid, epoch: u64 },
     Report { mascot: Uuid, visit: Uuid, action: VisitAction },
     Turns { mascot: Uuid },
-    Lived { mascot: Uuid, epoch: u64, deeds: Deeds },
+    Lived { mascot: Uuid, epoch: u64, news: News },
     Told { visit: Uuid, kind: TaleKind },
+}
+
+/// What the server hears of a mascot: all of what has happened since the lease began, and how it feels now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct News {
+    deeds: Deeds,
+    mood: Option<Mood>,
+    /// One at a time. The next one only comes when the server knows of this one.
+    errand: Option<ErrandDone>,
 }
 
 #[derive(Clone, Debug)]
@@ -61,15 +70,18 @@ struct Held {
     epoch: u64,
     until: Duration,
     renew_at: Duration,
+    mood: Option<Mood>,
+    /// What it would like to do, and until when.
+    errand: Option<(Errand, Duration)>,
 }
 
 /// What has happened to a mascot under one lease.
 struct Tally {
     mascot: Uuid,
     epoch: u64,
-    deeds: Deeds,
+    news: News,
     /// What the server knows of it, and when it is to hear the rest.
-    told: Deeds,
+    told: News,
     due: Duration,
 }
 
@@ -106,6 +118,12 @@ pub struct Core {
     tallies: Vec<Tally>,
     /// The visit whose arrival has been shown. A guest that only lost its lease for a while does not arrive again.
     greeted: Option<Uuid>,
+}
+
+impl News {
+    pub fn of(self, epoch: u64) -> Lived {
+        Lived { epoch, deeds: self.deeds, mood: self.mood, errand: self.errand }
+    }
 }
 
 impl Core {
@@ -191,32 +209,58 @@ impl Core {
 
     /// Something has happened to a mascot that is here.
     pub fn lived(&mut self, mascot: Uuid, deed: Deed, now: Duration) {
-        let Some(epoch) = self.epoch(mascot) else { return };
-        let known = self.tallies.iter_mut().find(|tally| tally.mascot == mascot && tally.epoch == epoch);
-        let tally = match known {
-            Some(tally) => tally,
-            None => {
-                let (deeds, due) = (Deeds::default(), now + TELL_EVERY);
-                self.tallies.push(Tally { mascot, epoch, deeds, told: deeds, due });
-                self.tallies.last_mut().expect("it was just added")
-            }
-        };
-        tally.deeds.add(deed);
+        if let Some(tally) = self.tally(mascot, now) {
+            tally.news.deeds.add(deed);
+        }
+    }
+
+    /// How a mascot that is here feels by now.
+    pub fn feels(&mut self, mascot: Uuid, mood: Mood, now: Duration) {
+        if let Some(tally) = self.tally(mascot, now) {
+            tally.news.mood = Some(mood);
+        }
+    }
+
+    /// Something has come of what it had in mind. The server hears that at once, or it would tell it to do so again.
+    pub fn ran_errand(&mut self, mascot: Uuid, errand: ErrandDone, now: Duration) {
+        if let Some(tally) = self.tally(mascot, now) {
+            tally.news.errand = Some(errand);
+            tally.due = now;
+        }
+    }
+
+    fn tally(&mut self, mascot: Uuid, now: Duration) -> Option<&mut Tally> {
+        let epoch = self.epoch(mascot)?;
+        let known = self.tallies.iter().position(|tally| tally.mascot == mascot && tally.epoch == epoch);
+        let at = known.unwrap_or_else(|| {
+            let (news, due) = (News::default(), now + TELL_EVERY);
+            self.tallies.push(Tally { mascot, epoch, news, told: news, due });
+            self.tallies.len() - 1
+        });
+        self.tallies.get_mut(at)
     }
 
     /// What the server does not know yet.
     pub fn untold(&self) -> impl Iterator<Item = (Uuid, Lived)> {
-        let untold = self.tallies.iter().filter(|tally| tally.deeds != tally.told);
-        untold.map(|tally| (tally.mascot, Lived { epoch: tally.epoch, deeds: tally.deeds }))
+        let untold = self.tallies.iter().filter(|tally| tally.news != tally.told);
+        untold.map(|tally| (tally.mascot, tally.news.of(tally.epoch)))
+    }
+
+    /// The next PC is to know how the mascot feels, so the server hears that before the mascot goes on. It is tried once, because
+    /// nobody has to wait for it.
+    fn takes_along(&self, mascot: Uuid) -> bool {
+        let has_failed =
+            self.retry_at.keys().any(|job| matches!(job, Job::Lived { mascot: whose, .. } if *whose == mascot));
+        let is_untold = |tally: &Tally| tally.mascot == mascot && tally.news != tally.told;
+        !has_failed && !self.leases.contains_key(&mascot) && self.tallies.iter().any(is_untold)
     }
 
     /// While the lease goes on there is no hurry. When it has ended, nothing more is added.
     fn tell(&mut self, now: Duration) -> Vec<Job> {
         let leases = &self.leases;
         let goes_on = |tally: &Tally| leases.get(&tally.mascot).is_some_and(|held| held.epoch == tally.epoch);
-        self.tallies.retain(|tally| goes_on(tally) || tally.deeds != tally.told);
-        let due =
-            self.tallies.iter().filter(|tally| tally.deeds != tally.told && (tally.due <= now || !goes_on(tally)));
+        self.tallies.retain(|tally| goes_on(tally) || tally.news != tally.told);
+        let due = self.tallies.iter().filter(|tally| tally.news != tally.told && (tally.due <= now || !goes_on(tally)));
         // One at a time.
         let is_told = |tally: &Tally| {
             self.running.iter().any(
@@ -224,7 +268,7 @@ impl Core {
             )
         };
         let due = due.filter(|tally| !is_told(tally));
-        due.map(|tally| Job::Lived { mascot: tally.mascot, epoch: tally.epoch, deeds: tally.deeds }).collect()
+        due.map(|tally| Job::Lived { mascot: tally.mascot, epoch: tally.epoch, news: tally.news }).collect()
     }
 
     pub fn epoch(&self, mascot: Uuid) -> Option<u64> {
@@ -234,6 +278,9 @@ impl Core {
     /// Drops what has ended and returns what to ask the server now. Each job is returned once until `finished`.
     pub fn poll(&mut self, now: Duration) -> Vec<Job> {
         self.leases.retain(|_, held| now < held.until);
+        for held in self.leases.values_mut() {
+            held.errand.take_if(|(_, until)| *until <= now);
+        }
         if self.rejected || self.outdated {
             return Vec::new();
         }
@@ -270,7 +317,8 @@ impl Core {
                 stay.filter(|v| v.state == VisitState::Returning).map(|v| (v, VisitAction::Hidden)),
             ];
             for (visit, action) in reports.into_iter().flatten() {
-                if !self.reported.contains(&(visit.id, action)) {
+                let is_ready = action != VisitAction::Hidden || !self.takes_along(visit.mascot_id);
+                if is_ready && !self.reported.contains(&(visit.id, action)) {
                     wanted.push(Job::Report { mascot: visit.mascot_id, visit: visit.id, action });
                 }
             }
@@ -316,11 +364,12 @@ impl Core {
                 let newer = self.turns.insert(mascot, turns).unwrap_or_default();
                 newer.into_iter().for_each(|turn| self.turn_changed(turn));
             }
-            (Job::Lived { mascot, epoch, deeds }, Ok(_)) => {
+            (Job::Lived { mascot, epoch, news }, Ok(_)) => {
                 let told = self.tallies.iter_mut().find(|tally| (tally.mascot, tally.epoch) == (mascot, epoch));
                 if let Some(tally) = told {
-                    tally.told = deeds;
-                    tally.due = now + TELL_EVERY;
+                    tally.told = news;
+                    // Another errand may have come to its end meanwhile.
+                    tally.due = if tally.news.errand == news.errand { now + TELL_EVERY } else { now };
                 }
             }
             (Job::Told { visit, kind }, Ok(_)) => {
@@ -386,7 +435,10 @@ impl Core {
             }
         }
         let renew_at = sent + Duration::from_millis(lease.renew_after_ms);
-        self.leases.insert(mascot, Held { epoch: lease.epoch, until, renew_at });
+        // It feels like that when it gets here, and what comes of that is up to where it is.
+        let mood = self.leases.get(&mascot).map_or(lease.mood, |held| held.mood);
+        let errand = lease.errand.map(|errand| (errand, sent + Duration::from_millis(errand.for_ms)));
+        self.leases.insert(mascot, Held { epoch: lease.epoch, until, renew_at, mood, errand });
     }
 
     fn comes_home(&self, visit: Uuid) -> Entrance {
@@ -453,6 +505,8 @@ impl Core {
             asleep: false,
             says: says(mascot_id),
             cue: self.cues.get(&mascot_id).copied(),
+            mood: self.leases.get(&mascot_id).and_then(|held| held.mood),
+            errand: self.errand(mascot_id),
         };
 
         let (mut actors, mut tales) = (Vec::new(), Vec::new());
@@ -484,6 +538,14 @@ impl Core {
         Scene { actors, cushion, tales }
     }
 
+    /// What it would like to do, unless it has done so already and the server has yet to hear of it.
+    fn errand(&self, mascot: Uuid) -> Option<Errand> {
+        let (errand, _) = self.leases.get(&mascot)?.errand?;
+        let is_over = self.tallies.iter().any(|tally| tally.news.errand.is_some_and(|done| done.id == errand.id));
+        // How much longer is a matter of the core, and would make every scene a new one.
+        (!is_over).then_some(Errand { for_ms: 0, ..errand })
+    }
+
     /// The stay to end when the app closes.
     pub fn guest(&self) -> Option<&Visit> {
         let state = self.state.as_ref()?;
@@ -509,7 +571,7 @@ mod tests {
     }
 
     fn lease(epoch: u64) -> Lease {
-        Lease { epoch, valid_for_ms: 60_000, renew_after_ms: 20_000 }
+        Lease { epoch, valid_for_ms: 60_000, renew_after_ms: 20_000, mood: None, errand: None }
     }
 
     /// Answers everything the core asks for, until it is quiet.
@@ -635,6 +697,23 @@ mod tests {
     }
 
     #[test]
+    fn a_guest_takes_its_mood_along() {
+        for answer in [Ok(Answer::Lived), Err(Error::Offline)] {
+            let mut core = Core::default();
+            run(&mut core, &state(), at(0));
+            let next = with(&state(), |v| v.state = VisitState::Returning);
+            let Visit { id: visit, mascot_id: mascot, .. } = next.visits[0];
+            core.feels(mascot, Mood { energy: 9, curiosity: 0, company: 0, space: 0 }, at(1));
+            core.finished(Job::State, Ok(Answer::State(Box::new(next.clone()))), at(1), at(1));
+            let jobs = core.poll(at(1));
+            assert!(matches!(jobs[..], [Job::Lived { .. }]), "{jobs:?}");
+            assert_eq!(places(&core), [Place::Own], "it is off the screen already");
+            core.finished(jobs[0], answer, at(1), at(2));
+            assert_eq!(core.poll(at(2)), [Job::Report { mascot, visit, action: VisitAction::Hidden }]);
+        }
+    }
+
+    #[test]
     fn a_report_that_got_lost_is_made_again() {
         let mut core = Core::default();
         let next = with(&state(), |v| v.state = VisitState::Preparing);
@@ -663,6 +742,7 @@ mod tests {
             fondness: Fondness::Plain,
             loose: false,
             rest_until: None,
+            remembers: None,
         };
         let mut core = Core::default();
         run(&mut core, &away, at(0));
@@ -787,7 +867,10 @@ mod tests {
         for minute in 1..=60 {
             core.new_lease(mascot, lease(1), at(minute * 60 - 30), at(minute * 60 - 30));
         }
-        let strokes = |strokes| Job::Lived { mascot, epoch: 1, deeds: Deeds { strokes, ..Deeds::default() } };
+        let strokes = |strokes| {
+            let news = News { deeds: Deeds { strokes, ..Deeds::default() }, ..News::default() };
+            Job::Lived { mascot, epoch: 1, news }
+        };
         assert_eq!(told(core.poll(at(3601))), Some(strokes(1)));
         core.lived(mascot, Deed::Stroke, at(3602));
         assert_eq!(told(core.poll(at(3602))), None, "one at a time");
@@ -801,6 +884,59 @@ mod tests {
         core.finished(strokes(3), Err(Error::Refused(ErrorCode::NotFound)), at(3700), at(3700));
         assert_eq!(told(core.poll(at(3800))), None);
         assert_eq!(core.untold().count(), 0);
+    }
+
+    #[test]
+    fn it_feels_as_it_did_at_the_last_pc_and_takes_that_along() {
+        let mut core = Core::default();
+        let mascot = state().me.mascot_id;
+        let mood = |energy| Mood { energy, curiosity: 50, company: 40, space: 0 };
+        core.finished(Job::State, Ok(Answer::State(Box::new(state()))), at(0), at(0));
+        core.feels(mascot, mood(1), at(0));
+        assert_eq!(core.untold().count(), 0, "it is not here yet");
+        core.new_lease(mascot, Lease { mood: Some(mood(20)), ..lease(1) }, at(0), at(0));
+        core.new_lease(mascot, lease(1), at(20), at(20));
+        assert_eq!(core.scene().actors[0].mood, Some(mood(20)), "the lease only goes on");
+        core.feels(mascot, mood(30), at(30));
+        assert_eq!(core.scene().actors[0].mood, Some(mood(20)), "that is up to the stage from here on");
+        let lived = |jobs: Vec<Job>| jobs.into_iter().find(|job| matches!(job, Job::Lived { .. }));
+        assert_eq!(lived(core.poll(at(31))), None);
+        let news = News { mood: Some(mood(30)), ..News::default() };
+        assert_eq!(lived(core.poll(at(100))), Some(Job::Lived { mascot, epoch: 1, news }));
+    }
+
+    #[test]
+    fn an_errand_is_there_until_it_is_run_or_too_late() {
+        let mut core = Core::default();
+        let mascot = state().me.mascot_id;
+        core.finished(Job::State, Ok(Answer::State(Box::new(state()))), at(0), at(0));
+        let errand = |id, for_ms| Errand { id: Uuid::from_u128(id), kind: ErrandKind::Rest, with: None, for_ms };
+        let renew = |core: &mut Core, id, for_ms, seconds| {
+            let lease = Lease { errand: Some(errand(id, for_ms)), ..lease(1) };
+            core.new_lease(mascot, lease, at(seconds), at(seconds));
+        };
+        renew(&mut core, 1, 30_000, 0);
+        let scene = core.scene();
+        assert_eq!(scene.actors[0].errand, Some(errand(1, 0)));
+        renew(&mut core, 1, 10_000, 20);
+        assert_eq!(core.scene(), scene, "that some time has passed is nothing to show");
+        core.poll(at(30));
+        assert_eq!(core.scene().actors[0].errand, None);
+
+        renew(&mut core, 2, 60_000, 31);
+        let done = ErrandDone { id: Uuid::from_u128(2), how: ErrandEnd::Done };
+        core.ran_errand(mascot, done, at(32));
+        assert_eq!(core.scene().actors[0].errand, None);
+        let job = core.poll(at(32)).into_iter().find(|job| matches!(job, Job::Lived { .. }));
+        let news = News { errand: Some(done), ..News::default() };
+        assert_eq!(job, Some(Job::Lived { mascot, epoch: 1, news }), "the server hears it at once");
+        core.finished(job.unwrap(), Ok(Answer::Lived), at(32), at(33));
+        // This was on its way before the server knew.
+        renew(&mut core, 2, 50_000, 34);
+        assert_eq!(core.scene().actors[0].errand, None);
+        renew(&mut core, 3, 50_000, 35);
+        assert_eq!(core.scene().actors[0].errand, Some(errand(3, 0)));
+        assert!(!core.poll(at(36)).iter().any(|job| matches!(job, Job::Lived { .. })));
     }
 
     #[test]

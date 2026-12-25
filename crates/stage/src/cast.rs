@@ -116,6 +116,8 @@ impl Cast {
     /// Moves everyone on and draws them, the own mascot in front.
     pub fn draw(&mut self, place: impl Fn(Place) -> Rect, step: Duration, now: Instant) -> Result {
         for member in &mut self.members {
+            // It may have waited where nothing was drawn.
+            member.waiting.take_if(|(_, until)| now >= *until);
             let Some((motion, until)) = member.waiting else { continue };
             match self.renderer.play(number(member.place), motion) {
                 Err(Error::Blocked) if now < until => {}
@@ -168,6 +170,8 @@ mod tests {
             pin: None,
             thinking: false,
             asleep: false,
+            mood: None,
+            errand: None,
             says: None,
             cue: None,
         }

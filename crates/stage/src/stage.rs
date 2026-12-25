@@ -8,9 +8,11 @@ use crate::{
     window::Window,
 };
 use anone_behavior::Heard;
+#[cfg(feature = "ambit")]
+use anone_core::Place;
 use anone_core::{
     Scene,
-    types::{Deed, TaleKind},
+    types::{Deed, ErrandDone, Mood, TaleKind},
 };
 use std::{
     path::PathBuf,
@@ -188,6 +190,22 @@ impl Stage {
         Vec::new()
     }
 
+    /// How they feel by now, once in a while.
+    pub fn moods(&mut self) -> Vec<(Uuid, Mood)> {
+        #[cfg(feature = "ambit")]
+        return self.artist.moods();
+        #[cfg(not(feature = "ambit"))]
+        Vec::new()
+    }
+
+    /// Who has done what it had in mind since the last call, or could not.
+    pub fn errands_done(&mut self) -> Vec<(Uuid, ErrandDone)> {
+        #[cfg(feature = "ambit")]
+        return self.artist.errands_done();
+        #[cfg(not(feature = "ambit"))]
+        Vec::new()
+    }
+
     /// What the own mascot has told since the last call, and from which visit.
     pub fn told(&mut self) -> Vec<(Uuid, TaleKind)> {
         #[cfg(feature = "ambit")]
@@ -204,7 +222,8 @@ impl Stage {
         let _ = heard;
     }
 
-    /// Shows exactly `scene`, or nothing while it is put away. Says when to call again even if nothing has changed.
+    /// Shows exactly `scene`, or nothing while it is put away. The mascots live on then. Says when to call again even if
+    /// nothing has changed.
     pub fn tick(&mut self, scene: &Scene, wishes: Wishes) -> Option<Duration> {
         if self.scene != *scene {
             self.scene = scene.clone();
@@ -218,12 +237,22 @@ impl Stage {
                 self.window.clear_picture();
                 self.shown = false;
             }
+            #[cfg(feature = "ambit")]
+            if !self.scene.actors.is_empty() {
+                return self.live_on(wishes);
+            }
             return None;
         }
         self.paint(wishes.asked);
         if !self.shown {
             // Some window managers find a new place for a window that comes back.
             let (x, y) = self.place;
+            #[cfg(feature = "ambit")]
+            {
+                // They may have gone there themselves meanwhile.
+                let from = self.window.frame().x;
+                self.way = Some(Way { from, to: x, y, until: Instant::now() + REPORTED });
+            }
             self.window.show();
             self.window.move_to(x, y);
             if !is_on_screen(&self.window) {
@@ -238,13 +267,8 @@ impl Stage {
         let mut pauses = [None; 6];
         #[cfg(feature = "ambit")]
         {
-            let is_ours = wishes.writing || wishes.heed.is_some_and(|heed| heed.at.elapsed() < WITH_THEM);
-            self.artist.set_hushed(self.hands.look(Instant::now(), is_ours, || self.window.idle()));
-            pauses[0] = {
-                let answers = self.painted.as_ref().and_then(|p| p.words.as_ref()).filter(|w| w.to_person);
-                let ground = self.ground().filter(|_| !wishes.writing);
-                self.artist.draw(&self.window, &self.scene, wishes, answers.map(|w| w.place), ground)
-            };
+            let answers = self.painted.as_ref().and_then(|p| p.words.as_ref()).filter(|w| w.to_person);
+            pauses[0] = self.live(wishes, answers.map(|w| w.place));
             // It may just have given up.
             self.paint(wishes.asked);
         }
@@ -270,6 +294,24 @@ impl Stage {
         // It is what reads the clock for the bubbles.
         pauses[4] = self.painted.as_ref().and_then(|painted| painted.words.as_ref()).map(|_| SPEAKING);
         pauses.into_iter().flatten().min()
+    }
+
+    #[cfg(feature = "ambit")]
+    fn live(&mut self, wishes: Wishes, answers: Option<Place>) -> Option<Duration> {
+        let is_ours = wishes.writing || wishes.heed.is_some_and(|heed| heed.at.elapsed() < WITH_THEM);
+        self.artist.set_hushed(self.hands.look(Instant::now(), is_ours, || self.window.idle()));
+        let ground = self.ground().filter(|_| !wishes.writing);
+        self.artist.draw(&self.window, &self.scene, wishes, answers, ground)
+    }
+
+    /// What they do while they are put away. The window follows when it comes back.
+    #[cfg(feature = "ambit")]
+    fn live_on(&mut self, wishes: Wishes) -> Option<Duration> {
+        let pause = self.live(wishes, None);
+        if let Some(x) = self.artist.x() {
+            self.place.0 = x * self.window.units();
+        }
+        pause
     }
 
     #[cfg(not(feature = "ambit"))]
@@ -312,8 +354,12 @@ impl Stage {
         if self.moved.is_some() {
             return None;
         }
-        let (frame, area, units) = self.surroundings();
+        let (mut frame, area, units) = self.surroundings();
         let area = area?;
+        if !self.shown {
+            // Where the window comes back.
+            (frame.x, frame.y) = self.place;
+        }
         let left = area.y + area.height - frame.y - frame.height;
         let far = if left <= BOTTOM * units { FAR } else { NEAR } * units;
         let end = (area.x + area.width - frame.width).max(area.x);

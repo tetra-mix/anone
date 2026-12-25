@@ -41,7 +41,7 @@ ANONE_PROFILE=aki pnpm dev:desktop
 ANONE_PROFILE=ren pnpm dev:desktop:second
 ```
 
-マスコットは数時間に一度しか出かけません。すぐ見たいときは、`.dev.vars` に `PACE=60` を足すと、60倍の速さで一日が過ぎます。
+マスコットは数時間に一度しか出かけません。すぐ見たいときは、`.dev.vars` に `PACE=60` を足すと、60倍の速さで一日が過ぎます。`THINKING=off` を足すと、マスコットは自分で次のことを決めなくなります。
 
 1人目は `.dev.vars` の `SIGNUP_CODE` で始めます。2人目は、1人目が「家」で作った招待コードで始めます。
 
@@ -57,7 +57,7 @@ pnpm --filter @anone/desktop gallery
 
 ### Ambit で描く
 
-ほかに要るもの: CMake 3.24 以上と、[ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine) を読める git の設定。macOS では Xcode Command Line Tools、Windows では Visual Studio の C++、Linux では `libgl-dev` と `libegl-dev` も。
+ほかに要るもの: [ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine) を読める git の設定。Rust のほかに足す道具はありません。
 
 ```sh
 pnpm ambit    # ambit.json の版を vendor/ambit に取り込む

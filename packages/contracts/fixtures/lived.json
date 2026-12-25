@@ -10,5 +10,15 @@
     "moves": 0,
     "naps": 1,
     "busy": 0
+  },
+  "mood": {
+    "energy": 31,
+    "curiosity": 40,
+    "company": 22,
+    "space": 8
+  },
+  "errand": {
+    "id": "5f0a4c1e-9d2b-4c3a-8f6e-1b2c3d4e5f60",
+    "how": "done"
   }
 }

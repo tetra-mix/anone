@@ -112,19 +112,26 @@ async fn a_visit_a_pin_and_home_again() {
     ren.sees("Popo", |pc, view| view.online && pc.actor(Place::Own).is_some()).await;
     aki.sees("Ren", |_, view| view.state.as_ref().unwrap().friends.len() == 1).await;
 
+    aki.engine.feels(aki.mascot, Mood { energy: 5, curiosity: 50, company: 40, space: 0 }).await;
+
     // Mimo has a new friend and goes to see her, without asking anyone. Popo would like to come too, but Aki rests today.
     aki.engine.api().rest(true).await.unwrap();
     aki.engine.api().set_note(ren.user, Some("紙飛行機の続き、気になってるんだって")).await.unwrap();
     ren.sees("Mimo", |pc, _| pc.actor(Place::Guest).is_some()).await;
     let guest = ren.actor(Place::Guest).unwrap();
     assert_eq!((guest.name.as_str(), guest.pin, guest.cue.unwrap().entrance), ("ミモ", None, Entrance::FirstVisit));
+    let mood = guest.mood.unwrap();
+    assert!((5..50).contains(&mood.energy), "it is as tired as it was, or a bit less: {mood:?}");
     aki.sees("the cushion", |pc, _| pc.scene().cushion.is_some()).await;
     assert_eq!(aki.actor(Place::Own), None);
     assert_eq!(aki.visit().deadline, None);
 
     // Ren talks to Mimo and picks a pin. Aki hears nothing of it.
     ren.engine.say(aki.mascot, "この前の飛行機どうなった？".into()).await.unwrap();
-    ren.sees("an answer", |_, view| view.turns[&aki.mascot].iter().any(|t| t.status == TurnStatus::Done)).await;
+    ren.sees("an answer", |_, view| {
+        view.turns.get(&aki.mascot).is_some_and(|all| all.iter().any(|t| t.status == TurnStatus::Done))
+    })
+    .await;
     let visit = ren.visit();
     ren.engine.api().give_pin(aki.mascot, visit.id, Pin::PaperPlane).await.unwrap();
     ren.sees("the pin", |pc, _| pc.actor(Place::Guest).unwrap().pin == Some(Pin::PaperPlane)).await;

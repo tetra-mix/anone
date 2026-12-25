@@ -6,7 +6,7 @@ import { Call, Code, Introduce, Make } from '../src/Birth.tsx'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { Card, FriendCard, House, Invites, PinCard, Rejected, Rest, Told, VisitCard } from '../src/HomeView.tsx'
+import { Card, FriendCard, House, Invites, PinCard, Rejected, Remembers, Rest, Told, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
 import drawings from './made/desktop.json'
@@ -132,6 +132,9 @@ function Gallery() {
           </Part>
           <Part title="誰にも来てほしくない日">
             <Rest until={state.serverTime + 3_600_000} />
+          </Part>
+          <Part title="会話を覚えること">
+            <Remembers on />
           </Part>
           <Part title="前からの友達について、はじめに一度だけ">
             <Told friends={[aki]} />
