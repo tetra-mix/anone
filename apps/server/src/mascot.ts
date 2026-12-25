@@ -33,6 +33,8 @@ const THOUGHT_MS = 8_000
 const LOST_MS = 15_000
 /** From when someone did not want to until it would like to do the same with them again. */
 const REFUSED_MS = 60 * 60_000
+/** The same with the same one is for another day. */
+const ENOUGH_MS = 12 * 3_600_000
 
 const SHAPES = [
   `create table if not exists trips (id text primary key, state text not null, created_at integer not null, data text not null);
@@ -213,11 +215,12 @@ export class Mascot extends DurableObject<Env> {
     this.tick()
     if (!this.isWith(userId)) return fail('NOT_HERE')
     const before = this.held()
-    if (!this.away() && before.until + AWAY_MS < this.now()) this.plan({ seen: this.now() })
+    const hasJustCome = before.until + AWAY_MS < this.now()
+    if (!this.away() && hasJustCome) this.plan({ seen: this.now() })
+    if (hasJustCome || this.thinking().next === Infinity) this.thinksSoon()
     const epoch = before.epoch + 1
     const lease = this.lend({ epoch, until: 0 })
     if (lease.ok) lease.value.mood = moodAfter(this.felt(), this.now(), this.pace)
-    this.thinksSoon()
     this.ctx.storage.kv.put('diary', begin(this.diary(), dayOf(this.now()), epoch, userId))
     const stay = this.away()
     if (stay) this.save({ ...stay, epochs: [...stay.epochs, epoch] })
@@ -417,8 +420,14 @@ export class Mascot extends DurableObject<Env> {
     const traits = this.traits()
     const today = dayOf(now)
     const { days } = this.diary()
-    if ((days.find((d) => d.day === today)?.counts.outings ?? 0) >= MAX_OUTINGS_PER_DAY * this.pace)
+    const left = MAX_OUTINGS_PER_DAY * this.pace - (days.find((d) => d.day === today)?.counts.outings ?? 0)
+    if (left <= 0)
       return later(startOf(today + 1) + waitMs(traits, this.dice) / 2)
+
+    // It does not go to see that one by chance when it has a day and a time for it in mind, and saves its last outing for that.
+    const plans = this.thinks ? this.thoughts.goals().filter(({ kind }) => kind === 'visit' && !goal) : []
+    const tonight = plans.map(({ notBefore }) => notBefore).filter((at) => at < startOf(today + 1))
+    if (left <= 1 && tonight.length) return later(Math.min(...tonight))
 
     // What goes wrong on the way is tried again like a day on which nobody is there.
     later(now + RETRY_MS / this.pace)
@@ -427,7 +436,7 @@ export class Mascot extends DurableObject<Env> {
       const friends = await homeOf(this.env, self.ownerId).friendsOfMine()
       if (!friends.length) return later(now + NO_FRIENDS_MS)
       const isInMind = (friend: { mascotId: string }) => friend.mascotId === goal?.peer?.mascotId
-      const open = this.order(friends, traits.openness)
+      const open = this.order(friends, traits.openness).filter((f) => !plans.some(({ peer }) => peer?.mascotId === f.mascotId))
       for (const { userId, mascotId, note } of [...open.filter(isInMind), ...open.filter((f) => longs && !isInMind(f))]) {
         const id = crypto.randomUUID()
         const ties = this.tiesWith(mascotId, userId)
@@ -621,7 +630,7 @@ export class Mascot extends DurableObject<Env> {
     const because = idea.because.map((name) => episodes.get(name)!)
     if (!because.every((id) => id.startsWith('day:') || this.thoughts.knows(id))) return null
     const peer = ties && { mascotId: ties.mascotId, ownerId: ties.ownerId }
-    if (this.thoughts.isRefused(idea.kind, peer, now - REFUSED_MS / this.pace)) return null
+    if (this.thoughts.hadEnough(idea.kind, peer, now - ENOUGH_MS / this.pace, now - REFUSED_MS / this.pace)) return null
     const notBefore = now + (idea.afterMinutes * 60_000) / this.pace
     const expiresAt = notBefore + (idea.lifetimeMinutes * 60_000) / this.pace
     return { id: crypto.randomUUID(), state: 'planned', kind: idea.kind, peer, because, notBefore, expiresAt, endedAt: null }

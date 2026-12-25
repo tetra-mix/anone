@@ -44,7 +44,7 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
           )}
           {here && !(both && toAll) && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
           {here && state && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
-          {here && state?.me.remembers && !(both && toAll) && <Once id="remembers">話したことは覚えています（「家」でやめられます）</Once>}
+          {here && state?.me.remembers && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」でやめられます</Once>}
           <p className="sr-only" aria-live="polite">
             {snapshot.turns[mascotId]?.findLast((turn) => turn.status !== 'pending')?.answer}
           </p>

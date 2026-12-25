@@ -75,12 +75,15 @@ export class Thoughts {
     if (goal && goal.endedAt === null) this.save({ ...goal, state, endedAt: now })
   }
 
-  /** It has not worked out with this one just now, and is not to be tried again at once. */
-  isRefused(kind: GoalKind, peer: Peer | null, since: number): boolean {
+  /** Whether it has just done that with this one, or has just seen that it does not work out. */
+  hadEnough(kind: GoalKind, peer: Peer | null, doneSince: number, failedSince: number): boolean {
     return (
       peer !== null &&
-      this.read<Goal>("select data from goals where state in ('failed', 'expired')").some(
-        (goal) => goal.kind === kind && goal.peer?.mascotId === peer.mascotId && goal.endedAt! > since,
+      this.read<Goal>(`select data from goals where state in ('done', 'failed', 'expired')`).some(
+        (goal) =>
+          goal.kind === kind &&
+          goal.peer?.mascotId === peer.mascotId &&
+          goal.endedAt! > (goal.state === 'done' ? doneSince : failedSince),
       )
     )
   }

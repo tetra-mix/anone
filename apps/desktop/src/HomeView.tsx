@@ -142,7 +142,7 @@ export const Rest = ({ until }: { until: number | null }) => (
 
 /** Whether mascots recall what this person has said to them before. */
 export const Remembers = ({ on }: { on: boolean }) => (
-  <Switch label="前に話したことを覚えていてもらう" hint="やめても、「前の話」はあなたが消すまで30日残ります。" on={on} change={host.remember} />
+  <Switch label="前に話したことを覚えていてもらう" hint="やめても、「前の話」は30日残り、いつでも消せます。" on={on} change={host.remember} />
 )
 
 function Switch({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
