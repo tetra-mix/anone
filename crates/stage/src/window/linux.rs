@@ -4,7 +4,7 @@
 use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
 use gtk::{cairo, gdk, glib, prelude::*};
 use muda::{ContextMenu, Menu};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
 #[derive(Clone)]
 pub struct Window(Rc<Inner>);
@@ -59,7 +59,7 @@ impl Window {
         window.connect_button_press_event(move |_, event| {
             let (x, y) = event.position();
             match event.button() {
-                1 if event.event_type() == gdk::EventType::ButtonPress => on.press(x, y),
+                1 if event.event_type() == gdk::EventType::ButtonPress => on.press(x, y, Instant::now()),
                 3 => on.menu(x, y),
                 _ => {}
             }
@@ -77,7 +77,7 @@ impl Window {
         let on = input.clone();
         window.connect_button_release_event(move |_, event| {
             if event.button() == 1 {
-                on.release();
+                on.release(Instant::now());
             }
             glib::Propagation::Stop
         });
@@ -180,12 +180,16 @@ impl Window {
         }
     }
 
-    /// Whether the pointer may be on its way to a mascot.
-    pub fn pointer_is_near(&self) -> bool {
+    pub fn input(&self) -> &Input {
+        &self.0.input
+    }
+
+    /// Where the pointer is, from the top left of the window in logical pixels. None when the system does not tell.
+    pub fn pointer(&self) -> Option<(f64, f64)> {
         let pointer = self.0.window.display().default_seat().and_then(|seat| seat.pointer());
-        let Some((_, x, y)) = pointer.map(|pointer| pointer.position()) else { return false };
+        let (_, x, y) = pointer?.position();
         let frame = self.frame();
-        self.0.input.is_near(f64::from(x) - frame.x, f64::from(y) - frame.y)
+        Some((f64::from(x) - frame.x, f64::from(y) - frame.y))
     }
 
     pub fn reduced_motion(&self) -> bool {

@@ -49,6 +49,8 @@ export const host = {
   clearTurns: (mascot: string) => invoke<void>('clear_turns', { mascot }),
   draft: (mascot: string) => invoke<string>('draft', { mascot }),
   setDraft: (mascot: string, text: string) => invoke<void>('set_draft', { mascot, text }),
+  sayToAll: (text: string) => invoke<void>('say_to_all', { text }),
+  setDraftToAll: (visit: string, text: string) => invoke<void>('set_draft_to_all', { visit, text }),
 }
 
 /** What the Rust side holds under `event`, from now on. */
@@ -80,6 +82,7 @@ const MESSAGES: Record<string, string> = {
   LEASE_LOST: '少し待ってからどうぞ',
   NOT_HERE: '少し待ってからどうぞ',
   TOO_MANY: '少し待ってからどうぞ',
+  NOBODY: 'いまは聞こえないみたい',
   INVALID: '入力を確かめてください',
   OFFLINE: 'つながりません',
   PROTOCOL: 'アプリを更新してください',

@@ -22,8 +22,9 @@ struct Member {
     mascot: Uuid,
     look: Option<Look>,
     thinking: bool,
+    activity: &'static str,
     reduced_motion: bool,
-    yaw: f32,
+    face: (f32, f32),
     /// A motion that has not started yet, and until when it may.
     waiting: Option<(&'static str, Instant)>,
 }
@@ -80,10 +81,7 @@ impl Cast {
                 renderer.set_reduced_motion(number, reduced_motion)?;
                 member.reduced_motion = reduced_motion;
             }
-            if member.thinking != actor.thinking {
-                renderer.set_activity(number, if actor.thinking { "Thinking" } else { "None" })?;
-                member.thinking = actor.thinking;
-            }
+            member.thinking = actor.thinking;
         }
         Ok(())
     }
@@ -95,15 +93,24 @@ impl Cast {
         }
     }
 
-    /// Turns a mascot. Again and again the same changes nothing.
-    pub fn face(&mut self, place: Place, yaw: f32) -> Result {
-        match self.members.iter_mut().find(|m| m.place == place) {
-            Some(member) if member.yaw != yaw => {
-                member.yaw = yaw;
-                self.renderer.face(number(place), yaw.into(), 0.0)
-            }
-            _ => Ok(()),
+    /// Turns a mascot, in degrees to the right of the picture and down, and closes its eyes or opens them. Again and again
+    /// the same changes nothing.
+    pub fn pose(&mut self, place: Place, face: (f32, f32), dozes: bool) -> Result {
+        let Some(member) = self.members.iter_mut().find(|m| m.place == place) else { return Ok(()) };
+        if member.face != face {
+            self.renderer.face(number(place), face.0.into(), face.1.into())?;
+            member.face = face;
         }
+        let activity = match (member.thinking, dozes) {
+            (true, _) => "Thinking",
+            (false, true) => "Paused",
+            (false, false) => "None",
+        };
+        if member.activity != activity {
+            self.renderer.set_activity(number(place), activity)?;
+            member.activity = activity;
+        }
+        Ok(())
     }
 
     /// Moves everyone on and draws them, the own mascot in front.
@@ -129,8 +136,9 @@ impl Member {
             mascot: actor.mascot_id,
             look: None,
             thinking: false,
+            activity: "None",
             reduced_motion: false,
-            yaw: 0.0,
+            face: (0.0, 0.0),
             waiting: None,
         }
     }
@@ -226,8 +234,10 @@ mod tests {
         let (nods, waiting) = run(&own, |cast, now| cast.play(Place::Own, "SlowNod", now));
         assert_ne!(nods, without);
         assert!(!waiting);
-        let (turned, _) = run(&own, |cast, _| cast.face(Place::Own, -30.0).unwrap());
+        let (turned, _) = run(&own, |cast, _| cast.pose(Place::Own, (-30.0, 0.0), false).unwrap());
         assert_ne!(turned, without);
+        let (dozing, _) = run(&own, |cast, _| cast.pose(Place::Own, (0.0, 0.0), true).unwrap());
+        assert_ne!(dozing, without);
         let look = |hair: &str| Look {
             version: 2,
             character_id: CHARACTER.into(),
@@ -247,6 +257,6 @@ mod tests {
         let unknown = Actor { look: Some(look("hair-of-tomorrow@1")), ..own.clone() };
         assert_eq!(run(&unknown, |_, _| {}).0, without);
         let thinking = Actor { thinking: true, ..own.clone() };
-        assert_ne!(run(&thinking, |_, _| {}).0, without);
+        assert_ne!(run(&thinking, |cast, _| cast.pose(Place::Own, (0.0, 0.0), true).unwrap()).0, dozing);
     }
 }
