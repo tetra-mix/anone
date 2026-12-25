@@ -1,0 +1,17 @@
+@import '../src/style.css';
+@source '../src';
+@import './options.css';
+
+:root {
+  color-scheme: light;
+  scroll-padding-top: 72px;
+}
+/* The windows of the app fill their window. This is a page. */
+html,
+body,
+#root {
+  height: auto;
+}
+body {
+  @apply overflow-x-clip overflow-y-auto bg-paper;
+}

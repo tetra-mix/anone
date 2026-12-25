@@ -3,22 +3,49 @@
 const THEME: &str = include_str!("../../../theme.css");
 
 pub struct Theme {
-    pub paper: &'static str,
-    pub ink: &'static str,
-    pub own: &'static str,
-    pub guest: &'static str,
-    pub gift: &'static str,
+    pub ink: String,
+    pub own: String,
+    pub guest: String,
+    pub gift: String,
+    pub on_name: String,
+    pub name_edge: String,
+    pub say_own: String,
+    pub say_own_edge: String,
+    pub say_guest: String,
+    pub say_guest_edge: String,
+    pub on_say: String,
 }
 
 impl Theme {
     pub fn new() -> Self {
-        Self { paper: color("paper"), ink: color("ink"), own: color("own"), guest: color("guest"), gift: color("gift") }
+        Self::from(|name| color(name).into())
+    }
+
+    /// `color` gets the names in theme.css.
+    pub fn from(mut color: impl FnMut(&'static str) -> String) -> Self {
+        Self {
+            ink: color("ink"),
+            own: color("own"),
+            guest: color("guest"),
+            gift: color("gift"),
+            on_name: color("on-name"),
+            name_edge: color("name-edge"),
+            say_own: color("say-own"),
+            say_own_edge: color("say-own-edge"),
+            say_guest: color("say-guest"),
+            say_guest_edge: color("say-guest-edge"),
+            on_say: color("on-say"),
+        }
     }
 }
 
 fn color(name: &str) -> &'static str {
     let (_, rest) = THEME.split_once(&format!("--color-{name}: ")).unwrap_or_else(|| panic!("theme.css has no {name}"));
-    rest.split_once(';').expect("theme.css ends a color with a semicolon").0
+    let value = rest.split_once(';').expect("theme.css ends a color with a semicolon").0;
+    match value.strip_prefix("var(--color-").and_then(|other| other.strip_suffix(')')) {
+        Some(other) => color(other),
+        None => value,
+    }
 }
 
 #[cfg(test)]
@@ -36,11 +63,21 @@ mod tests {
     }
 
     #[test]
-    fn ink_can_be_read_on_every_color() {
-        let Theme { paper, ink, own, guest, gift } = Theme::new();
-        for color in [paper, own, guest, gift] {
-            let (a, b) = (luminance(color) + 0.05, luminance(ink) + 0.05);
-            assert!(a.max(b) / a.min(b) >= 4.5, "{ink} on {color}");
+    fn text_can_be_read() {
+        for (text, on) in [
+            ("ink", "paper"),
+            ("ink", "gift"),
+            ("ink", "chosen"),
+            ("on-name", "own"),
+            ("on-name", "guest"),
+            ("on-say", "say-own"),
+            ("on-say", "say-guest"),
+            ("on-write", "write"),
+            ("on-said", "said"),
+            ("on-head", "head"),
+        ] {
+            let (a, b) = (luminance(color(text)) + 0.05, luminance(color(on)) + 0.05);
+            assert!(a.max(b) / a.min(b) >= 4.5, "{text} on {on}");
         }
     }
 }

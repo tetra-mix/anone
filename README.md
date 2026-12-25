@@ -42,6 +42,16 @@ ANONE_PROFILE=ren pnpm dev:desktop:second
 
 1人目は `.dev.vars` の `SIGNUP_CODE` で始めます。2人目は、1人目が「家」で作った招待コードで始めます。
 
+### UI部品の一覧
+
+実際の部品を並べたページです。色の案を切り替えて見比べられます。
+
+```sh
+pnpm --filter @anone/desktop gallery
+```
+
+机の上の絵を変えたときは、`cargo run -p anone-stage --features ambit --example gallery` で `apps/desktop/gallery/made` を作り直します。
+
 ### Ambit で描く
 
 ほかに要るもの: CMake 3.24 以上と、[ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine) を読める git の設定。macOS では Xcode Command Line Tools、Windows では Visual Studio の C++、Linux では `libgl-dev` と `libegl-dev` も。

@@ -1,9 +1,10 @@
 /*
  * The colors of the app. This is the only place for them: the windows import this file, and crates/stage reads it when it is
- * compiled. A color is written as #rrggbb. Ink is for text and lines, and has to be readable on all of the others.
+ * compiled. A color is written as #rrggbb, or as another one of them.
  */
-@theme {
+@theme static {
   --color-paper: #ffffff;
+  /* Text and lines. It has to be readable on paper and gift. */
   --color-ink: #2b3044;
   /* The own mascot. */
   --color-own: #8fcbe6;
@@ -11,4 +12,26 @@
   --color-guest: #ffab91;
   /* Pins, and what waits for an answer. */
   --color-gift: #ffd27a;
+
+  /* Where the colors go. apps/desktop/gallery has other ways to choose them. */
+  --color-on-name: var(--color-ink);
+  --color-name-edge: var(--color-ink);
+  /* What the mascots say, */
+  --color-say-own: var(--color-paper);
+  --color-say-own-edge: var(--color-ink);
+  --color-say-guest: var(--color-paper);
+  --color-say-guest-edge: var(--color-ink);
+  --color-on-say: var(--color-ink);
+  /* and the person. */
+  --color-write: var(--color-paper);
+  --color-write-edge: var(--color-ink);
+  --color-on-write: var(--color-ink);
+  --color-said: var(--color-ink);
+  --color-on-said: var(--color-paper);
+  /* The top of a window. */
+  --color-head: var(--color-paper);
+  --color-head-edge: var(--color-ink);
+  --color-on-head: var(--color-ink);
+  /* What is chosen from many. */
+  --color-chosen: var(--color-own);
 }

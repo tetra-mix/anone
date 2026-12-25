@@ -1,0 +1,19 @@
+import { mockIPC } from '@tauri-apps/api/mocks'
+import wardrobe from './made/wardrobe.json'
+
+// The parts ask the Rust side of the app. Here nothing is behind them, so whatever is asked for just works.
+const answers: Record<string, unknown> = {
+  wardrobe,
+  draft: '',
+  create_invite: { code: 'anone-himitsu-no-code', expiresAt: Date.now() + 86_400_000 },
+}
+mockIPC((command) => answers[command] ?? null, { shouldMockEvents: true })
+
+// What is said only once is said each time the page is opened. A page in a frame may also have no storage at all.
+const kept = new Map<string, string>()
+Object.defineProperty(window, 'localStorage', {
+  value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) },
+})
+
+// A window of the app starts in its text field. A page would scroll there.
+HTMLTextAreaElement.prototype.focus = () => {}

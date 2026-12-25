@@ -23,7 +23,7 @@ mod trip;
 mod window;
 
 pub use input::{Event, Target};
-pub use overlay::box_of;
+pub use overlay::{Words, box_of, drawing};
 pub use stage::{Heed, Options, Stage, Wishes};
 pub use trip::Roams;
 pub use window::Window;

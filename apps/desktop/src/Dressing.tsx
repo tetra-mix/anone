@@ -51,7 +51,7 @@ export function Dressing({ wardrobe, me, done }: { wardrobe: Wardrobe; me: State
   const colors = wardrobe.colors.filter((color) => (color.slot ?? FACE) === tab)
   return (
     <div className="space-y-6">
-      <div role="tablist" className="sticky top-0 z-10 -my-3 flex flex-wrap gap-2 bg-paper py-3">
+      <div role="tablist" className="sticky top-0 z-10 -mt-3 mb-3 flex flex-wrap gap-2 bg-paper py-3">
         {[...wardrobe.slots, { id: FACE, name: '顔' }].map(({ id, name }) => (
           <button
             key={id}
@@ -90,7 +90,7 @@ export function Dressing({ wardrobe, me, done }: { wardrobe: Wardrobe; me: State
           <Choice
             key={id}
             name={name}
-            picture={`/parts/${id}.png`}
+            picture={`${import.meta.env.BASE_URL}parts/${id}.png`}
             chosen={idOf(look.parts[slot.id]) === id}
             choose={() => setLook({ ...look, parts: { ...look.parts, [slot.id]: part } })}
           />
@@ -107,7 +107,7 @@ export function Dressing({ wardrobe, me, done }: { wardrobe: Wardrobe; me: State
       </div>
 
       <Problem text={error} />
-      <div className="sticky bottom-0 -mx-8 -mb-8 flex gap-2 border-t-2 border-ink bg-paper px-8 py-4">
+      <div className="sticky bottom-0 -mx-8 -mb-8 flex flex-wrap gap-2 border-t-2 border-ink bg-paper px-8 py-4">
         <Button primary disabled={busy} onClick={async () => (await run(() => host.setLook(me.mascotId, look))) && done()}>
           これにする
         </Button>
@@ -131,7 +131,7 @@ const Choice = ({ name, picture, chosen, choose }: ChoiceProps) => (
   <button
     type="button"
     aria-pressed={chosen}
-    className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl border-2 border-ink/15 p-1.5 text-xs font-bold hover:border-ink aria-pressed:border-ink aria-pressed:bg-own"
+    className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl border-2 border-ink/15 p-1.5 text-xs font-bold hover:border-ink aria-pressed:border-ink aria-pressed:bg-chosen"
     onClick={choose}
   >
     {picture && <img src={picture} alt="" width={72} height={72} loading="lazy" />}

@@ -2,11 +2,11 @@ import type { Pin } from '@anone/contracts'
 import { type ComponentProps, useEffect, useState } from 'react'
 
 export function Button({ primary, className = '', ...props }: ComponentProps<'button'> & { primary?: boolean }) {
-  const look = primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-paper text-ink hover:bg-own'
+  const look = primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-paper text-ink hover:bg-chosen'
   return (
     <button
       type="button"
-      className={`min-h-11 rounded-full border-2 border-ink px-5 text-sm font-bold transition-colors disabled:opacity-50 ${look} ${className}`}
+      className={`min-h-11 rounded-full border-2 border-ink px-5 text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-50 ${look} ${className}`}
       {...props}
     />
   )
@@ -71,7 +71,7 @@ export const PinIcon = ({ pin, size = 28 }: { pin: Pin; size?: number }) => (
 
 /** The name of a mascot, as it is below the mascot on the desktop. */
 export const Name = ({ guest, children }: { guest?: boolean; children: React.ReactNode }) => (
-  <span className={`rounded-full border-2 border-ink px-3 py-0.5 font-bold ${guest ? 'bg-guest' : 'bg-own'}`}>{children}</span>
+  <span className={`rounded-full border-2 border-name-edge px-3 py-0.5 font-bold text-on-name ${guest ? 'bg-guest' : 'bg-own'}`}>{children}</span>
 )
 
 /** The time that is left, in words. */

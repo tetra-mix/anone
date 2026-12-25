@@ -1,0 +1,36 @@
+/* The colors to choose from. A is theme.css as it is. The one that is chosen moves there, and this file goes. */
+[data-option='b'] {
+  --color-ink: #3a2c38;
+  --color-own: #1b807a;
+  --color-guest: #c8425f;
+  --color-gift: #e8a13a;
+  --color-on-name: #ffffff;
+  --color-name-edge: #ffffff;
+  --color-say-own: #e4f5f2;
+  --color-say-own-edge: var(--color-own);
+  --color-say-guest: #ffeaee;
+  --color-say-guest-edge: var(--color-guest);
+  --color-head: #e4f5f2;
+  --color-head-edge: var(--color-own);
+  --color-chosen: #e4f5f2;
+}
+[data-option='c'] {
+  --color-paper: #f7f9fa;
+  --color-ink: #24394a;
+  --color-own: #8ed6c9;
+  --color-guest: #ffb792;
+  --color-gift: #f58b7c;
+  --color-name-edge: #ffffff;
+  --color-say-own: var(--color-ink);
+  --color-say-own-edge: #ffffff;
+  --color-say-guest: var(--color-ink);
+  --color-say-guest-edge: #ffffff;
+  --color-on-say: #ffffff;
+  --color-write: var(--color-ink);
+  --color-write-edge: #ffffff;
+  --color-on-write: #ffffff;
+  --color-said: var(--color-own);
+  --color-on-said: var(--color-ink);
+  --color-head: var(--color-ink);
+  --color-on-head: #ffffff;
+}

@@ -43,11 +43,15 @@ windows = { version = "0.62", features = [
 enigo = { version = "0.6", default-features = false, features = ["x11rb"] }
 tao = "0.38"
 # With the pictures of `parts`.
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
 resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
 
 [[example]]
 name = "parts"
+required-features = ["ambit"]
+
+[[example]]
+name = "gallery"
 required-features = ["ambit"]
 
 [features]

@@ -14,10 +14,10 @@ export function HomeView() {
   return <House snapshot={snapshot} state={snapshot.state} />
 }
 
-const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
+export const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
   <main className="h-full overflow-y-auto bg-paper">
     {title && (
-      <header className="flex items-baseline justify-between gap-4 border-b-2 border-ink px-8 py-5">
+      <header className="flex items-baseline justify-between gap-4 border-b-2 border-head-edge bg-head px-8 py-5 text-on-head">
         <h1 className="truncate text-3xl font-bold">{title}</h1>
         {aside && <span className="shrink-0 text-sm font-bold">{aside}</span>}
       </header>
@@ -33,11 +33,11 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
   </section>
 )
 
-const Card = ({ children }: { children: React.ReactNode }) => (
+export const Card = ({ children }: { children: React.ReactNode }) => (
   <div className="space-y-3 rounded-2xl border-2 border-ink p-4">{children}</div>
 )
 
-function Join() {
+export function Join() {
   const [name, setName] = useState('')
   const [mascotName, setMascotName] = useState('')
   const [code, setCode] = useState('')
@@ -78,7 +78,7 @@ function Join() {
   )
 }
 
-function Rejected() {
+export function Rejected() {
   const { busy, error, run } = useAction()
   return (
     <Page>
@@ -91,7 +91,7 @@ function Rejected() {
   )
 }
 
-function House({ snapshot, state }: { snapshot: Snapshot; state: State }) {
+export function House({ snapshot, state }: { snapshot: Snapshot; state: State }) {
   const { me } = state
   const [wardrobe, setWardrobe] = useState<Wardrobe | null>(null)
   const [dressing, setDressing] = useState(false)
@@ -135,7 +135,7 @@ function House({ snapshot, state }: { snapshot: Snapshot; state: State }) {
   )
 }
 
-function VisitCard({ visit, state }: { visit: Visit; state: State }) {
+export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
   const { busy, error, run } = useAction()
   const left = useLeft(visit.deadline)
   const isOwner = visit.ownerId === state.me.userId
@@ -163,7 +163,7 @@ function VisitCard({ visit, state }: { visit: Visit; state: State }) {
       <p className="font-bold">
         <Name guest={!isOwner}>{who}</Name>
         {text}
-        {(visit.state === 'active' || (visit.state === 'requested' && !undecided)) && <span className="ml-3 text-sm">{left}</span>}
+        {(visit.state === 'active' || (visit.state === 'requested' && !undecided)) && <span className="ml-3 inline-block text-sm">{left}</span>}
       </p>
       <div className="flex flex-wrap gap-2">
         {visit.state === 'requested' && undecided && (
@@ -198,7 +198,7 @@ const RECEIVE: Record<ReceiveMode, string> = {
   deny: 'いまはだめ',
 }
 
-function FriendCard({ friend, state }: { friend: Friend; state: State }) {
+export function FriendCard({ friend, state }: { friend: Friend; state: State }) {
   const [form, setForm] = useState<'send' | 'invite' | 'leave' | null>(null)
   const { busy, error, run } = useAction()
   const { me } = state
@@ -304,7 +304,7 @@ function VisitForm({ friend, mascot, hostId, withNote, done }: VisitFormProps) {
   )
 }
 
-function Invites({ first }: { first: boolean }) {
+export function Invites({ first }: { first: boolean }) {
   const [code, setCode] = useState('')
   const [mine, setMine] = useState<string | null>(null)
   const make = useAction()
@@ -340,7 +340,7 @@ function Invites({ first }: { first: boolean }) {
   )
 }
 
-function PinCard({ memory }: { memory: Memory }) {
+export function PinCard({ memory }: { memory: Memory }) {
   const { busy, error, run } = useAction()
   return (
     <Card>

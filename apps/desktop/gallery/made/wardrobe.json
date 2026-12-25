@@ -1,0 +1,797 @@
+{
+  "characterId": "human-v1",
+  "slots": [
+    {
+      "id": "hair",
+      "name": "髪",
+      "first": "hair-short@1",
+      "required": false,
+      "parts": [
+        {
+          "id": "hair-short",
+          "part": "hair-short@1",
+          "name": "ショート（もとの髪）"
+        },
+        {
+          "id": "hair-side-part",
+          "part": "hair-side-part@1",
+          "name": "七三"
+        },
+        {
+          "id": "hair-center-part",
+          "part": "hair-center-part@1",
+          "name": "センター分け"
+        },
+        {
+          "id": "hair-mushroom",
+          "part": "hair-mushroom@1",
+          "name": "マッシュ"
+        },
+        {
+          "id": "hair-buzz",
+          "part": "hair-buzz@1",
+          "name": "ぼうず"
+        },
+        {
+          "id": "hair-spiky",
+          "part": "hair-spiky@1",
+          "name": "ツンツン"
+        },
+        {
+          "id": "hair-swept-back",
+          "part": "hair-swept-back@1",
+          "name": "オールバック"
+        },
+        {
+          "id": "hair-wolf",
+          "part": "hair-wolf@1",
+          "name": "ウルフ"
+        },
+        {
+          "id": "hair-curly",
+          "part": "hair-curly@1",
+          "name": "くるくる"
+        },
+        {
+          "id": "hair-afro",
+          "part": "hair-afro@1",
+          "name": "アフロ"
+        },
+        {
+          "id": "hair-bob",
+          "part": "hair-bob@1",
+          "name": "ボブ"
+        },
+        {
+          "id": "hair-blunt-bob",
+          "part": "hair-blunt-bob@1",
+          "name": "ぱっつんボブ"
+        },
+        {
+          "id": "hair-flip",
+          "part": "hair-flip@1",
+          "name": "外ハネ"
+        },
+        {
+          "id": "hair-long",
+          "part": "hair-long@1",
+          "name": "ロング"
+        },
+        {
+          "id": "hair-wavy",
+          "part": "hair-wavy@1",
+          "name": "ウェーブ"
+        },
+        {
+          "id": "hair-ponytail",
+          "part": "hair-ponytail@1",
+          "name": "ポニーテール"
+        },
+        {
+          "id": "hair-twin-tails",
+          "part": "hair-twin-tails@1",
+          "name": "ツインテール"
+        },
+        {
+          "id": "hair-buns",
+          "part": "hair-buns@1",
+          "name": "おだんご"
+        },
+        {
+          "id": "hair-braids",
+          "part": "hair-braids@1",
+          "name": "みつあみ"
+        }
+      ]
+    },
+    {
+      "id": "eyes",
+      "name": "目",
+      "first": "eyes-pill@1",
+      "required": true,
+      "parts": [
+        {
+          "id": "eyes-pill",
+          "part": "eyes-pill@1",
+          "name": "たて長（もとの目）"
+        },
+        {
+          "id": "eyes-pill-lash",
+          "part": "eyes-pill-lash@1",
+          "name": "たて長まつげ"
+        },
+        {
+          "id": "eyes-oval",
+          "part": "eyes-oval@1",
+          "name": "たまご"
+        },
+        {
+          "id": "eyes-oval-lash",
+          "part": "eyes-oval-lash@1",
+          "name": "たまごまつげ"
+        },
+        {
+          "id": "eyes-round",
+          "part": "eyes-round@1",
+          "name": "まる"
+        },
+        {
+          "id": "eyes-lashes",
+          "part": "eyes-lashes@1",
+          "name": "まるまつげ"
+        },
+        {
+          "id": "eyes-dot",
+          "part": "eyes-dot@1",
+          "name": "点"
+        },
+        {
+          "id": "eyes-tiny",
+          "part": "eyes-tiny@1",
+          "name": "まめつぶ"
+        },
+        {
+          "id": "eyes-big",
+          "part": "eyes-big@1",
+          "name": "ぱっちり"
+        },
+        {
+          "id": "eyes-sparkle",
+          "part": "eyes-sparkle@1",
+          "name": "きらきら"
+        },
+        {
+          "id": "eyes-teary",
+          "part": "eyes-teary@1",
+          "name": "うるうる"
+        },
+        {
+          "id": "eyes-twinkle",
+          "part": "eyes-twinkle@1",
+          "name": "きらり"
+        },
+        {
+          "id": "eyes-star",
+          "part": "eyes-star@1",
+          "name": "ほし"
+        },
+        {
+          "id": "eyes-heart",
+          "part": "eyes-heart@1",
+          "name": "ハート"
+        },
+        {
+          "id": "eyes-glow",
+          "part": "eyes-glow@1",
+          "name": "グラデーション"
+        },
+        {
+          "id": "eyes-ring",
+          "part": "eyes-ring@1",
+          "name": "くりくり"
+        },
+        {
+          "id": "eyes-cat",
+          "part": "eyes-cat@1",
+          "name": "ねこ目"
+        },
+        {
+          "id": "eyes-white",
+          "part": "eyes-white@1",
+          "name": "しろめ"
+        },
+        {
+          "id": "eyes-droopy",
+          "part": "eyes-droopy@1",
+          "name": "たれ目"
+        },
+        {
+          "id": "eyes-upturned",
+          "part": "eyes-upturned@1",
+          "name": "つり目"
+        },
+        {
+          "id": "eyes-sleepy",
+          "part": "eyes-sleepy@1",
+          "name": "ねむそう"
+        },
+        {
+          "id": "eyes-flat",
+          "part": "eyes-flat@1",
+          "name": "ジト目"
+        },
+        {
+          "id": "eyes-sharp",
+          "part": "eyes-sharp@1",
+          "name": "きりっ"
+        },
+        {
+          "id": "eyes-smile",
+          "part": "eyes-smile@1",
+          "name": "にっこり"
+        },
+        {
+          "id": "eyes-content",
+          "part": "eyes-content@1",
+          "name": "うっとり"
+        },
+        {
+          "id": "eyes-content-lash",
+          "part": "eyes-content-lash@1",
+          "name": "うっとりまつげ"
+        },
+        {
+          "id": "eyes-narrow",
+          "part": "eyes-narrow@1",
+          "name": "糸目"
+        },
+        {
+          "id": "eyes-squint",
+          "part": "eyes-squint@1",
+          "name": "ぎゅっ"
+        },
+        {
+          "id": "eyes-dizzy",
+          "part": "eyes-dizzy@1",
+          "name": "ぐるぐる"
+        },
+        {
+          "id": "eyes-square",
+          "part": "eyes-square@1",
+          "name": "ドット絵"
+        }
+      ]
+    },
+    {
+      "id": "brows",
+      "name": "眉",
+      "first": null,
+      "required": false,
+      "parts": [
+        {
+          "id": "brows-natural",
+          "part": "brows-natural@1",
+          "name": "ナチュラル"
+        },
+        {
+          "id": "brows-straight",
+          "part": "brows-straight@1",
+          "name": "まっすぐ"
+        },
+        {
+          "id": "brows-arch",
+          "part": "brows-arch@1",
+          "name": "アーチ"
+        },
+        {
+          "id": "brows-round",
+          "part": "brows-round@1",
+          "name": "まろ眉"
+        },
+        {
+          "id": "brows-thick",
+          "part": "brows-thick@1",
+          "name": "太眉"
+        },
+        {
+          "id": "brows-thin",
+          "part": "brows-thin@1",
+          "name": "細眉"
+        },
+        {
+          "id": "brows-worried",
+          "part": "brows-worried@1",
+          "name": "困り眉"
+        },
+        {
+          "id": "brows-angry",
+          "part": "brows-angry@1",
+          "name": "きりっ"
+        },
+        {
+          "id": "brows-short",
+          "part": "brows-short@1",
+          "name": "短め"
+        },
+        {
+          "id": "brows-sharp",
+          "part": "brows-sharp@1",
+          "name": "山形"
+        },
+        {
+          "id": "brows-long",
+          "part": "brows-long@1",
+          "name": "長め"
+        },
+        {
+          "id": "brows-soft",
+          "part": "brows-soft@1",
+          "name": "ふんわり"
+        },
+        {
+          "id": "brows-slit",
+          "part": "brows-slit@1",
+          "name": "ライン入り"
+        },
+        {
+          "id": "brows-wavy",
+          "part": "brows-wavy@1",
+          "name": "ゆるゆる"
+        }
+      ]
+    },
+    {
+      "id": "nose",
+      "name": "鼻",
+      "first": null,
+      "required": false,
+      "parts": [
+        {
+          "id": "nose-dot",
+          "part": "nose-dot@1",
+          "name": "点"
+        },
+        {
+          "id": "nose-button",
+          "part": "nose-button@1",
+          "name": "ちょこん"
+        },
+        {
+          "id": "nose-round",
+          "part": "nose-round@1",
+          "name": "だんご"
+        },
+        {
+          "id": "nose-wide",
+          "part": "nose-wide@1",
+          "name": "横広"
+        },
+        {
+          "id": "nose-nostrils",
+          "part": "nose-nostrils@1",
+          "name": "ぽちぽち"
+        },
+        {
+          "id": "nose-line",
+          "part": "nose-line@1",
+          "name": "くの字"
+        },
+        {
+          "id": "nose-curve",
+          "part": "nose-curve@1",
+          "name": "ゆみ形"
+        },
+        {
+          "id": "nose-blush",
+          "part": "nose-blush@1",
+          "name": "あかい鼻"
+        },
+        {
+          "id": "nose-heart",
+          "part": "nose-heart@1",
+          "name": "ハート"
+        },
+        {
+          "id": "nose-kitten",
+          "part": "nose-kitten@1",
+          "name": "こねこ"
+        },
+        {
+          "id": "nose-bear",
+          "part": "nose-bear@1",
+          "name": "くま"
+        },
+        {
+          "id": "nose-plaster",
+          "part": "nose-plaster@1",
+          "name": "ばんそうこう"
+        }
+      ]
+    },
+    {
+      "id": "mouth",
+      "name": "口",
+      "first": null,
+      "required": false,
+      "parts": [
+        {
+          "id": "mouth-smile",
+          "part": "mouth-smile@1",
+          "name": "ほほえみ"
+        },
+        {
+          "id": "mouth-tiny",
+          "part": "mouth-tiny@1",
+          "name": "ちょこん"
+        },
+        {
+          "id": "mouth-flat",
+          "part": "mouth-flat@1",
+          "name": "まっすぐ"
+        },
+        {
+          "id": "mouth-cat",
+          "part": "mouth-cat@1",
+          "name": "ねこ口"
+        },
+        {
+          "id": "mouth-cat-open",
+          "part": "mouth-cat-open@1",
+          "name": "ねこ口あーん"
+        },
+        {
+          "id": "mouth-open",
+          "part": "mouth-open@1",
+          "name": "わらう"
+        },
+        {
+          "id": "mouth-grin",
+          "part": "mouth-grin@1",
+          "name": "にかっ"
+        },
+        {
+          "id": "mouth-small-open",
+          "part": "mouth-small-open@1",
+          "name": "あ"
+        },
+        {
+          "id": "mouth-oh",
+          "part": "mouth-oh@1",
+          "name": "お"
+        },
+        {
+          "id": "mouth-pout",
+          "part": "mouth-pout@1",
+          "name": "への字"
+        },
+        {
+          "id": "mouth-smirk",
+          "part": "mouth-smirk@1",
+          "name": "にやり"
+        },
+        {
+          "id": "mouth-fang",
+          "part": "mouth-fang@1",
+          "name": "やえば"
+        },
+        {
+          "id": "mouth-tongue",
+          "part": "mouth-tongue@1",
+          "name": "ぺろ"
+        },
+        {
+          "id": "mouth-wavy",
+          "part": "mouth-wavy@1",
+          "name": "あわわ"
+        },
+        {
+          "id": "mouth-triangle",
+          "part": "mouth-triangle@1",
+          "name": "さんかく"
+        }
+      ]
+    },
+    {
+      "id": "cheeks",
+      "name": "ほお",
+      "first": "cheeks-oval@1",
+      "required": false,
+      "parts": [
+        {
+          "id": "cheeks-oval",
+          "part": "cheeks-oval@1",
+          "name": "だえん"
+        },
+        {
+          "id": "cheeks-round",
+          "part": "cheeks-round@1",
+          "name": "まる"
+        },
+        {
+          "id": "cheeks-large",
+          "part": "cheeks-large@1",
+          "name": "大きめ"
+        },
+        {
+          "id": "cheeks-small",
+          "part": "cheeks-small@1",
+          "name": "小さめ"
+        },
+        {
+          "id": "cheeks-heart",
+          "part": "cheeks-heart@1",
+          "name": "ハート"
+        },
+        {
+          "id": "cheeks-star",
+          "part": "cheeks-star@1",
+          "name": "ほし"
+        },
+        {
+          "id": "cheeks-lines",
+          "part": "cheeks-lines@1",
+          "name": "てれ"
+        },
+        {
+          "id": "cheeks-freckles",
+          "part": "cheeks-freckles@1",
+          "name": "そばかす"
+        },
+        {
+          "id": "cheeks-blush-freckles",
+          "part": "cheeks-blush-freckles@1",
+          "name": "ほおとそばかす"
+        },
+        {
+          "id": "cheeks-swirl",
+          "part": "cheeks-swirl@1",
+          "name": "うずまき"
+        },
+        {
+          "id": "cheeks-flower",
+          "part": "cheeks-flower@1",
+          "name": "はな"
+        },
+        {
+          "id": "cheeks-bandage",
+          "part": "cheeks-bandage@1",
+          "name": "ばんそうこう"
+        }
+      ]
+    }
+  ],
+  "colors": [
+    {
+      "id": "skin",
+      "name": "肌",
+      "slot": null,
+      "swatches": [
+        "#ffe8dc",
+        "#ffdecd",
+        "#f9cdb0",
+        "#f0c09c",
+        "#e0a878",
+        "#c98e60",
+        "#ad7349",
+        "#8c5a3a",
+        "#6d432c",
+        "#4f3022",
+        "#bfe3cf",
+        "#bcd9f0"
+      ]
+    },
+    {
+      "id": "hair",
+      "name": "髪",
+      "slot": "hair",
+      "swatches": [
+        "#322d2e",
+        "#5a4238",
+        "#7d5236",
+        "#94522f",
+        "#c96a30",
+        "#e3b45c",
+        "#f0e2c4",
+        "#c5c9d1",
+        "#b23a3a",
+        "#f09db5",
+        "#8567b8",
+        "#4a78bd",
+        "#3f9c98",
+        "#6d9d57"
+      ]
+    },
+    {
+      "id": "brow",
+      "name": "眉",
+      "slot": "brows",
+      "swatches": [
+        "#322d2e",
+        "#5a4238",
+        "#7d5236",
+        "#94522f",
+        "#c96a30",
+        "#e3b45c",
+        "#f0e2c4",
+        "#c5c9d1",
+        "#b23a3a",
+        "#f09db5",
+        "#8567b8",
+        "#4a78bd",
+        "#3f9c98",
+        "#6d9d57"
+      ]
+    },
+    {
+      "id": "iris",
+      "name": "瞳",
+      "slot": "eyes",
+      "swatches": [
+        "#110f10",
+        "#8a5a3c",
+        "#96703a",
+        "#d18f2e",
+        "#4f9a62",
+        "#2f9a9c",
+        "#3f7fd0",
+        "#6cb8ea",
+        "#8a62c9",
+        "#e0709a",
+        "#c23c3c",
+        "#7d8794"
+      ]
+    },
+    {
+      "id": "cheek",
+      "name": "ほお",
+      "slot": "cheeks",
+      "swatches": [
+        "#f68b89",
+        "#ff9d97",
+        "#ffb59a",
+        "#f58aa8",
+        "#e87a7a",
+        "#c96a5c",
+        "#d9a0e0"
+      ]
+    },
+    {
+      "id": "mouth",
+      "name": "口の線",
+      "slot": "mouth",
+      "swatches": [
+        "#8a4038",
+        "#2a2224",
+        "#b8504a",
+        "#c65a78"
+      ]
+    }
+  ],
+  "faces": [
+    {
+      "name": "ふつう",
+      "morphs": {}
+    },
+    {
+      "name": "まる",
+      "morphs": {
+        "faceWidth": 0.3,
+        "faceLength": 0.2,
+        "jawWidth": 0.1,
+        "chinPoint": 0.3,
+        "cheekFull": 0.4
+      }
+    },
+    {
+      "name": "たまご",
+      "morphs": {
+        "faceWidth": -0.5,
+        "faceLength": 0.55,
+        "jawWidth": -0.1
+      }
+    },
+    {
+      "name": "おもなが",
+      "morphs": {
+        "faceWidth": -0.8,
+        "faceLength": 1,
+        "crownHeight": 0.3,
+        "cheekFull": -0.3
+      }
+    },
+    {
+      "name": "ひろめ",
+      "morphs": {
+        "faceWidth": 0.9,
+        "faceLength": -0.2,
+        "crownHeight": -0.3,
+        "jawWidth": 0.3
+      }
+    },
+    {
+      "name": "しかく",
+      "morphs": {
+        "jawWidth": 1,
+        "faceWidth": -0.25,
+        "faceLength": 0.35,
+        "cheekFull": -0.4
+      }
+    },
+    {
+      "name": "ハート形",
+      "morphs": {
+        "jawWidth": -0.5,
+        "chinPoint": 0.7,
+        "cheekFull": 0.4,
+        "faceWidth": 0.1
+      }
+    },
+    {
+      "name": "シャープ",
+      "morphs": {
+        "jawWidth": -0.6,
+        "chinPoint": 0.7,
+        "cheekFull": -0.3,
+        "faceWidth": -0.45,
+        "faceLength": 0.4
+      }
+    },
+    {
+      "name": "赤ちゃん",
+      "morphs": {
+        "faceLength": -0.3,
+        "cheekFull": 0.8,
+        "jawWidth": 0.3,
+        "crownHeight": 0.5,
+        "earSize": -0.5,
+        "eyeSize": 0.3,
+        "eyeHeight": -0.4
+      }
+    },
+    {
+      "name": "ふっくら",
+      "morphs": {
+        "cheekFull": 1,
+        "jawWidth": 0.4,
+        "faceWidth": 0.4,
+        "faceLength": 0.2
+      }
+    },
+    {
+      "name": "頭たかめ",
+      "morphs": {
+        "crownHeight": 1,
+        "faceWidth": -0.35,
+        "jawWidth": 0.2
+      }
+    },
+    {
+      "name": "ひらたい",
+      "morphs": {
+        "crownHeight": -0.8,
+        "faceLength": -0.5,
+        "faceWidth": 0.4,
+        "jawWidth": 0.6
+      }
+    },
+    {
+      "name": "大きな耳",
+      "morphs": {
+        "earSize": 1,
+        "faceWidth": -0.3,
+        "chinPoint": 0.3
+      }
+    },
+    {
+      "name": "エルフ",
+      "morphs": {
+        "earPoint": 1,
+        "earSize": 0.35,
+        "faceWidth": -0.45,
+        "chinPoint": 0.7,
+        "jawWidth": -0.25,
+        "faceLength": 0.2
+      }
+    }
+  ]
+}

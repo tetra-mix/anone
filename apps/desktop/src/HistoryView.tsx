@@ -1,6 +1,6 @@
 import type { Turn } from '@anone/contracts'
 import { useLayoutEffect, useRef } from 'react'
-import { host, useAction, useHost } from './host.ts'
+import { type Snapshot, host, useAction, useHost } from './host.ts'
 import { Name, PinIcon, Problem, useEscape } from './ui.tsx'
 
 const SAID = 'w-fit max-w-[85%] rounded-2xl px-4 py-2 font-bold break-words whitespace-pre-wrap'
@@ -12,27 +12,32 @@ export function HistoryView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const mascotId = useHost('chat', host.chatWith)
   useEscape(close)
-  const state = snapshot?.state
-  if (!snapshot || !state || !mascotId) return null
+  return snapshot && mascotId && <History snapshot={snapshot} mascotId={mascotId} />
+}
 
+export function History({ snapshot, mascotId }: { snapshot: Snapshot; mascotId: string }) {
+  const { state } = snapshot
+  if (!state) return null
   const visit = state.visits.find((v) => v.mascotId === mascotId && v.hostId === state.me.userId && v.state === 'active')
   const isOwn = mascotId === state.me.mascotId
   const worn = isOwn && state.memories.find((m) => m.ownerId === state.me.userId && m.worn)
   const turns = snapshot.turns[mascotId] ?? []
+  const says = isOwn ? 'border-say-own-edge bg-say-own' : 'border-say-guest-edge bg-say-guest'
   const name = isOwn ? state.me.mascotName : visit?.mascotName
   if (!snapshot.here.includes(mascotId) || !name) return <p className="h-full bg-paper p-4">いまは留守です</p>
   return (
     <main className="flex h-full flex-col bg-paper">
-      <h1 className="border-b-2 border-ink px-4 py-3">
+      <h1 className="border-b-2 border-head-edge bg-head px-4 py-3">
         <Name guest={!isOwn}>{name}</Name>
       </h1>
       <Lines
         turns={turns}
+        says={says}
         opening={
           <>
             <p className="text-xs">{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</p>
             {visit?.note && (
-              <p className={`${SAID} border-2 border-ink`}>
+              <p className={`${SAID} border-2 text-on-say ${says}`}>
                 {visit.ownerName}から「{visit.note}」
               </p>
             )}
@@ -62,7 +67,7 @@ function Clear({ mascotId }: { mascotId: string }) {
   )
 }
 
-function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) {
+function Lines({ turns, says, opening }: { turns: Turn[]; says: string; opening: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
   // Someone who scrolled up is reading. The new line waits below.
@@ -80,12 +85,12 @@ function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) 
       {opening}
       {turns.map((turn) => (
         <div key={turn.id} className="space-y-2">
-          <p className={`${SAID} ml-auto bg-ink text-paper`}>
+          <p className={`${SAID} ml-auto bg-said text-on-said`}>
             {turn.prompt}
           </p>
           <p
             aria-live={turn.status === 'pending' ? 'off' : 'polite'}
-            className={`${SAID} border-2 border-ink`}
+            className={`${SAID} border-2 text-on-say ${says}`}
           >
             {turn.status === 'failed' ? '返事できなかった…' : turn.answer || '…'}
           </p>

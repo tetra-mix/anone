@@ -1,0 +1,306 @@
+import './setup.ts'
+import { PINS } from '@anone/contracts'
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Bubble, type Tail } from '../src/BubbleView.tsx'
+import { Dressing } from '../src/Dressing.tsx'
+import { History } from '../src/HistoryView.tsx'
+import { Card, FriendCard, House, Invites, Join, Page, PinCard, Rejected, VisitCard } from '../src/HomeView.tsx'
+import type { Snapshot, Wardrobe } from '../src/host.ts'
+import { Button, Field, Name, PIN_NAMES, PinIcon, Problem } from '../src/ui.tsx'
+import drawings from './made/desktop.json'
+import front from './made/front.png'
+import toLeft from './made/to-left.png'
+import toRight from './made/to-right.png'
+import wardrobe from './made/wardrobe.json'
+import { aki, coming, given, going, pin, snapshot, state, visited } from './sample.ts'
+import './style.css'
+
+const OPTIONS = { a: 'A ソーダ', b: 'B フルーツ', c: 'C よふかし' }
+const WALLS = { light: '#e9e4da', dark: '#35424a' }
+type Wall = keyof typeof WALLS
+
+const SECTIONS = {
+  colors: '色',
+  desktop: '机の上',
+  write: '話しかける',
+  history: '前の話',
+  home: '家',
+  dressing: '着せ替え',
+  basics: 'ボタンと入力',
+}
+
+function Gallery() {
+  const [option, setOption] = useState<keyof typeof OPTIONS>('a')
+  const [wall, setWall] = useState<Wall>('light')
+  const choose = (next: typeof option) => {
+    document.documentElement.dataset.option = next
+    setOption(next)
+  }
+  return (
+    <>
+      <div className="sticky top-0 z-20 border-b-2 border-ink bg-paper">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+          <h1 className="text-lg font-bold max-sm:sr-only">anoneのUI部品</h1>
+          <Choose name="色の案" all={OPTIONS} now={option} choose={choose} />
+        </div>
+      </div>
+      <main className="mx-auto max-w-6xl space-y-14 px-4 pt-6 pb-20">
+        <nav className="flex flex-wrap gap-x-5 gap-y-1 font-bold underline">
+          {Object.entries(SECTIONS).map(([id, name]) => (
+            <a key={id} href={`#${id}`} className="py-1">
+              {name}
+            </a>
+          ))}
+        </nav>
+
+        <Section id="colors">
+          <Colors key={option} />
+        </Section>
+
+        <Section id="desktop" aside={<Choose name="背景" all={{ light: '明るい背景', dark: '暗い背景' }} now={wall} choose={setWall} />}>
+          <Grid>
+            <Desk wall={wall} title="ふだん" drawing="own" own={front} />
+            <Desk wall={wall} title="ピンをつけている" drawing="pin" own={front} />
+            <Desk wall={wall} title="自分の子が話す" drawing="own-says" own={toLeft} guest={toRight} />
+            <Desk wall={wall} title="友達の子が話す" drawing="guest-says" own={toLeft} guest={toRight} />
+            <Desk wall={wall} title="長い返事" drawing="long" own={front} />
+            <Desk wall={wall} title="遊びに来たい知らせ" drawing="wants-to-come" own={front} />
+            <Desk wall={wall} title="呼ばれた知らせ" drawing="invited" own={front} />
+            <Desk wall={wall} title="移動中" drawing="moving" />
+            <Desk wall={wall} title="おでかけ中" drawing="away" />
+          </Grid>
+        </Section>
+
+        <Section id="write">
+          <Grid>
+            <Writing wall={wall} title="はじめて来た友達の子" snapshot={visited} mascotId={aki.mascotId} side="left" />
+            <Writing wall={wall} title="おみやげを渡したあと" snapshot={given} mascotId={aki.mascotId} side="left" />
+            <Writing wall={wall} title="自分の子" snapshot={snapshot} mascotId={state.me.mascotId} side="right" />
+            <Writing wall={wall} title="つながらないとき" snapshot={{ ...visited, online: false }} mascotId={aki.mascotId} side="above" />
+          </Grid>
+        </Section>
+
+        <Section id="history">
+          <Grid>
+            <Window title="自分の子" height={440}>
+              <History snapshot={snapshot} mascotId={state.me.mascotId} />
+            </Window>
+            <Window title="友達の子" height={440}>
+              <History snapshot={visited} mascotId={aki.mascotId} />
+            </Window>
+            <Window title="まだ話していない" height={440}>
+              <History snapshot={{ ...snapshot, turns: {} }} mascotId={state.me.mascotId} />
+            </Window>
+          </Grid>
+        </Section>
+
+        <Section id="home">
+          <Grid wide>
+            <Window title="家" height={640}>
+              <House snapshot={snapshot} state={state} />
+            </Window>
+            <Window title="はじめて開いたとき" height={640}>
+              <Join />
+            </Window>
+            <Window title="登録が見つからない" height={220}>
+              <Rejected />
+            </Window>
+            <Window title="アプリが古い" height={220}>
+              <Page>アプリを更新してください</Page>
+            </Window>
+          </Grid>
+          <Grid>
+            <Part title="来たがっている">
+              <VisitCard visit={{ ...coming, state: 'requested', hostOk: false }} state={state} />
+            </Part>
+            <Part title="呼ばれている">
+              <VisitCard visit={{ ...going, startedBy: 'host', state: 'requested', ownerOk: false }} state={state} />
+            </Part>
+            <Part title="返事を待っている">
+              <VisitCard visit={{ ...going, state: 'requested', hostOk: false }} state={state} />
+            </Part>
+            <Part title="来ている">
+              <VisitCard visit={coming} state={state} />
+            </Part>
+            <Part title="行っている">
+              <VisitCard visit={going} state={state} />
+            </Part>
+            <Part title="帰り道">
+              <VisitCard visit={{ ...going, state: 'returning' }} state={state} />
+            </Part>
+            <Part title="友達">
+              <FriendCard friend={aki} state={{ ...state, visits: [] }} />
+            </Part>
+            <Part title="招待">
+              <Invites first={false} />
+            </Part>
+            <Part title="もらったピン">
+              <PinCard memory={pin} />
+              <PinCard memory={{ ...pin, pin: 'coffee', worn: false }} />
+            </Part>
+          </Grid>
+        </Section>
+
+        <Section id="dressing">
+          <Grid wide>
+            <Window title="着せ替え" height={640}>
+              <Page title={`${state.me.mascotName}の着せ替え`}>
+                <Dressing wardrobe={wardrobe as Wardrobe} me={state.me} done={() => {}} />
+              </Page>
+            </Window>
+          </Grid>
+        </Section>
+
+        <Section id="basics">
+          <Grid>
+            <Part title="ボタン">
+              <div className="flex flex-wrap gap-2">
+                <Button primary>いいよ</Button>
+                <Button>今回はなし</Button>
+                <Button primary disabled>
+                  押せない
+                </Button>
+                <Button disabled>押せない</Button>
+              </div>
+            </Part>
+            <Part title="入力欄">
+              <Field label="あなたの名前" hint="友達に見えます" defaultValue="レン" />
+              <Field label="招待コード" />
+            </Part>
+            <Part title="困ったとき">
+              <Problem text="このコードは使えません" />
+            </Part>
+            <Part title="名札">
+              <div className="flex flex-wrap gap-2">
+                <Name>ポポ</Name>
+                <Name guest>アキのミモ</Name>
+              </div>
+            </Part>
+            <Part title="ピン">
+              <div className="flex flex-wrap gap-4">
+                {PINS.map((each) => (
+                  <span key={each} className="flex items-center gap-2 text-sm">
+                    <PinIcon pin={each} size={36} />
+                    {PIN_NAMES[each]}
+                  </span>
+                ))}
+              </div>
+            </Part>
+            <Part title="カード">
+              <Card>
+                <p>まとまりをひとつ入れる枠</p>
+              </Card>
+            </Part>
+          </Grid>
+        </Section>
+      </main>
+    </>
+  )
+}
+
+interface ChooseProps<T extends string> {
+  name: string
+  all: Record<T, string>
+  now: T
+  choose: (next: T) => void
+}
+
+const Choose = <T extends string>({ name, all, now, choose }: ChooseProps<T>) => (
+  <div role="group" aria-label={name} className="flex flex-wrap gap-1.5">
+    {(Object.entries(all) as [T, string][]).map(([key, label]) => (
+      <Button key={key} aria-pressed={now === key} primary={now === key} onClick={() => choose(key)}>
+        {label}
+      </Button>
+    ))}
+  </div>
+)
+
+const Section = ({ id, aside, children }: { id: keyof typeof SECTIONS; aside?: React.ReactNode; children: React.ReactNode }) => (
+  <section id={id} className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl font-bold">{SECTIONS[id]}</h2>
+      {aside}
+    </div>
+    {children}
+  </section>
+)
+
+const Grid = ({ wide, children }: { wide?: boolean; children: React.ReactNode }) => (
+  <div className={`grid items-start gap-6 ${wide ? 'lg:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>{children}</div>
+)
+
+const Part = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <div className="min-w-0 space-y-2">
+    <h3 className="text-sm">{title}</h3>
+    {children}
+  </div>
+)
+
+const Window = ({ title, height, children }: { title: string; height: number; children: React.ReactNode }) => (
+  <Part title={title}>
+    <div className="overflow-hidden rounded-xl shadow-[0_0_0_1px_#0003,0_6px_20px_#0002]" style={{ height }}>
+      {children}
+    </div>
+  </Part>
+)
+
+interface DeskProps {
+  title: string
+  wall: Wall
+  drawing: keyof typeof drawings
+  own?: string
+  guest?: string
+}
+
+/** The window of the mascots. The heads are where artist.rs puts them. */
+const Desk = ({ title, wall, drawing, own, guest }: DeskProps) => (
+  <Part title={title}>
+    <svg viewBox="0 0 330 280" role="img" aria-label={title} className="block w-full rounded-xl" style={{ background: WALLS[wall] }}>
+      {guest && <image href={guest} x="0" y="96" width="166" height="166" />}
+      {own && <image href={own} x="164" y="96" width="166" height="166" />}
+      <g dangerouslySetInnerHTML={{ __html: drawings[drawing] }} />
+    </svg>
+  </Part>
+)
+
+interface WritingProps {
+  title: string
+  wall: Wall
+  snapshot: Snapshot
+  mascotId: string
+  side: Tail['side']
+}
+
+const Writing = ({ title, wall, snapshot, mascotId, side }: WritingProps) => (
+  <Part title={title}>
+    <div className="rounded-xl p-6" style={{ background: WALLS[wall] }}>
+      <Bubble snapshot={snapshot} mascotId={mascotId} tail={{ side, at: 130 }} />
+    </div>
+  </Part>
+)
+
+const COLORS = {
+  paper: '地',
+  ink: '文字と線',
+  own: '自分の子',
+  guest: '友達の子',
+  gift: 'ピンと知らせ',
+}
+
+function Colors() {
+  const values = getComputedStyle(document.documentElement)
+  return (
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      {Object.entries(COLORS).map(([name, use]) => (
+        <li key={name}>
+          <div className="h-20 rounded-xl border-2 border-ink" style={{ background: `var(--color-${name})` }} />
+          <p className="mt-1.5 font-bold">{use}</p>
+          <p className="text-sm">{values.getPropertyValue(`--color-${name}`)}</p>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<Gallery />)

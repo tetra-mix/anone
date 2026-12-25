@@ -1,10 +1,10 @@
 import { PINS, type Visit } from '@anone/contracts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { host, useAction, useHost } from './host.ts'
+import { type Snapshot, host, useAction, useHost } from './host.ts'
 import { PIN_NAMES, PinIcon, useEscape } from './ui.tsx'
 
 /** Where the mascot is from here. */
-interface Tail {
+export interface Tail {
   side: 'above' | 'left' | 'right'
   /** From the left in pixels, for the one above. */
   at: number
@@ -18,8 +18,12 @@ export function BubbleView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const mascotId = useHost('chat', host.chatWith)
   const tail = useHost<Tail>('tail', never)
-  const box = useFittingWindow()
   useEscape(close)
+  return <Bubble snapshot={snapshot} mascotId={mascotId} tail={tail} />
+}
+
+export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null; mascotId: string | null; tail: Tail | null }) {
+  const box = useFittingWindow()
   const state = snapshot?.state
   const visit = state?.visits.find((v) => v.mascotId === mascotId && v.hostId === state.me.userId && v.state === 'active')
   const name = mascotId === state?.me.mascotId ? state?.me.mascotName : visit?.mascotName
@@ -120,7 +124,7 @@ function Writing({ mascotId, name, here, online }: { mascotId: string; name: str
         readOnly={busy}
         aria-label={`${name}に話しかける。Enterで送る`}
         placeholder={`${name}に話しかける`}
-        className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent outline-0! placeholder:text-ink/70"
+        className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent outline-0! placeholder:text-on-write/70"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           // WebKit ends the composition before the Enter that did it, and marks that key with 229.

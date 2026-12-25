@@ -24,16 +24,16 @@ body {
   --tail: 10px;
   position: relative;
   padding: 10px 12px 10px 15px;
-  border: 2px solid var(--color-ink);
+  border: 2px solid var(--color-write-edge);
   border-radius: 16px;
-  @apply bg-paper text-[14px] font-bold;
+  @apply bg-write text-[14px] font-bold text-on-write;
 }
 .bubble::after {
   content: '';
   position: absolute;
   width: 12px;
   height: 12px;
-  border: solid var(--color-ink);
+  border: solid var(--color-write-edge);
   border-width: 2px 2px 0 0;
   background: inherit;
 }
