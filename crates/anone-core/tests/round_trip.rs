@@ -1,6 +1,6 @@
 //! Two PCs and a real server. `pnpm test:e2e` starts the server and runs this.
 
-use anone_core::{Actor, Api, Engine, Entrance, Place, Scene, Stage, View, types::*};
+use anone_core::{Actor, Api, Engine, Entrance, Error, Place, Scene, Stage, View, types::*};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -87,11 +87,30 @@ async fn a_visit_a_pin_and_home_again() {
     let code = std::env::var("ANONE_E2E_CODE").expect("ANONE_E2E_CODE");
     let screens = Screens::default();
 
-    let account = Api::join(&server, "アキ", "ミモ", &code).await.unwrap();
+    let new = |name: &str, mascot_name: &str, code: &str| {
+        let Account { token, mascot_id, .. } = Account::new(Uuid::new_v4());
+        NewAccount {
+            token,
+            mascot_id,
+            name: name.into(),
+            mascot_name: mascot_name.into(),
+            look: None,
+            code: code.into(),
+        }
+    };
+    let aki = new("アキ", "ミモ", &code);
+    assert!(matches!(Api::check_code(&server, "wrong").await, Err(Error::Refused(ErrorCode::BadCode))));
+    Api::check_code(&server, &code).await.unwrap();
+    let account = Api::join(&server, &aki).await.unwrap();
+    assert_eq!((&account.token, account.mascot_id), (&aki.token, aki.mascot_id));
     let aki = Pc::start("aki", &server, &account, &screens);
     aki.sees("Mimo", |pc, view| view.online && pc.actor(Place::Own).is_some()).await;
     let invite = aki.engine.api().create_invite().await.unwrap();
-    let ren_account = Api::join(&server, "レン", "ポポ", &invite.code).await.unwrap();
+    let ren_account = new("レン", "ポポ", &invite.code);
+    let first = Api::join(&server, &ren_account).await.unwrap();
+    // As if the answer had been lost.
+    let ren_account = Api::join(&server, &ren_account).await.unwrap();
+    assert!(first == ren_account);
     let ren = Pc::start("ren", &server, &ren_account, &screens);
     ren.sees("Popo", |pc, view| view.online && pc.actor(Place::Own).is_some()).await;
     aki.sees("Ren", |_, view| view.state.as_ref().unwrap().friends.len() == 1).await;
@@ -115,6 +134,9 @@ async fn a_visit_a_pin_and_home_again() {
     ren.sees("the pin", |pc, _| pc.actor(Place::Guest).unwrap().pin == Some(Pin::PaperPlane)).await;
     let heard = format!("{:?}", *aki.engine.view().borrow());
     assert!(!heard.contains("飛行機どうなった") && !heard.contains("PaperPlane"), "{heard}");
+
+    // What Ren does with Mimo is kept, also when Mimo has just left.
+    ren.engine.lived(aki.mascot, Deed::Stroke).await;
 
     // Home again, with the pin.
     aki.acts(VisitAction::Recall).await;

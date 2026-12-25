@@ -25,6 +25,7 @@ enum Input {
     Turn(Turn),
     ForgetTurns(Uuid),
     Attend(Uuid),
+    Lived(Uuid, Deed),
     Stop(oneshot::Sender<()>),
 }
 
@@ -65,6 +66,7 @@ impl Engine {
         let epoch = epoch.await.ok().flatten().ok_or(Error::Refused(ErrorCode::LeaseLost))?;
         let turn = self.api.say(&SendTurn { id: Uuid::new_v4(), mascot_id, epoch, text }).await?;
         let _ = self.input.send(Input::Turn(turn.clone())).await;
+        self.lived(mascot_id, Deed::Talk).await;
         Ok(turn)
     }
 
@@ -77,6 +79,11 @@ impl Engine {
     /// The person turns to a mascot.
     pub async fn attend(&self, mascot: Uuid) {
         let _ = self.input.send(Input::Attend(mascot)).await;
+    }
+
+    /// Something has happened to a mascot that is here.
+    pub async fn lived(&self, mascot: Uuid, deed: Deed) {
+        let _ = self.input.send(Input::Lived(mascot, deed)).await;
     }
 
     /// Hides everything and sends the guest home. Takes a second at most: what the server does not hear now, it finds out
@@ -141,6 +148,7 @@ async fn run(
                 Some(Input::Epoch(mascot, reply)) => { let _ = reply.send(core.epoch(mascot)); }
                 Some(Input::Turn(turn)) => core.turn_changed(turn),
                 Some(Input::ForgetTurns(mascot)) => core.forget_turns(mascot),
+                Some(Input::Lived(mascot, deed)) => core.lived(mascot, deed, clock::now()),
                 Some(Input::Attend(mascot)) => core.attend(mascot, unix_now()),
                 Some(Input::Stop(done)) => {
                     stage.show(&Scene::default());
@@ -172,10 +180,19 @@ async fn ask(api: &Api, job: Job) -> Result<Answer, Error> {
             Answer::Visit
         }
         Job::Turns { mascot } => Answer::Turns(api.turns(mascot).await?),
+        Job::Lived { mascot, epoch, deeds } => {
+            api.lived(mascot, &Lived { epoch, deeds }).await?;
+            Answer::Lived
+        }
     })
 }
 
 async fn say_goodbye(api: &Api, core: &Core) {
+    let lived = async {
+        for (mascot, lived) in core.untold() {
+            let _ = api.lived(mascot, &lived).await;
+        }
+    };
     let guest = async {
         if let Some(visit) = core.guest() {
             let _ = api.act(visit.mascot_id, visit.id, VisitAction::Dismiss).await;
@@ -190,5 +207,5 @@ async fn say_goodbye(api: &Api, core: &Core) {
             let _ = api.release(mascot, epoch).await;
         }
     };
-    tokio::join!(guest, own);
+    tokio::join!(lived, guest, own);
 }

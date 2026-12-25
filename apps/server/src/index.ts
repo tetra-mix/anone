@@ -72,31 +72,55 @@ const myHome = (c: C) => homeOf(c.env, c.var.me.userId)
 
 app.get('/health', (c) => c.json({ protocol: contracts.PROTOCOL }))
 
-app.post('/v1/accounts', async (c) => {
-  const { name, mascotName, code } = await read(c, contracts.createAccount)
-  const me: Person = { userId: crypto.randomUUID(), name, mascotId: crypto.randomUUID(), mascotName, look: null }
-  const token = makeCode(me.userId)
-  const inviterId = homeIdOf(code)
-  if (!inviterId && !(c.env.SIGNUP_CODE && (await sameSecret(code, c.env.SIGNUP_CODE)))) throw new Refusal('BAD_CODE')
+/** Codes are long, but the operator chooses one of them. The address is only counted, and never kept. */
+async function limitTries(c: C) {
+  const { success } = await c.env.CODE_TRIES.limit({ key: c.req.header('cf-connecting-ip') ?? 'unknown' })
+  if (!success) throw new Refusal('TOO_MANY')
+}
 
-  const home = homeOf(c.env, me.userId)
+const isOperators = async (c: C, code: string) => !!c.env.SIGNUP_CODE && (await sameSecret(code, c.env.SIGNUP_CODE))
+
+// It says no more than that: not whose code it is, and not why one does not work.
+app.post('/v1/codes/check', async (c) => {
+  const { code } = await read(c, contracts.checkCode)
+  await limitTries(c)
+  const inviterId = homeIdOf(code)
+  const works = inviterId ? await homeOf(c.env, inviterId).offers(code) : await isOperators(c, code)
+  if (!works) throw new Refusal('BAD_CODE')
+  return c.json(null)
+})
+
+// Any step may be the last one that happens. The app then asks again with the same IDs, and this goes on from there.
+app.post('/v1/accounts', async (c) => {
+  const { token, mascotId, name, mascotName, look, code } = await read(c, contracts.createAccount)
+  await limitTries(c)
+  const userId = homeIdOf(token)
+  if (!userId) throw new Refusal('INVALID')
+  const account = { token, userId, mascotId } satisfies contracts.Account
+  const home = homeOf(c.env, userId)
+  const vacancy = await home.vacancy(token)
+  if (vacancy === 'taken') throw new Refusal('CONFLICT')
+  if (vacancy === 'mine') return c.json(account, 201)
+  const inviterId = homeIdOf(code)
+  if (!inviterId && !(await isOperators(c, code))) throw new Refusal('BAD_CODE')
+
+  const me: Person = { userId, name, mascotId, mascotName, look }
   await home.init(me, token)
+  const mascot = mascotOf(c.env, mascotId)
+  if (!(await mascot.init({ mascotId, mascotName, look, ownerId: userId, ownerName: name }))) {
+    await home.discard()
+    throw new Refusal('CONFLICT')
+  }
   if (inviterId) {
     const inviter = await homeOf(c.env, inviterId).welcome(code, me)
     if (!inviter) {
-      await home.discard()
+      if (await home.discard()) await mascot.discard(userId)
       throw new Refusal('BAD_CODE')
     }
     await home.addFriend(inviter)
   }
-  await mascotOf(c.env, me.mascotId).init({
-    mascotId: me.mascotId,
-    mascotName: me.mascotName,
-    look: me.look,
-    ownerId: me.userId,
-    ownerName: me.name,
-  })
-  return c.json({ token, userId: me.userId, mascotId: me.mascotId } satisfies contracts.Account, 201)
+  await home.settle()
+  return c.json(account, 201)
 })
 
 app.use('/v1/*', async (c, next) => {
@@ -155,6 +179,10 @@ app.post('/v1/mascots/:mascot/visits/:visit/actions', async (c) => {
 app.put('/v1/mascots/:mascot/visits/:visit/pin', async (c) => {
   const { pin } = await read(c, contracts.givePin)
   return c.json(unwrap(await mascot(c).give(c.var.me.userId, param(c, 'visit'), pin)))
+})
+app.put('/v1/mascots/:mascot/lived', async (c) => {
+  const { epoch, deeds } = await read(c, contracts.lived)
+  return c.json(unwrap(await mascot(c).lived(c.var.me.userId, epoch, deeds)))
 })
 app.post('/v1/mascots/:mascot/lease/claim', async (c) => c.json(unwrap(await mascot(c).claim(c.var.me.userId))))
 app.post('/v1/mascots/:mascot/lease/renew', async (c) => {

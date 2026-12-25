@@ -91,6 +91,89 @@ impl Look {
     }
 }
 
+/// What has become of a mascot since it was born. What it was born with follows from its ID.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Nature {
+    pub shifts: Shifts,
+    /// The oldest first.
+    pub habits: Vec<Habit>,
+}
+
+/// How far each of the Big Five has moved, from -15 to 15.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shifts {
+    pub extraversion: i8,
+    pub openness: i8,
+    pub agreeableness: i8,
+    pub neuroticism: i8,
+    pub conscientiousness: i8,
+}
+
+/// What a mascot does every time that something happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Habit {
+    /// Turns away from someone new, and steals a glance now and then.
+    ShyOfStrangers,
+    /// Walks a little before it goes to rest.
+    WalkBeforeBed,
+    /// Stiffens when it is stroked, and turns only then.
+    Freeze,
+    /// Looks up when the stroking stops.
+    LookUp,
+    /// Looks round where it has been put.
+    LookRound,
+    /// Goes on dreaming for a while after a rest.
+    SlowToWake,
+    /// Goes on looking at the person when a chat is over.
+    Linger,
+    /// Looks at the place of a guest that has just left.
+    LookAfter,
+}
+
+/// Something that leaves a trace in a mascot when it happens day after day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deed {
+    Stroke,
+    /// It was touched when it had enough.
+    Bother,
+    Play,
+    Talk,
+    /// The person has put it somewhere else.
+    Move,
+}
+
+/// How often each of them has happened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Deeds {
+    pub strokes: u32,
+    pub bothers: u32,
+    pub plays: u32,
+    pub talks: u32,
+    pub moves: u32,
+}
+
+impl Deeds {
+    pub fn add(&mut self, deed: Deed) {
+        let count = match deed {
+            Deed::Stroke => &mut self.strokes,
+            Deed::Bother => &mut self.bothers,
+            Deed::Play => &mut self.plays,
+            Deed::Talk => &mut self.talks,
+            Deed::Move => &mut self.moves,
+        };
+        // The server takes no more than this.
+        *count = (*count + 1).min(100_000);
+    }
+}
+
+/// All that has happened to a mascot since this PC got the lease with this epoch.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lived {
+    pub epoch: u64,
+    pub deeds: Deeds,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Material {
     pub color: String,
@@ -104,6 +187,7 @@ pub struct Visit {
     pub mascot_name: String,
     /// None is the look that everyone starts with.
     pub look: Option<Look>,
+    pub nature: Nature,
     pub owner_id: Uuid,
     pub owner_name: String,
     pub host_id: Uuid,
@@ -152,6 +236,7 @@ pub struct Me {
     pub mascot_id: Uuid,
     pub mascot_name: String,
     pub look: Option<Look>,
+    pub nature: Nature,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -198,12 +283,34 @@ pub enum Event {
     Turn { turn: Turn },
 }
 
+/// Someone who starts, with a mascot that has lived on this PC only so far. The PC makes the token and the ID of the mascot, so
+/// that the same request again is the same account.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewAccount {
+    pub token: String,
+    pub mascot_id: Uuid,
+    pub name: String,
+    pub mascot_name: String,
+    pub look: Option<Look>,
+    /// A friend's invite or the operator's code.
+    pub code: String,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
     pub token: String,
     pub user_id: Uuid,
     pub mascot_id: Uuid,
+}
+
+impl Account {
+    /// For someone who is not registered yet. The IDs and the secret are random.
+    pub fn new(mascot_id: Uuid) -> Self {
+        let user_id = Uuid::new_v4();
+        Self { token: format!("{user_id}.{}", Uuid::new_v4().simple()), user_id, mascot_id }
+    }
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -291,5 +398,7 @@ mod tests {
         round_trip::<Lease>(fixture!("lease"));
         round_trip::<ApiError>(fixture!("error"));
         round_trip::<RequestVisit>(fixture!("request_visit"));
+        round_trip::<NewAccount>(fixture!("new_account"));
+        round_trip::<Lived>(fixture!("lived"));
     }
 }

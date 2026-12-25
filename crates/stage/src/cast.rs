@@ -159,10 +159,12 @@ mod tests {
             place,
             name: "ミモ".into(),
             look: None,
+            nature: Default::default(),
             owner_name: None,
             leaves_at: None,
             pin: None,
             thinking: false,
+            asleep: false,
             says: None,
             cue: None,
         }

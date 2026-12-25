@@ -13,6 +13,8 @@ use uuid::Uuid;
 /// The mascot is hidden this much before the server thinks that the lease has ended.
 const MARGIN: Duration = Duration::from_millis(500);
 const RETRY: Duration = Duration::from_secs(3);
+/// How often the server hears what has happened to a mascot. Not more often, because it need not know when exactly.
+const TELL_EVERY: Duration = Duration::from_secs(60 * 60);
 const UNANSWERED: &str = "ごめん、返事できないみたい";
 const MAX_TURNS: usize = 50;
 
@@ -24,6 +26,7 @@ pub enum Job {
     Renew { mascot: Uuid, epoch: u64 },
     Report { mascot: Uuid, visit: Uuid, action: VisitAction },
     Turns { mascot: Uuid },
+    Lived { mascot: Uuid, epoch: u64, deeds: Deeds },
 }
 
 #[derive(Clone, Debug)]
@@ -32,6 +35,7 @@ pub enum Answer {
     Lease(Lease),
     Visit,
     Turns(Vec<Turn>),
+    Lived,
 }
 
 /// What the windows show. Everything in it may be seen by the person at this PC.
@@ -53,6 +57,16 @@ struct Held {
     epoch: u64,
     until: Duration,
     renew_at: Duration,
+}
+
+/// What has happened to a mascot under one lease.
+struct Tally {
+    mascot: Uuid,
+    epoch: u64,
+    deeds: Deeds,
+    /// What the server knows of it, and when it is to hear the rest.
+    told: Deeds,
+    due: Duration,
 }
 
 /// All decisions of the app, without clocks, threads or a network: things happen to it, and it says what to do next.
@@ -80,6 +94,7 @@ pub struct Core {
     cues_given: u64,
     /// The own mascot was out while this app ran, so its return is worth a gesture.
     was_out: bool,
+    tallies: Vec<Tally>,
     /// The visit whose arrival has been shown. A guest that only lost its lease for a while does not arrive again.
     greeted: Option<Uuid>,
 }
@@ -139,6 +154,44 @@ impl Core {
         self.note = Some((mascot, says));
     }
 
+    /// Something has happened to a mascot that is here.
+    pub fn lived(&mut self, mascot: Uuid, deed: Deed, now: Duration) {
+        let Some(epoch) = self.epoch(mascot) else { return };
+        let known = self.tallies.iter_mut().find(|tally| tally.mascot == mascot && tally.epoch == epoch);
+        let tally = match known {
+            Some(tally) => tally,
+            None => {
+                let (deeds, due) = (Deeds::default(), now + TELL_EVERY);
+                self.tallies.push(Tally { mascot, epoch, deeds, told: deeds, due });
+                self.tallies.last_mut().expect("it was just added")
+            }
+        };
+        tally.deeds.add(deed);
+    }
+
+    /// What the server does not know yet.
+    pub fn untold(&self) -> impl Iterator<Item = (Uuid, Lived)> {
+        let untold = self.tallies.iter().filter(|tally| tally.deeds != tally.told);
+        untold.map(|tally| (tally.mascot, Lived { epoch: tally.epoch, deeds: tally.deeds }))
+    }
+
+    /// While the lease goes on there is no hurry. When it has ended, nothing more is added.
+    fn tell(&mut self, now: Duration) -> Vec<Job> {
+        let leases = &self.leases;
+        let goes_on = |tally: &Tally| leases.get(&tally.mascot).is_some_and(|held| held.epoch == tally.epoch);
+        self.tallies.retain(|tally| goes_on(tally) || tally.deeds != tally.told);
+        let due =
+            self.tallies.iter().filter(|tally| tally.deeds != tally.told && (tally.due <= now || !goes_on(tally)));
+        // One at a time.
+        let is_told = |tally: &Tally| {
+            self.running.iter().any(
+                |job| matches!(job, Job::Lived { mascot, epoch, .. } if (*mascot, *epoch) == (tally.mascot, tally.epoch)),
+            )
+        };
+        let due = due.filter(|tally| !is_told(tally));
+        due.map(|tally| Job::Lived { mascot: tally.mascot, epoch: tally.epoch, deeds: tally.deeds }).collect()
+    }
+
     pub fn epoch(&self, mascot: Uuid) -> Option<u64> {
         self.leases.get(&mascot).map(|held| held.epoch)
     }
@@ -188,6 +241,7 @@ impl Core {
                 }
             }
         }
+        wanted.extend(self.tell(now));
         wanted.retain(|job| !self.running.contains(job) && self.retry_at.get(job).is_none_or(|at| *at <= now));
         self.running.extend(&wanted);
         // What goes stale from here on needs another look.
@@ -212,6 +266,19 @@ impl Core {
                 // What came by event in the meantime is newer.
                 let newer = self.turns.insert(mascot, turns).unwrap_or_default();
                 newer.into_iter().for_each(|turn| self.turn_changed(turn));
+            }
+            (Job::Lived { mascot, epoch, deeds }, Ok(_)) => {
+                let told = self.tallies.iter_mut().find(|tally| (tally.mascot, tally.epoch) == (mascot, epoch));
+                if let Some(tally) = told {
+                    tally.told = deeds;
+                    tally.due = now + TELL_EVERY;
+                }
+            }
+            // Nobody wants to know, and to ask again would not change that.
+            (Job::Lived { mascot, epoch, .. }, Err(Error::Refused(code)))
+                if !matches!(code, ErrorCode::Unauthorized | ErrorCode::Internal) =>
+            {
+                self.tallies.retain(|tally| (tally.mascot, tally.epoch) != (mascot, epoch));
             }
             (_, Ok(_)) => {}
             (_, Err(Error::Refused(ErrorCode::Unauthorized))) => {
@@ -314,23 +381,31 @@ impl Core {
             let text = if failed { UNANSWERED.into() } else { turn.answer.clone() };
             Some(Says { turn: turn.id, text, done: turn.status != TurnStatus::Pending, at: turn.at })
         };
-        let actor = |mascot_id: Uuid, place, name: &str, look: &Option<Look>, owner_name, leaves_at, pin| Actor {
-            mascot_id,
-            place,
-            name: name.to_owned(),
-            look: look.clone(),
-            owner_name,
-            leaves_at,
-            pin,
-            thinking: self.turns.get(&mascot_id).is_some_and(|t| t.iter().any(|t| t.status == TurnStatus::Pending)),
-            says: says(mascot_id),
-            cue: self.cues.get(&mascot_id).copied(),
-        };
+        let actor =
+            |mascot_id: Uuid, place, name: &str, look: &Option<Look>, nature: &Nature, owner_name, leaves_at, pin| {
+                Actor {
+                    mascot_id,
+                    place,
+                    name: name.to_owned(),
+                    look: look.clone(),
+                    nature: nature.clone(),
+                    owner_name,
+                    leaves_at,
+                    pin,
+                    thinking: self
+                        .turns
+                        .get(&mascot_id)
+                        .is_some_and(|t| t.iter().any(|t| t.status == TurnStatus::Pending)),
+                    asleep: false,
+                    says: says(mascot_id),
+                    cue: self.cues.get(&mascot_id).copied(),
+                }
+            };
 
         let mut actors = Vec::new();
         if self.leases.contains_key(&me.mascot_id) {
             let worn = state.memories.iter().find(|m| m.owner_id == me.user_id && m.worn).map(|m| m.pin);
-            actors.push(actor(me.mascot_id, Place::Own, &me.mascot_name, &me.look, None, None, worn));
+            actors.push(actor(me.mascot_id, Place::Own, &me.mascot_name, &me.look, &me.nature, None, None, worn));
         }
         let guest = state.visits.iter().find(|v| v.host_id == me.user_id && v.state == VisitState::Active);
         if let Some(visit) = guest.filter(|v| self.leases.contains_key(&v.mascot_id)) {
@@ -343,6 +418,7 @@ impl Core {
                 Place::Guest,
                 &visit.mascot_name,
                 &visit.look,
+                &visit.nature,
                 owner,
                 Some(visit.deadline),
                 pin,
@@ -410,6 +486,7 @@ mod tests {
                     Job::Claim { .. } | Job::Renew { .. } => Answer::Lease(lease(1)),
                     Job::Report { .. } => Answer::Visit,
                     Job::Turns { .. } => Answer::Turns(Vec::new()),
+                    Job::Lived { .. } => Answer::Lived,
                 };
                 core.finished(job, Ok(answer), now, now);
             }
@@ -513,6 +590,7 @@ mod tests {
             mascot_id: away.visits[0].mascot_id,
             mascot_name: "ミモ".into(),
             look: away.visits[0].look.clone(),
+            nature: away.visits[0].nature.clone(),
         };
         let mut core = Core::default();
         run(&mut core, &away, at(0));
@@ -591,6 +669,36 @@ mod tests {
         core.forget_turns(guest);
         core.attend(guest, 2);
         assert_eq!(says(&core), None);
+    }
+
+    #[test]
+    fn tells_what_was_lived_every_hour_and_when_the_mascot_leaves() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        let mascot = state().me.mascot_id;
+        let told = |jobs: Vec<Job>| jobs.into_iter().find(|job| matches!(job, Job::Lived { .. }));
+        core.lived(mascot, Deed::Stroke, at(1));
+        core.lived(Uuid::from_u128(9), Deed::Stroke, at(1));
+        assert_eq!(core.untold().count(), 1, "nobody else is here");
+        assert_eq!(told(core.poll(at(10))), None);
+        // The lease goes on for an hour.
+        for minute in 1..=60 {
+            core.new_lease(mascot, lease(1), at(minute * 60 - 30), at(minute * 60 - 30));
+        }
+        let strokes = |strokes| Job::Lived { mascot, epoch: 1, deeds: Deeds { strokes, ..Deeds::default() } };
+        assert_eq!(told(core.poll(at(3601))), Some(strokes(1)));
+        core.lived(mascot, Deed::Stroke, at(3602));
+        assert_eq!(told(core.poll(at(3602))), None, "one at a time");
+        core.finished(strokes(1), Err(Error::Offline), at(3601), at(3603));
+        assert_eq!(told(core.poll(at(3604))), Some(strokes(2)));
+        core.finished(strokes(2), Ok(Answer::Lived), at(3604), at(3604));
+        core.lived(mascot, Deed::Stroke, at(3605));
+        assert_eq!(told(core.poll(at(3606))), None);
+        // The lease ends, and with it the hour.
+        assert_eq!(told(core.poll(at(3700))), Some(strokes(3)));
+        core.finished(strokes(3), Err(Error::Refused(ErrorCode::NotFound)), at(3700), at(3700));
+        assert_eq!(told(core.poll(at(3800))), None);
+        assert_eq!(core.untold().count(), 0);
     }
 
     #[test]

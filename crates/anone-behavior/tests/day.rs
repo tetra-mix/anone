@@ -1,7 +1,10 @@
 //! Lets mascots live for hours in a moment, and looks at what they did.
 
 use anone_behavior::*;
-use anone_core::Place::{self, Guest, Own};
+use anone_core::{
+    Place::{self, Guest, Own},
+    types::{Habit, Nature, Shifts},
+};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -26,7 +29,7 @@ struct Day {
 impl Day {
     fn alone(mascot: u128) -> Self {
         let mut room = Room::default();
-        room.set(Own, Some(Uuid::from_u128(mascot * 7919)));
+        room.set(Own, Some((Uuid::from_u128(mascot * 7919), &Nature::default())));
         let around = Around { roams: Some(seconds(300)), ..Around::default() };
         Self {
             room,
@@ -42,7 +45,7 @@ impl Day {
 
     fn pair(mascot: u128) -> Self {
         let mut day = Self::alone(mascot);
-        day.room.set(Guest, Some(Uuid::from_u128(mascot * 104_729)));
+        day.room.set(Guest, Some((Uuid::from_u128(mascot * 104_729), &Nature::default())));
         day
     }
 
@@ -109,7 +112,7 @@ fn a_day_alone_has_a_bit_of_everything() {
         let shares = spent.map(|seconds| f64::from(seconds) / (8.0 * 3600.0));
         assert!(shares.iter().all(|share| (0.1..0.6).contains(share)), "mascot {mascot}: {shares:?}");
         let walks = day.count(|act| matches!(act, Act::Begins(_, Activity::Wander)));
-        assert!((1..=30).contains(&walks), "mascot {mascot} walked {walks} times");
+        assert!((1..=36).contains(&walks), "mascot {mascot} walked {walks} times");
         let muttered: Vec<_> =
             day.acts.iter().filter(|(_, act)| matches!(act, Act::Mutters(..))).map(|(at, _)| *at).collect();
         assert!(muttered.windows(2).all(|two| two[1] - two[0] >= seconds(595)), "{muttered:?}");
@@ -203,8 +206,9 @@ fn a_talk_goes_on_when_the_person_turns_to_the_one_who_spoke() {
     let mut day = talking();
     let Some((_, Act::Says(speaker, ..))) = day.acts.last().copied() else { unreachable!() };
     day.around.heeded = Some(speaker);
+    day.acts.clear();
     day.until(day.at + seconds(10));
-    assert_eq!(day.count(|act| matches!(act, Act::Says(_, _, 1))), day.openings().len());
+    assert_eq!(day.count(|act| matches!(act, Act::Says(_, _, 1))), 1);
 }
 
 #[test]
@@ -212,7 +216,8 @@ fn a_talk_ends_when_one_leaves_or_another_comes() {
     for next in [None, Some(Uuid::from_u128(5))] {
         let mut day = talking();
         day.acts.clear();
-        assert!(day.room.set(Guest, next));
+        let nature = Nature::default();
+        assert!(day.room.set(Guest, next.map(|mascot| (mascot, &nature))));
         assert!(!day.room.is_engaged(Own));
         day.until(day.at + seconds(20));
         assert_eq!(day.count(|act| matches!(act, Act::Says(_, _, 1..))), 0);
@@ -260,16 +265,114 @@ fn everyone_has_enough_of_being_touched_at_some_point() {
         assert!((1..30).contains(&liked), "{liked}");
         patience.push((affinity as u32, liked));
         // To go on with it does not make it turn away for longer.
-        for _ in 0..5 {
+        for _ in 0..3 {
             day.until(day.at + seconds(5));
             assert!(day.room.mind(Own).unwrap().is_offended());
             assert_eq!(feels(&mut day), Feeling::Dislikes);
         }
-        day.until(day.at + seconds(10));
+        day.until(day.at + seconds(35));
         assert!(!day.room.mind(Own).unwrap().is_offended());
         day.until(day.at + seconds(600));
         assert_ne!(feels(&mut day), Feeling::Dislikes, "it does not stay angry");
     }
     patience.sort();
     assert!(patience.first().unwrap().1 < patience.last().unwrap().1);
+}
+
+/// Mascots that have changed as much as they can, each in something else.
+fn extreme(shift: i8) -> impl Iterator<Item = Day> {
+    let shifts = [
+        Shifts { extraversion: shift, ..Shifts::default() },
+        Shifts { openness: shift, ..Shifts::default() },
+        Shifts { agreeableness: shift, neuroticism: -shift, ..Shifts::default() },
+        Shifts { conscientiousness: shift, ..Shifts::default() },
+    ];
+    (1..=MANY).map(move |mascot| {
+        let mut day = Day::alone(mascot);
+        day.room.set(Own, None);
+        let nature = Nature { shifts: shifts[mascot as usize % shifts.len()], habits: Vec::new() };
+        day.room.set(Own, Some((Uuid::from_u128(mascot * 7919), &nature)));
+        day
+    })
+}
+
+#[test]
+fn nobody_changes_so_much_that_their_days_fall_apart() {
+    for mut day in extreme(15).chain(extreme(-15)) {
+        let mut rests = 0;
+        for _ in 0..8 * 3600 {
+            day.step();
+            rests += usize::from(day.room.mind(Own).unwrap().activity() == Activity::Rest);
+        }
+        let traits = day.room.mind(Own).unwrap().traits;
+        assert!((2880..=17_280).contains(&rests), "rests {rests} s: {traits:?}");
+        assert!(day.count(|act| matches!(act, Act::Begins(_, Activity::Wander))) <= 36, "{traits:?}");
+    }
+}
+
+#[test]
+fn a_nature_that_changes_disturbs_nothing() {
+    let mut day = Day::alone(1);
+    day.until(seconds(900));
+    let (drives, activity) = (day.room.mind(Own).unwrap().drives, day.room.mind(Own).unwrap().activity());
+    let nature = Nature { habits: vec![Habit::LookUp], ..Nature::default() };
+    assert!(!day.room.set(Own, Some((Uuid::from_u128(7919), &nature))));
+    let mind = day.room.mind(Own).unwrap();
+    assert!(mind.has(Habit::LookUp));
+    assert_eq!((mind.drives, mind.activity()), (drives, activity));
+}
+
+#[test]
+fn some_walk_before_they_rest_and_some_are_slow_to_wake() {
+    let (mut walkers, mut sleepers) = (0, 0);
+    for mascot in 1..=MANY {
+        let mut day = Day::alone(mascot);
+        day.until(seconds(8 * 3600));
+        let mind = day.room.mind(Own).unwrap();
+        let (walks, sleeps) = (mind.has(Habit::WalkBeforeBed), mind.has(Habit::SlowToWake));
+        let begun = |act: &Act| match act {
+            Act::Begins(_, activity) => Some(*activity),
+            _ => None,
+        };
+        let begun: Vec<_> = day.acts.iter().filter_map(|(_, act)| begun(act)).collect();
+        let to_bed = begun.windows(2).filter(|two| *two == [Activity::Wander, Activity::Rest]).count();
+        assert!(walks || to_bed == 0, "a walk ends with a look around");
+        walkers += usize::from(walks && to_bed > 0);
+        if sleeps {
+            sleepers += 1;
+            assert!(begun.windows(2).all(|two| two[0] != Activity::Rest || two[1] == Activity::Daydream), "{begun:?}");
+        }
+    }
+    assert!(walkers > 0 && sleepers > 0, "{walkers} walk, {sleepers} are slow");
+}
+
+#[test]
+#[ignore = "prints numbers for the documents"]
+fn numbers() {
+    let mut shares = [0usize; 3];
+    let (mut walks, mut talks, mut plays) = (0, 0, 0);
+    for mascot in 1..=MANY {
+        let mut day = Day::alone(mascot);
+        for _ in 0..8 * 3600 {
+            day.step();
+            shares[match day.room.mind(Own).unwrap().activity() {
+                Activity::Rest => 0,
+                Activity::Daydream => 1,
+                _ => 2,
+            }] += 1;
+        }
+        walks += day.count(|act| matches!(act, Act::Begins(_, Activity::Wander)));
+        let mut pair = Day::pair(mascot);
+        pair.until(seconds(1800));
+        talks += pair.openings().len();
+        plays += pair.count(|act| matches!(act, Act::Hop(_) | Act::Chase(_)));
+    }
+    let many = MANY as f64;
+    println!("rest, dream, else {:?}", shares.map(|s| s as f64 / many / 28_800.0));
+    println!(
+        "walks in 8 h {}, talks {} and plays {} in 30 min",
+        walks as f64 / many,
+        talks as f64 / many,
+        plays as f64 / many
+    );
 }

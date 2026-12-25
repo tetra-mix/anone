@@ -7,7 +7,17 @@
     "name": "レン",
     "mascotId": "00000004-0000-4000-8000-000000000000",
     "mascotName": "ポポ",
-    "look": null
+    "look": null,
+    "nature": {
+      "shifts": {
+        "extraversion": 0,
+        "openness": 0,
+        "agreeableness": 0,
+        "neuroticism": 0,
+        "conscientiousness": 0
+      },
+      "habits": []
+    }
   },
   "friends": [
     {
@@ -38,6 +48,18 @@
             "color": "#5a4238"
           }
         }
+      },
+      "nature": {
+        "shifts": {
+          "extraversion": 0,
+          "openness": 0,
+          "agreeableness": 4,
+          "neuroticism": -4,
+          "conscientiousness": 0
+        },
+        "habits": [
+          "look_up"
+        ]
       },
       "ownerId": "00000001-0000-4000-8000-000000000000",
       "ownerName": "アキ",
@@ -73,6 +95,18 @@
             "color": "#5a4238"
           }
         }
+      },
+      "nature": {
+        "shifts": {
+          "extraversion": 0,
+          "openness": 0,
+          "agreeableness": 4,
+          "neuroticism": -4,
+          "conscientiousness": 0
+        },
+        "habits": [
+          "look_up"
+        ]
       },
       "ownerId": "00000001-0000-4000-8000-000000000000",
       "ownerName": "アキ",

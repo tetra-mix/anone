@@ -218,6 +218,10 @@ impl<'a> Sheet<'a> {
             Some(owner) => format!("{owner}の{}", actor.name),
             None => actor.name.clone(),
         };
+        self.hit(left + 18.0, BOX_TOP + 22.0, 114.0, 108.0, Target::Mascot(actor.mascot_id));
+        if name.is_empty() {
+            return;
+        }
         // The pin hangs on the name, because the mascot moves and this picture does not.
         let room = if actor.pin.is_some() { 20.0 } else { 0.0 };
         // It hangs where the dot would be.
@@ -234,14 +238,13 @@ impl<'a> Sheet<'a> {
                 y - 12.0,
             ));
         }
-        self.hit(left + 18.0, BOX_TOP + 22.0, 114.0, 108.0, Target::Mascot(actor.mascot_id));
     }
 
     /// A stand-in for the model. Its color tells mascots apart.
     fn body(&mut self, actor: &Actor, left: f64) {
         const COLORS: [&str; 6] = ["#f2c9a1", "#b9d7ea", "#cfe3b4", "#e6c3dc", "#f3dd8f", "#c9c3ec"];
         let color = COLORS[actor.mascot_id.as_bytes()[0] as usize % COLORS.len()];
-        let eye = if actor.thinking { 1.5 } else { 6.0 };
+        let eye = if actor.thinking || actor.asleep { 1.5 } else { 6.0 };
         self.add(format_args!(
             r##"<g transform="translate({left} {BOX_TOP})">
             <ellipse cx="75" cy="132" rx="42" ry="6" fill="#000" opacity=".12"/>
@@ -398,10 +401,12 @@ mod tests {
             place,
             name: name.into(),
             look: None,
+            nature: Default::default(),
             owner_name: None,
             leaves_at: None,
             pin: None,
             thinking: false,
+            asleep: false,
             says: None,
             cue: None,
         }

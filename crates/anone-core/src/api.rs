@@ -41,10 +41,14 @@ impl Api {
         Self { http: client(), base: base.trim_end_matches('/').into(), token: token.into(), revision: Arc::default() }
     }
 
-    /// Makes a new account. `code` is a friend's invite or the operator's code.
-    pub async fn join(base: &str, name: &str, mascot_name: &str, code: &str) -> Result<Account, Error> {
-        let api = Self::new(base, "");
-        api.call(Method::POST, "/v1/accounts", json!({ "name": name, "mascotName": mascot_name, "code": code })).await
+    /// Whether a code could be used to start with. That does not use it.
+    pub async fn check_code(base: &str, code: &str) -> Result<(), Error> {
+        Self::new(base, "").call(Method::POST, "/v1/codes/check", json!({ "code": code })).await
+    }
+
+    /// Makes a new account. The same again is the same account, so it may be asked for again when no answer came.
+    pub async fn join(base: &str, account: &NewAccount) -> Result<Account, Error> {
+        Self::new(base, "").call(Method::POST, "/v1/accounts", account).await
     }
 
     /// The highest revision the server has mentioned.
@@ -104,6 +108,11 @@ impl Api {
 
     pub async fn release(&self, mascot: Uuid, epoch: u64) -> Result<(), Error> {
         self.call(Method::POST, &format!("/v1/mascots/{mascot}/lease/release"), json!({ "epoch": epoch })).await
+    }
+
+    /// Tells what has happened to a mascot here. The numbers only grow, so to tell them twice changes nothing.
+    pub async fn lived(&self, mascot: Uuid, lived: &Lived) -> Result<(), Error> {
+        self.call(Method::PUT, &format!("/v1/mascots/{mascot}/lived"), lived).await
     }
 
     pub async fn say(&self, turn: &SendTurn) -> Result<Turn, Error> {

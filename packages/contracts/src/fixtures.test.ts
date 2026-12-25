@@ -14,6 +14,8 @@ const schemas = {
   lease: contracts.lease,
   error: contracts.apiError,
   request_visit: contracts.requestVisit,
+  new_account: contracts.createAccount,
+  lived: contracts.lived,
 }
 
 test('a look names official parts, and nothing else', () => {
