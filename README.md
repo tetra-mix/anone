@@ -57,7 +57,7 @@ pnpm --filter @anone/desktop gallery
 
 ### Ambit で描く
 
-ほかに要るもの: CMake 3.24 以上と、[ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine) を読める git の設定。macOS では Xcode Command Line Tools、Windows では Visual Studio の C++、Linux では `libgl-dev` と `libegl-dev` も。
+ほかに要るもの: [ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine) を読める git の設定。Rust のほかに足す道具はありません。
 
 ```sh
 pnpm ambit    # ambit.json の版を vendor/ambit に取り込む
