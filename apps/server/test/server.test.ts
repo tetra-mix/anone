@@ -141,7 +141,8 @@ describe('the round trip', () => {
 
 test('a mascot looks the same on a visit, and only its owner dresses it', async () => {
   const { aki, ren } = await Person.pair()
-  const look = (hair: string) => ({ version: 2, characterId: 'human-v1', parts: { hair }, morphs: {}, materials: {} })
+  const accessories = { headwear: { asset: 'beanie', materials: { Main: { color: '#7cb56b' } } }, neckwear: { asset: 'bell' } }
+  const look = (hair: string) => ({ version: 2, characterId: 'human-v1', parts: { hair }, morphs: {}, materials: {}, accessories })
   const path = `/v1/mascots/${aki.mascot}/look`
   await aki.ok('PUT', path, { look: look('hair-bob@1') })
   expect((await aki.state()).me.look).toEqual(look('hair-bob@1'))

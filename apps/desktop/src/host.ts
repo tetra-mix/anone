@@ -34,6 +34,7 @@ export interface Wardrobe {
   slots: { id: string; name: string; first: string | null; required: boolean; parts: { id: string; part: string; name: string }[] }[]
   colors: { id: string; name: string; slot: string | null; swatches: string[] }[]
   faces: { name: string; morphs: Record<string, number> }[]
+  wear: { material: string; swatches: string[]; slots: { id: string; name: string; assets: { id: string; name: string }[] }[] }
 }
 
 export const host = {

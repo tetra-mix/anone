@@ -74,13 +74,24 @@ pub struct Look {
     pub parts: BTreeMap<String, Option<String>>,
     pub morphs: BTreeMap<String, f64>,
     pub materials: BTreeMap<String, Material>,
+    /// What it wears, by slot.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub accessories: BTreeMap<String, Accessory>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Accessory {
+    pub asset: String,
+    /// By the names in its model. What is not here has the color it was made in.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub materials: BTreeMap<String, Material>,
 }
 
 impl Look {
-    /// As Ambit takes it, which wants to be told about accessories too.
+    /// As Ambit takes it, which wants to be told about accessories even when there are none.
     pub fn preset(&self) -> String {
         let mut preset = serde_json::to_value(self).expect("its keys are strings");
-        preset["accessories"] = serde_json::json!({});
+        preset["accessories"] = serde_json::json!(self.accessories);
         preset.to_string()
     }
 }

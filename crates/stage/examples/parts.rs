@@ -1,9 +1,9 @@
-//! Makes the pictures of the parts for the window where the person dresses the mascot, and of those that a new one can start
+//! Makes the pictures of the parts and accessories for the window where the person dresses the mascot, and of those that a new one can start
 //! from (apps/desktop/src/candidates.json). Run it when Ambit has new parts, or when those change:
 //! `cargo run -p anone-stage --features ambit --example parts`
 
 use ambit::{DEV_CATALOG, Rect, Renderer, Surface};
-use anone_core::types::{CHARACTER, Look};
+use anone_core::types::{Accessory, CHARACTER, Look};
 use resvg::tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
@@ -65,8 +65,31 @@ fn main() {
             parts: parts.into_iter().collect(),
             morphs: Default::default(),
             materials: Default::default(),
+            accessories: Default::default(),
         };
         let square = if slot == "hair" { (240.0, 240.0, 400.0) } else { (240.0, 300.0, 230.0) };
         save(&look, square, format!("{to}/{id}.png"));
+    }
+
+    let wear: Value = read(Path::new(&format!("{DESKTOP}/src-tauri/wear.json")));
+    for slot in wear["slots"].as_array().unwrap() {
+        let name = slot["id"].as_str().unwrap();
+        for asset in slot["assets"].as_array().unwrap() {
+            let id = asset.as_str().unwrap();
+            let look = Look {
+                version: 2,
+                character_id: CHARACTER.into(),
+                parts: [("cheeks".to_owned(), None)].into(),
+                morphs: Default::default(),
+                materials: Default::default(),
+                accessories: [(name.to_owned(), Accessory { asset: id.into(), materials: Default::default() })].into(),
+            };
+            let square = match name {
+                "headwear" => (240.0, 200.0, 400.0),
+                "eyewear" => (240.0, 285.0, 260.0),
+                _ => (240.0, 330.0, 300.0),
+            };
+            save(&look, square, format!("{to}/{id}.png"));
+        }
     }
 }

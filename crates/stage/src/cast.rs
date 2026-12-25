@@ -150,7 +150,7 @@ impl Member {
 mod tests {
     use super::*;
     use ambit::{DEV_CATALOG, Surface};
-    use anone_core::types::Material;
+    use anone_core::types::{Accessory, Material};
     use std::path::Path;
 
     const STEP: Duration = Duration::from_millis(33);
@@ -251,6 +251,7 @@ mod tests {
             parts: [("hair".into(), Some(hair.into()))].into(),
             morphs: [("faceWidth".into(), 0.4)].into(),
             materials: [("hair".into(), Material { color: "#8567b8".into() })].into(),
+            accessories: Default::default(),
         };
         let bob = Actor { look: Some(look("hair-bob@1")), ..own.clone() };
         let (dressed, _) = run(&bob, |_, _| {});
@@ -263,6 +264,16 @@ mod tests {
         drop(show);
         let unknown = Actor { look: Some(look("hair-of-tomorrow@1")), ..own.clone() };
         assert_eq!(run(&unknown, |_, _| {}).0, without);
+        // An accessory shows, in the color that was chosen for it, and one of tomorrow does not.
+        let wears = |asset: &str, color: Option<&str>| {
+            let materials = color.map(|color| ("Main".into(), Material { color: color.into() })).into_iter().collect();
+            let accessories = [("headwear".into(), Accessory { asset: asset.into(), materials })].into();
+            let actor = Actor { look: Some(Look { accessories, ..look("hair-bob@1") }), ..own.clone() };
+            run(&actor, |_, _| {}).0
+        };
+        let (red, green) = (wears("beanie", None), wears("beanie", Some("#7cb56b")));
+        assert!(red != dressed && green != dressed && red != green);
+        assert_eq!(wears("hat-of-tomorrow", None), without);
         let thinking = Actor { thinking: true, ..own.clone() };
         assert_ne!(run(&thinking, |cast, _| cast.pose(Place::Own, (0.0, 0.0), true).unwrap()).0, dozing);
     }

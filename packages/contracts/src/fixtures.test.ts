@@ -27,7 +27,9 @@ test('a look names official parts, and nothing else', () => {
   expect(accepts({ materials: { hair: { color: 'url(x)' } } })).toBe(false)
   expect(accepts({ morphs: { faceWidth: 9 } })).toBe(false)
   expect(accepts({ morphs: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`m${i}`, 0])) })).toBe(false)
-  expect(accepts({ accessories: {} })).toBe(false)
+  expect(accepts({ accessories: { headwear: { asset: 'beanie', materials: { Main: { color: '#d8504d' } } } } })).toBe(true)
+  expect(accepts({ accessories: { headwear: { asset: 'https://example.com/hat.glb' } } })).toBe(false)
+  expect(accepts({ accessories: { headwear: { asset: 'beanie', transform: { scale: [9, 9, 9] } } } })).toBe(false)
 })
 
 test.each(Object.entries(schemas))('%s.json matches its schema', (name, schema) => {
