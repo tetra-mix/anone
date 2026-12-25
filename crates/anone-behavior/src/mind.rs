@@ -1,0 +1,337 @@
+use crate::room::Topic;
+use std::time::Duration;
+use uuid::Uuid;
+
+/// A mind counts time in steps, and only while someone can see it. So nothing has to be caught up with after a sleep.
+pub(crate) const STEP: Duration = Duration::from_secs(5);
+const PER_MINUTE: f32 = 60.0 / STEP.as_secs() as f32;
+
+pub(crate) const fn steps(time: Duration) -> u32 {
+    time.as_secs().div_ceil(STEP.as_secs()) as u32
+}
+
+/// What a mascot is like, from 20 to 80. It never changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Traits {
+    pub curiosity: f32,
+    pub sociability: f32,
+    pub touch_affinity: f32,
+    pub expressiveness: f32,
+}
+
+impl Traits {
+    /// The same on every PC, without anyone having to keep it.
+    pub fn of(mascot: Uuid) -> Self {
+        let mut dice = Dice::new(mascot, 0);
+        let mut roll = || (20.0 + dice.up_to(61.0)).floor();
+        Self { curiosity: roll(), sociability: roll(), touch_affinity: roll(), expressiveness: roll() }
+    }
+}
+
+/// What a mascot feels right now, from 0 to 100.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drives {
+    pub energy: f32,
+    pub curiosity: f32,
+    /// How much it would like to have to do with someone.
+    pub company: f32,
+    /// How much it would like to be left alone.
+    pub space: f32,
+}
+
+impl Default for Drives {
+    fn default() -> Self {
+        Self { energy: 65.0, curiosity: 50.0, company: 40.0, space: 0.0 }
+    }
+}
+
+impl Drives {
+    fn add(value: &mut f32, change: f32) {
+        *value = (*value + change).clamp(0.0, 100.0);
+    }
+}
+
+/// What a mascot is up to. It goes back to it after someone has spoken to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Rest,
+    Daydream,
+    /// Looks at something to one side.
+    Watch,
+    /// Goes to another place.
+    Wander,
+    /// Is just there with the other one.
+    Beside,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch {
+    Stroke,
+    Grab,
+}
+
+/// How a mascot takes it when it is touched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feeling {
+    Likes,
+    /// Looks up, and that is all.
+    Notices,
+    /// Has had enough, and turns away for a while.
+    Dislikes,
+}
+
+/// What it wants to do next, other than to go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Wish {
+    Begin(Activity),
+    Speak,
+    Play,
+}
+
+/// What it answers to something that was said to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reply {
+    Speaks,
+    Nods,
+    Nothing,
+}
+
+/// What is possible for a mascot right now.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Chances {
+    pub together: bool,
+    pub speak: bool,
+    pub play: bool,
+    /// The least time from one walk to the next. None when there is nowhere to go.
+    pub wander: Option<Duration>,
+    /// Not where the person has put it.
+    pub away: bool,
+}
+
+/// How much better than going on something has to be.
+const WORTH_IT: f32 = 5.0;
+/// It turns its back on the person for this long.
+const OFFENDED: Duration = Duration::from_secs(30);
+/// How long something that has happened is worth talking about.
+const FRESH: Duration = Duration::from_secs(90);
+
+/// One mascot. What it does comes from what it is like, how it feels, and what happens to it.
+pub struct Mind {
+    pub traits: Traits,
+    pub drives: Drives,
+    activity: Activity,
+    side: f32,
+    /// In steps.
+    age: u32,
+    review_in: u32,
+    offended: u32,
+    since_walk: u32,
+    topic: Option<(Topic, u32)>,
+    dice: Dice,
+}
+
+impl Mind {
+    pub fn new(mascot: Uuid) -> Self {
+        let mut mind = Self {
+            traits: Traits::of(mascot),
+            drives: Drives::default(),
+            activity: Activity::Daydream,
+            side: 0.0,
+            age: 0,
+            review_in: 0,
+            offended: 0,
+            since_walk: 0,
+            topic: None,
+            dice: Dice::new(mascot, 1),
+        };
+        mind.begin(Activity::Daydream);
+        mind.review_later();
+        mind
+    }
+
+    pub fn activity(&self) -> Activity {
+        self.activity
+    }
+
+    pub fn is_offended(&self) -> bool {
+        self.offended > 0
+    }
+
+    /// Lets a step pass.
+    pub(crate) fn live(&mut self, together: bool) {
+        self.age += 1;
+        self.since_walk += 1;
+        self.review_in = self.review_in.saturating_sub(1);
+        self.offended = self.offended.saturating_sub(1);
+        self.topic = self.topic.and_then(|(topic, left)| Some((topic, left.checked_sub(1)?)));
+        let (energy, curiosity) = match self.activity {
+            Activity::Rest => (2.5, 1.0),
+            Activity::Watch => (-0.8, -2.5),
+            _ => (-0.8, 1.0),
+        };
+        // Alone it hardly misses anyone. With a friend beside it, it soon has something to say.
+        let company = if together { 2.0 } else { 0.1 };
+        Drives::add(&mut self.drives.energy, energy / PER_MINUTE);
+        Drives::add(&mut self.drives.curiosity, curiosity / PER_MINUTE);
+        Drives::add(&mut self.drives.company, company / PER_MINUTE);
+        Drives::add(&mut self.drives.space, -10.0 / PER_MINUTE);
+    }
+
+    /// Looks at what it could do, once in a while. None is to go on.
+    pub(crate) fn review(&mut self, chances: Chances) -> Option<Wish> {
+        if self.review_in > 0 || self.activity == Activity::Wander {
+            return None;
+        }
+        self.review_later();
+        let mut best = (None, self.keeps_on() + WORTH_IT);
+        for (wish, score) in self.wishes(chances) {
+            let score = score + self.dice.up_to(6.0);
+            if score >= best.1 && wish != Wish::Begin(self.activity) {
+                best = (Some(wish), score);
+            }
+        }
+        best.0
+    }
+
+    /// How much it is taken by what it does. That wears off.
+    fn keeps_on(&self) -> f32 {
+        match self.activity {
+            Activity::Rest => 130.0 - self.drives.energy,
+            _ => (60.0 - 2.5 * self.age as f32 / PER_MINUTE).max(30.0),
+        }
+    }
+
+    fn wishes(&self, chances: Chances) -> Vec<(Wish, f32)> {
+        let Drives { energy, curiosity, company, space } = self.drives;
+        let Traits { curiosity: curious, sociability, .. } = self.traits;
+        let mut wishes = vec![
+            (Wish::Begin(Activity::Rest), 100.0 - energy),
+            (Wish::Begin(Activity::Daydream), 46.0),
+            (Wish::Begin(Activity::Watch), 22.0 + 0.4 * curiosity + 0.1 * curious),
+        ];
+        if let Some(pause) = chances.wander.filter(|pause| self.since_walk >= steps(*pause)) {
+            let often = if pause < Duration::from_secs(120) { 10.0 } else { 0.0 };
+            let back = if chances.away { 15.0 } else { 0.0 };
+            wishes.push((Wish::Begin(Activity::Wander), 12.0 + 0.4 * curiosity + 0.2 * energy + often + back));
+        }
+        if chances.together {
+            wishes.push((Wish::Begin(Activity::Beside), 24.0 + 0.3 * company + 0.2 * sociability));
+        }
+        if chances.speak {
+            let topic = if self.topic.is_some() { 26.0 } else { 0.0 };
+            wishes
+                .push((Wish::Speak, 0.45 * company + 0.35 * sociability + 0.2 * curiosity - 0.4 * space - 2.0 + topic));
+        }
+        if chances.play {
+            wishes.push((Wish::Play, 0.35 * energy + 0.3 * curiosity + 0.2 * sociability - 0.4 * space));
+        }
+        wishes
+    }
+
+    /// After half a minute to a minute and a half.
+    fn review_later(&mut self) {
+        self.review_in = 6 + self.dice.up_to(13.0) as u32;
+    }
+
+    pub(crate) fn begin(&mut self, activity: Activity) {
+        self.activity = activity;
+        self.side = self.dice.up_to(2.0) - 1.0;
+        self.age = 0;
+        if activity == Activity::Wander {
+            self.since_walk = 0;
+        }
+    }
+
+    /// Where it looks while it does this: from -1 for the left of the screen to 1 for the right.
+    pub fn side(&self) -> f32 {
+        self.side
+    }
+
+    /// Whether it says out loud what it is up to.
+    pub(crate) fn mutters(&mut self) -> bool {
+        self.dice.up_to(200.0) < self.traits.expressiveness
+    }
+
+    /// What it makes of something that was said. `eager` is for its name, and against someone who has already answered.
+    pub(crate) fn hears(&mut self, eager: f32) -> Reply {
+        let Drives { curiosity, company, space, .. } = self.drives;
+        let taken = if self.activity == Activity::Rest { -15.0 } else { 0.0 };
+        let score = 0.45 * company + 0.35 * self.traits.sociability + 0.2 * curiosity - 0.4 * space
+            + eager
+            + taken
+            + self.dice.up_to(20.0)
+            - 10.0;
+        match score {
+            42.0.. => Reply::Speaks,
+            30.0.. => Reply::Nods,
+            _ => Reply::Nothing,
+        }
+    }
+
+    pub(crate) fn joins(&mut self) -> bool {
+        let Drives { energy, curiosity, space, .. } = self.drives;
+        self.offended == 0
+            && 0.4 * energy + 0.3 * curiosity + 0.2 * self.traits.sociability - 0.4 * space + self.dice.up_to(10.0)
+                >= 48.0
+    }
+
+    /// Being touched again and again gets too much for everyone, for some sooner than for others.
+    pub(crate) fn touched(&mut self, touch: Touch) -> Feeling {
+        let score = self.traits.touch_affinity - self.drives.space;
+        Drives::add(&mut self.drives.space, if touch == Touch::Stroke { 4.0 } else { 8.0 });
+        if self.offended > 0 || score < 15.0 {
+            // Going on with it does not make it longer, so there is nothing to be had from it.
+            if self.offended == 0 {
+                self.offended = steps(OFFENDED);
+            }
+            return Feeling::Dislikes;
+        }
+        if score >= 35.0 {
+            Drives::add(&mut self.drives.company, -2.0);
+            Feeling::Likes
+        } else {
+            Feeling::Notices
+        }
+    }
+
+    pub(crate) fn has_talked(&mut self, answered: bool) {
+        Drives::add(&mut self.drives.company, if answered { -15.0 } else { -8.0 });
+    }
+
+    pub(crate) fn has_walked(&mut self) {
+        Drives::add(&mut self.drives.energy, -4.0);
+        Drives::add(&mut self.drives.curiosity, -10.0);
+    }
+
+    pub(crate) fn meets_someone(&mut self) {
+        Drives::add(&mut self.drives.curiosity, 15.0);
+    }
+
+    /// It soon thinks about whether to mention it.
+    pub(crate) fn could_mention(&mut self, topic: Topic) {
+        self.topic = Some((topic, steps(FRESH)));
+        self.review_in = self.review_in.min(1);
+    }
+
+    pub(crate) fn mentions(&mut self) -> Option<Topic> {
+        self.topic.take().map(|(topic, _)| topic)
+    }
+}
+
+/// Chance that can be repeated. This is SplitMix64.
+struct Dice(u64);
+
+impl Dice {
+    fn new(mascot: Uuid, purpose: u64) -> Self {
+        let (high, low) = mascot.as_u64_pair();
+        Self(high ^ low.rotate_left(32) ^ purpose.wrapping_mul(0xd6e8_feb8_6659_fd93))
+    }
+
+    fn up_to(&mut self, most: f32) -> f32 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((mixed ^ (mixed >> 31)) >> 40) as f32 / (1u64 << 24) as f32 * most
+    }
+}

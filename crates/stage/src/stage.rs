@@ -7,6 +7,7 @@ use crate::{
     trip::Roams,
     window::Window,
 };
+use anone_behavior::Heard;
 use anone_core::Scene;
 use std::{
     path::PathBuf,
@@ -42,6 +43,8 @@ pub struct Heed {
 pub struct Wishes {
     pub heed: Option<Heed>,
     pub roams: Roams,
+    /// When the person last wrote something that is for everyone here.
+    pub typed: Option<Instant>,
     /// The person has the bubble open to write in. Nobody runs away from that.
     pub writing: bool,
     pub put_away: bool,
@@ -140,6 +143,14 @@ impl Stage {
         self.moved = None;
         self.home = self.place;
         Some(self.home)
+    }
+
+    /// The person says something to everyone here. Without Ambit nobody is there to hear it.
+    pub fn hear(&mut self, heard: Heard) {
+        #[cfg(feature = "ambit")]
+        self.artist.hear(heard);
+        #[cfg(not(feature = "ambit"))]
+        let _ = heard;
     }
 
     /// Shows exactly `scene`, or nothing while it is put away. Says when to call again even if nothing has changed.

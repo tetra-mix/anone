@@ -60,6 +60,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "anone-behavior"
+version = "0.1.0"
+dependencies = [
+ "anone-core",
+ "uuid",
+]
+
+[[package]]
 name = "anone-core"
 version = "0.1.0"
 dependencies = [
@@ -97,6 +105,7 @@ name = "anone-stage"
 version = "0.1.0"
 dependencies = [
  "ambit",
+ "anone-behavior",
  "anone-core",
  "enigo",
  "gtk",

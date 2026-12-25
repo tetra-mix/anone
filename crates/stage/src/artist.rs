@@ -1,5 +1,6 @@
-use crate::{SIZE, Wishes, cast::Cast, director::Director, trip::Ground, window::Window};
+use crate::{SIZE, Wishes, cast::Cast, director::Director, input::Felt, trip::Ground, window::Window};
 use ambit::{Error, Rect, Renderer};
+use anone_behavior::Heard;
 use anone_core::{Place, Scene};
 use std::{
     path::PathBuf,
@@ -56,10 +57,15 @@ impl Artist {
 
     /// The person has taken hold of the window.
     pub fn disturb(&mut self) {
-        self.director.disturb(Instant::now());
+        self.director.disturb();
     }
 
-    /// What a mascot says to the other one.
+    /// The person says something to everyone here.
+    pub fn hear(&mut self, heard: Heard) {
+        self.director.hear(heard);
+    }
+
+    /// What a mascot says, other than an answer to the person alone.
     pub fn line(&self) -> Option<(Place, &'static str)> {
         self.director.line().filter(|_| !self.has_given_up())
     }
@@ -78,6 +84,7 @@ impl Artist {
         answers: Option<Place>,
         ground: Option<Ground>,
     ) -> Option<Duration> {
+        window.input().feels.set(!self.has_given_up());
         if self.has_given_up() {
             return None;
         }
@@ -91,7 +98,23 @@ impl Artist {
         }
         let director = &mut self.director;
         director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
-        director.set_ground(wishes.roams, ground, window.pointer_is_near(), now);
+        director.set_typed(wishes.typed);
+        let (input, pointer) = (window.input(), window.pointer());
+        input.hold(now);
+        if let Some((x, y)) = pointer {
+            input.hover(x, y, now);
+        }
+        for felt in input.felt() {
+            match felt {
+                Felt::Touch(mascot, touch) => {
+                    if let Some(actor) = scene.actors.iter().find(|actor| actor.mascot_id == mascot) {
+                        director.touch(actor.place, touch, now);
+                    }
+                }
+                Felt::LetGo => director.let_go(now),
+            }
+        }
+        director.set_ground(wishes.roams, ground, pointer.is_some_and(|(x, y)| input.is_near(x, y)));
         let result = match &mut self.picture {
             Some(picture) => picture.draw(window, scene, director, now),
             None => Picture::new(window, &self.catalog, now)
@@ -150,16 +173,17 @@ impl Picture {
             self.cast.play(place, motion, now);
         }
         for actor in &scene.actors {
-            self.cast.face(actor.place, director.yaw(actor.place))?;
+            self.cast.pose(actor.place, director.face(actor.place), director.dozes(actor.place))?;
         }
 
         let scale = window.scale();
         let edge = |at: f64| (at * scale).round() as i32;
         self.cast.renderer().resize(edge(SIZE.0), edge(SIZE.1))?;
         let place = |place| {
-            let left = left(place) + director.shift(place, now);
-            let (x, y) = (edge(left), edge(TOP));
-            Rect { x, y, width: edge(left + SIDE) - x, height: edge(TOP + SIDE) - y }
+            let (right, up) = director.shift(place, now);
+            let (left, top) = (left(place) + right, TOP - up);
+            let (x, y) = (edge(left), edge(top));
+            Rect { x, y, width: edge(left + SIDE) - x, height: edge(top + SIDE) - y }
         };
         let step = self.drawn.map_or(Duration::ZERO, |drawn| now - drawn);
         match self.cast.draw(place, step, now) {

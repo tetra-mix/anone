@@ -2,7 +2,7 @@
 //! what to show from wherever it is.
 
 use anone_core::{Place, Scene, types::Look};
-use anone_stage::{Event, Frame, Heed, Options, Roams, Stage, Target, Wishes};
+use anone_stage::{Event, Frame, Heard, Heed, Options, Roams, Stage, Target, Wishes};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -28,6 +28,8 @@ thread_local! {
 pub struct Shared {
     scene: Mutex<Scene>,
     wishes: Mutex<Wishes>,
+    /// What the person said to everyone here, as far as the mascots get to know it.
+    heard: Mutex<Vec<Heard>>,
     /// What the own mascot tries on, on this screen only.
     trying: Mutex<Option<Look>>,
     changed: Notify,
@@ -76,6 +78,39 @@ pub fn heed(app: &AppHandle, mascot: Option<Uuid>) {
     let shared = app.state::<Shared>();
     shared.wishes.lock().unwrap().heed = mascot.map(|mascot| Heed { mascot, at: Instant::now() });
     shared.changed.notify_one();
+}
+
+/// The person writes something that is for everyone here.
+pub fn write_to_all(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    let mut wishes = shared.wishes.lock().unwrap();
+    wishes.heed = None;
+    wishes.typed = Some(Instant::now());
+    shared.changed.notify_one();
+}
+
+/// All that the mascots get to know of a text.
+fn gist(text: &str, scene: &Scene) -> Heard {
+    let mut named = scene.actors.iter().filter(|actor| text.contains(&actor.name)).map(|actor| actor.place);
+    Heard {
+        // Who calls both means neither more than the other.
+        named: named.next().filter(|_| named.next().is_none()),
+        is_question: text.trim_end().ends_with(['?', '？']),
+    }
+}
+
+/// The person says something to everyone here. It goes no further than this: the words are not kept, and not sent. Says
+/// whether there is someone to hear it.
+pub fn say_to_all(app: &AppHandle, text: &str) -> bool {
+    let shared = app.state::<Shared>();
+    let scene = shared.scene.lock().unwrap();
+    if !cfg!(feature = "ambit") || scene.actors.len() < 2 {
+        return false;
+    }
+    shared.heard.lock().unwrap().push(gist(text, &scene));
+    shared.wishes.lock().unwrap().typed = None;
+    shared.changed.notify_one();
+    true
 }
 
 /// The bubble that the person writes in is open.
@@ -221,6 +256,9 @@ fn tick(app: &AppHandle) -> Option<Duration> {
             wishes.writing = true;
             wishes.heed = Some(Heed { mascot: own.mascot_id, at: Instant::now() });
         }
+        for heard in shared.heard.lock().unwrap().drain(..) {
+            stage.hear(heard);
+        }
         let pause = stage.tick(&scene, wishes);
         let (window, area, units) = stage.surroundings();
         let around = area.map(|area| Around { window, area, units });
@@ -272,5 +310,33 @@ fn save(app: &AppHandle, change: impl FnOnce(&mut Saved)) {
     };
     if let Err(error) = write() {
         eprintln!("the place and the settings of the window were not saved: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anone_core::Actor;
+
+    #[test]
+    fn only_a_name_and_a_question_are_taken_from_a_text() {
+        let actor = |place, name: &str| Actor {
+            mascot_id: Uuid::nil(),
+            place,
+            name: name.into(),
+            look: None,
+            owner_name: None,
+            leaves_at: None,
+            pin: None,
+            thinking: false,
+            says: None,
+            cue: None,
+        };
+        let actors = vec![actor(Place::Own, "ポポ"), actor(Place::Guest, "ミモ")];
+        let scene = Scene { actors, ..Scene::default() };
+        let heard = |named, is_question| Heard { named, is_question };
+        assert_eq!(gist("何の話？", &scene), heard(None, true));
+        assert_eq!(gist("ミモ、おいで", &scene), heard(Some(Place::Guest), false));
+        assert_eq!(gist("ポポとミモは元気? ", &scene), heard(None, true));
     }
 }

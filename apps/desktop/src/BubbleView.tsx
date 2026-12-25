@@ -24,17 +24,26 @@ export function BubbleView() {
 
 export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null; mascotId: string | null; tail: Tail | null }) {
   const box = useFittingWindow()
+  const [toAll, setToAll] = useState(false)
   const state = snapshot?.state
   const visit = state?.visits.find((v) => v.mascotId === mascotId && v.hostId === state.me.userId && v.state === 'active')
   const name = mascotId === state?.me.mascotId ? state?.me.mascotName : visit?.mascotName
   const here = Boolean(mascotId && name && snapshot?.here.includes(mascotId))
+  // Who else is here. When that one leaves, what was meant for both does not go to one alone.
+  const guest = state?.visits.find((v) => v.hostId === state.me.userId && v.state === 'active' && snapshot?.here.includes(v.mascotId))
+  const both = here && state && guest && snapshot?.here.includes(state.me.mascotId) ? guest : null
   return (
     <div ref={box} className={`bubble bubble-${tail?.side ?? 'right'}`} style={{ '--at': `${tail?.at ?? 0}px` } as React.CSSProperties}>
       {snapshot && mascotId && (
         <>
-          <Writing key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online} />
-          {here && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
-          {here && <Once id={mascotId}>{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</Once>}
+          {both && <To name={name ?? ''} toAll={toAll} change={setToAll} />}
+          {both && toAll ? (
+            <WritingToAll key={both.id} visitId={both.id} />
+          ) : (
+            <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online} />
+          )}
+          {here && !(both && toAll) && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
+          {here && !(both && toAll) && <Once id={mascotId}>{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</Once>}
           <p className="sr-only" aria-live="polite">
             {snapshot.turns[mascotId]?.findLast((turn) => turn.status !== 'pending')?.answer}
           </p>
@@ -104,54 +113,114 @@ const Alert = ({ text }: { text: string | null }) =>
     </p>
   )
 
-function Writing({ mascotId, name, here, online }: { mascotId: string; name: string; here: boolean; online: boolean }) {
-  const [text, setText] = useDraft(mascotId)
-  const { busy, error, run } = useAction()
+/** Who will hear it, to be seen before anything is written. */
+function To({ name, toAll, change }: { name: string; toAll: boolean; change: (toAll: boolean) => void }) {
+  return (
+    <div role="group" aria-label="だれに話すか" className="mb-2 flex gap-1 text-xs">
+      {[false, true].map((all) => (
+        <button
+          key={String(all)}
+          type="button"
+          aria-pressed={toAll === all}
+          className={`max-w-40 truncate rounded-full px-2.5 py-1 ${toAll === all ? 'bg-ink text-paper' : 'bg-panel'}`}
+          onClick={() => change(all)}
+        >
+          {all ? 'ふたりに' : `${name}だけに`}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function WritingToOne({ mascotId, name, here, online }: { mascotId: string; name: string; here: boolean; online: boolean }) {
   const waits = !here ? 'いまは留守です' : !online ? 'つなぎ直しています' : null
-  const send = async () => {
+  return (
+    <Writing
+      draftId={mascotId}
+      keep={(text) => host.setDraft(mascotId, text)}
+      send={(text) => host.say(mascotId, text)}
+      label={`${name}に話しかける`}
+      waits={waits}
+    >
+      <button type="button" title="前の話" aria-label="前の話" className="shrink-0" onClick={() => void host.openHistory()}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 7.5V12l3 2M4 5v4h4M4.5 9a8.5 8.5 0 1 1-1 4" />
+        </svg>
+      </button>
+    </Writing>
+  )
+}
+
+/** Both hear it, and each of them may answer or not. So it only says that it has arrived. */
+function WritingToAll({ visitId }: { visitId: string }) {
+  const [said, setSaid] = useState('')
+  const send = async (text: string) => {
+    await host.sayToAll(text)
+    setSaid(text)
+  }
+  return (
+    <>
+      <Writing draftId={visitId} keep={(text) => host.setDraftToAll(visitId, text)} send={send} label="ふたりに話しかける" waits={null} />
+      <p role="status" className="mt-1.5 truncate text-xs">
+        {said ? `届いた「${said}」` : 'ふたりに聞こえます。あとに残りません'}
+      </p>
+    </>
+  )
+}
+
+interface WritingProps {
+  draftId: string
+  keep: (text: string) => Promise<void>
+  send: (text: string) => Promise<void>
+  label: string
+  /** Why it cannot be sent now. */
+  waits: string | null
+  children?: React.ReactNode
+}
+
+function Writing({ draftId, keep, send, label, waits, children }: WritingProps) {
+  const [text, setText] = useDraft(draftId, keep)
+  const { busy, error, run } = useAction()
+  const submit = async () => {
     const said = text.trim()
     if (!said || waits) return
-    if (await run(() => host.say(mascotId, said))) setText('')
+    if (await run(() => send(said))) setText('')
   }
   return (
     <>
       <div className="flex items-start gap-2">
-      <textarea
-        autoFocus
-        rows={1}
-        maxLength={2000}
-        value={text}
-        readOnly={busy}
-        aria-label={`${name}に話しかける。Enterで送る`}
-        placeholder={`${name}に話しかける`}
-        className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent outline-0! placeholder:text-ink/70"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // WebKit ends the composition before the Enter that did it, and marks that key with 229.
-          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
-          e.preventDefault()
-          void send()
-        }}
-      />
-        <button type="button" title="前の話" aria-label="前の話" className="shrink-0" onClick={() => void host.openHistory()}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 7.5V12l3 2M4 5v4h4M4.5 9a8.5 8.5 0 1 1-1 4" />
-          </svg>
-        </button>
+        <textarea
+          autoFocus
+          rows={1}
+          maxLength={2000}
+          value={text}
+          readOnly={busy}
+          aria-label={`${label}。Enterで送る`}
+          placeholder={label}
+          className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent outline-0! placeholder:text-ink/70"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // WebKit ends the composition before the Enter that did it, and marks that key with 229.
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+            e.preventDefault()
+            void submit()
+          }}
+        />
+        {children}
       </div>
       <Alert text={waits ?? error} />
     </>
   )
 }
 
-function useDraft(mascotId: string) {
+function useDraft(id: string, keep: (text: string) => Promise<void>) {
   const [text, setText] = useState('')
   useEffect(() => {
-    void host.draft(mascotId).then((saved) => setText((typed) => typed || saved))
-  }, [mascotId])
+    void host.draft(id).then((saved) => setText((typed) => typed || saved))
+  }, [id])
   const change = (next: string) => {
     setText(next)
-    void host.setDraft(mascotId, next)
+    void keep(next)
   }
   return [text, change] as const
 }

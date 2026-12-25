@@ -55,6 +55,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         clear_turns,
         draft,
         set_draft,
+        say_to_all,
+        set_draft_to_all,
     ]
 }
 
@@ -194,4 +196,16 @@ fn draft(app: State<App>, mascot: Uuid) -> String {
 fn set_draft(handle: AppHandle, app: State<App>, mascot: Uuid, text: String) {
     stage::heed(&handle, Some(mascot));
     app.drafts.lock().unwrap().insert(mascot, text);
+}
+
+#[tauri::command]
+fn say_to_all(handle: AppHandle, text: String) -> Answer {
+    if stage::say_to_all(&handle, &text) { Ok(()) } else { Err("NOBODY".into()) }
+}
+
+/// It belongs to the visit, so nobody else ever finds it.
+#[tauri::command]
+fn set_draft_to_all(handle: AppHandle, app: State<App>, visit: Uuid, text: String) {
+    stage::write_to_all(&handle);
+    app.drafts.lock().unwrap().insert(visit, text);
 }

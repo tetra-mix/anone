@@ -1,0 +1,10 @@
+[package]
+name = "anone-behavior"
+description = "What the mascots want to do, without a screen, a network or anything that was said"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anone-core = { path = "../anone-core" }
+uuid.workspace = true

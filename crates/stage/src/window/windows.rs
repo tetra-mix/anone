@@ -3,7 +3,7 @@
 
 use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
 use muda::{ContextMenu, Menu};
-use std::{cell::Cell, rc::Rc, sync::Once};
+use std::{cell::Cell, rc::Rc, sync::Once, time::Instant};
 use windows::{
     Win32::{
         Foundation::*,
@@ -229,15 +229,19 @@ impl Window {
         let _ = unsafe { ShowWindow(self.0.picture, SW_HIDE) };
     }
 
-    /// Whether the pointer may be on its way to a mascot.
-    pub fn pointer_is_near(&self) -> bool {
+    pub fn input(&self) -> &Input {
+        &self.0.state.input
+    }
+
+    /// Where the pointer is, from the top left of the window in logical pixels. None when the system does not tell.
+    pub fn pointer(&self) -> Option<(f64, f64)> {
         let mut at = POINT::default();
         // SAFETY: it only asks. It fails while the screen is locked.
         if unsafe { GetCursorPos(&mut at) }.is_err() {
-            return false;
+            return None;
         }
         let (from, scale) = (origin(self.0.overlay), self.scale());
-        self.0.state.input.is_near(f64::from(at.x - from.x) / scale, f64::from(at.y - from.y) / scale)
+        Some((f64::from(at.x - from.x) / scale, f64::from(at.y - from.y) / scale))
     }
 
     pub fn reduced_motion(&self) -> bool {
@@ -361,7 +365,7 @@ impl State {
         match message {
             WM_LBUTTONDOWN => {
                 let (x, y) = logical();
-                self.input.press(x, y);
+                self.input.press(x, y, Instant::now());
                 // SAFETY: the window is ours.
                 unsafe { SetCapture(window) };
             }
@@ -369,7 +373,7 @@ impl State {
             WM_LBUTTONUP => {
                 // The button may come up further along than the last move.
                 self.follow(window, logical());
-                self.input.release();
+                self.input.release(Instant::now());
                 // SAFETY: the window has it, or this does nothing.
                 let _ = unsafe { ReleaseCapture() };
             }

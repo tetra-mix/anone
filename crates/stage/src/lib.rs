@@ -22,6 +22,7 @@ mod trip;
 #[cfg_attr(target_os = "windows", path = "window/windows.rs")]
 mod window;
 
+pub use anone_behavior::Heard;
 pub use input::{Event, Target};
 pub use overlay::{Words, box_of, drawing};
 pub use stage::{Heed, Options, Stage, Wishes};

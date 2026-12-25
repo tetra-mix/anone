@@ -1,36 +1,49 @@
 //! What two mascots say to each other. It is only about what both of them see right now: never about their owners, what was
 //! said to one of them, or a message that one carries. That stays so when a model writes the lines.
 
+use anone_behavior::{Activity, Heard, Subject, Topic};
+
 /// Said by turns. The first line is by the one who begins.
 pub type Lines = &'static [&'static str];
 
-/// Something that has just happened, to talk about at the next opportunity. The guest begins.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Topic {
-    FirstVisit,
-    VisitAgain,
-    /// The person at this PC has given the guest a pin.
-    Pin,
-    LeavesSoon,
-}
-
-impl Topic {
-    pub fn lines(self) -> Lines {
-        match self {
-            Self::FirstVisit => &["おじゃまします", "いらっしゃい！"],
-            Self::VisitAgain => &["また来たよ", "おかえり…じゃないや"],
-            Self::Pin => &["見て、もらった！", "いいなあ"],
-            Self::LeavesSoon => &["そろそろ帰るね", "え、もう？", "また来る！"],
-        }
+pub fn of(subject: Subject) -> Lines {
+    match subject {
+        Subject::Topic(Topic::FirstVisit) => &["おじゃまします", "いらっしゃい！"],
+        Subject::Topic(Topic::VisitAgain) => &["また来たよ", "おかえり…じゃないや"],
+        Subject::Topic(Topic::Pin) => &["見て、もらった！", "いいなあ"],
+        Subject::Topic(Topic::LeavesSoon) => &["そろそろ帰るね", "え、もう？", "また来る！"],
+        Subject::Topic(Topic::Played { count }) => AFTER_PLAY[count % AFTER_PLAY.len()],
+        Subject::Topic(Topic::Chased { count }) => AFTER_CHASE[count % AFTER_CHASE.len()],
+        Subject::Small(count) => SMALL_TALK[count % SMALL_TALK.len()],
     }
 }
 
-pub const AFTER_PLAY: &[Lines] =
+/// What a mascot says to itself when it begins something, if it says anything.
+pub fn mutter(about: Activity) -> &'static str {
+    match about {
+        Activity::Rest => "ねむい…",
+        Activity::Daydream | Activity::Beside => "ぼーっとしよ",
+        Activity::Watch => "画面、広いね",
+        Activity::Wander => "すみっこ、いいね",
+    }
+}
+
+/// To the person, who spoke to everyone here. It does not know what was said, so it does not act as if it did.
+pub fn answer(heard: Heard, count: usize) -> &'static str {
+    let lines: &[&str] = if heard.is_question {
+        &["さあ…", "どうだろ", "なんだろね"]
+    } else {
+        &["うん", "へえ", "そっか"]
+    };
+    lines[count % lines.len()]
+}
+
+const AFTER_PLAY: &[Lines] =
     &[&["高くとべた！", "見てた！"], &["ぴったり！", "もう一回！"], &["目がまわる…", "だいじょうぶ？"]];
 
-pub const AFTER_CHASE: &[Lines] = &[&["はやい！", "へへ"], &["つかれた…", "ひとやすみ"]];
+const AFTER_CHASE: &[Lines] = &[&["はやい！", "へへ"], &["つかれた…", "ひとやすみ"]];
 
-pub const SMALL_TALK: &[Lines] = &[
+const SMALL_TALK: &[Lines] = &[
     &["すみっこ、いいね", "わかる"],
     &["なに考えてた？", "なんにも", "いいね"],
     &["画面、広いね", "はしっこ遠いよ"],

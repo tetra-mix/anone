@@ -13,7 +13,7 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::{NSObjectProtocol, NSString};
 use objc2_quartz_core::{CALayer, CATransaction, kCAGravityTopLeft};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Instant};
 
 #[derive(Clone)]
 pub struct Window(Rc<Inner>);
@@ -57,7 +57,7 @@ define_class!(
         fn mouse_down(&self, event: &NSEvent) {
             let at = self.point(event);
             self.ivars().drag.set(None);
-            self.ivars().input.press(at.x, at.y);
+            self.ivars().input.press(at.x, at.y, Instant::now());
         }
 
         #[unsafe(method(mouseDragged:))]
@@ -78,7 +78,7 @@ define_class!(
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, _event: &NSEvent) {
             self.ivars().drag.set(None);
-            self.ivars().input.release();
+            self.ivars().input.release(Instant::now());
         }
 
         #[unsafe(method(rightMouseDown:))]
@@ -195,7 +195,7 @@ impl Window {
     pub fn follow_pointer(&self) -> bool {
         let Inner { panel, input, overlay, .. } = &*self.0;
         if overlay.ivars().drag.get().is_none() {
-            let (x, y) = self.pointer();
+            let (x, y) = self.pointer_at();
             let ignores = input.target(x, y).is_none();
             if panel.ignoresMouseEvents() != ignores {
                 panel.setIgnoresMouseEvents(ignores);
@@ -205,7 +205,7 @@ impl Window {
     }
 
     /// Where the pointer is, from the top left of the window.
-    fn pointer(&self) -> (f64, f64) {
+    fn pointer_at(&self) -> (f64, f64) {
         let (pointer, frame) = (NSEvent::mouseLocation(), self.0.panel.frame());
         (pointer.x - frame.origin.x, frame.origin.y + frame.size.height - pointer.y)
     }
@@ -320,10 +320,13 @@ mod picture {
             self.0.picture.view.setHidden(true);
         }
 
-        /// Whether the pointer may be on its way to a mascot.
-        pub fn pointer_is_near(&self) -> bool {
-            let (x, y) = self.pointer();
-            self.0.input.is_near(x, y)
+        pub fn input(&self) -> &Input {
+            &self.0.input
+        }
+
+        /// Where the pointer is, from the top left of the window in logical pixels. None when the system does not tell.
+        pub fn pointer(&self) -> Option<(f64, f64)> {
+            Some(self.pointer_at())
         }
 
         pub fn reduced_motion(&self) -> bool {
