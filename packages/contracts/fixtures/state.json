@@ -52,6 +52,19 @@
           "hair": {
             "color": "#5a4238"
           }
+        },
+        "accessories": {
+          "headwear": {
+            "asset": "beanie",
+            "materials": {
+              "Main": {
+                "color": "#5a4238"
+              }
+            }
+          },
+          "eyewear": {
+            "asset": "round-glasses"
+          }
         }
       },
       "nature": {

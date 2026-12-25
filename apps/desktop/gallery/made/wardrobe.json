@@ -793,5 +793,118 @@
         "faceLength": 0.2
       }
     }
-  ]
+  ],
+  "wear": {
+    "material": "Main",
+    "swatches": [
+      "#fff4e4",
+      "#c5c9d1",
+      "#3a3536",
+      "#d8504d",
+      "#f4a3b5",
+      "#e58a4a",
+      "#f0b93a",
+      "#7cb56b",
+      "#5aa9c9",
+      "#3f5c8c",
+      "#8567b8",
+      "#7d5236"
+    ],
+    "slots": [
+      {
+        "id": "headwear",
+        "name": "頭",
+        "assets": [
+          {
+            "id": "beanie",
+            "name": "ニットぼう"
+          },
+          {
+            "id": "beret",
+            "name": "ベレーぼう"
+          },
+          {
+            "id": "cap",
+            "name": "キャップ"
+          },
+          {
+            "id": "straw-hat",
+            "name": "むぎわらぼうし"
+          },
+          {
+            "id": "santa-hat",
+            "name": "サンタぼうし"
+          },
+          {
+            "id": "party-hat",
+            "name": "とんがりぼうし"
+          },
+          {
+            "id": "crown",
+            "name": "おうかん"
+          },
+          {
+            "id": "flower-crown",
+            "name": "はなかんむり"
+          },
+          {
+            "id": "ribbon",
+            "name": "リボン"
+          },
+          {
+            "id": "cat-ears",
+            "name": "ねこみみ"
+          },
+          {
+            "id": "sprout",
+            "name": "ふたば"
+          },
+          {
+            "id": "soft-headphones",
+            "name": "ヘッドホン"
+          }
+        ]
+      },
+      {
+        "id": "eyewear",
+        "name": "めがね",
+        "assets": [
+          {
+            "id": "round-glasses",
+            "name": "まるめがね"
+          },
+          {
+            "id": "square-glasses",
+            "name": "しかくめがね"
+          },
+          {
+            "id": "soft-sunglasses",
+            "name": "サングラス"
+          },
+          {
+            "id": "star-glasses",
+            "name": "ほしめがね"
+          }
+        ]
+      },
+      {
+        "id": "neckwear",
+        "name": "首",
+        "assets": [
+          {
+            "id": "scarf",
+            "name": "マフラー"
+          },
+          {
+            "id": "bow-tie",
+            "name": "ちょうネクタイ"
+          },
+          {
+            "id": "bell",
+            "name": "すず"
+          }
+        ]
+      }
+    ]
+  }
 }

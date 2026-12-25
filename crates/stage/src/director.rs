@@ -1587,6 +1587,7 @@ mod tests {
                     parts: [("eyes".to_owned(), Some(eyes.to_owned()))].into(),
                     morphs: Default::default(),
                     materials: Default::default(),
+                    accessories: Default::default(),
                 };
                 play.scene.actors[0].look = Some(look("eyes-big@1"));
                 play.goes_on(100);

@@ -1,4 +1,4 @@
-import type { Look, State } from '@anone/contracts'
+import type { Accessory, Look, State } from '@anone/contracts'
 import { useEffect, useState } from 'react'
 import { type Wardrobe, host, useAction } from './host.ts'
 import { Button, Footer, Problem } from './ui.tsx'
@@ -14,6 +14,7 @@ export function complete(wardrobe: Wardrobe, look: Look | null): Look {
     parts: { ...first, ...look?.parts },
     morphs: look?.morphs ?? {},
     materials: look?.materials ?? {},
+    accessories: look?.accessories ?? {},
   }
 }
 
@@ -36,11 +37,15 @@ export function surprise(wardrobe: Wardrobe): Look {
     ),
     morphs: pick(wardrobe.faces).morphs,
     materials: Object.fromEntries(wardrobe.colors.map(({ id, swatches }) => [id, { color: colorFor(swatches) }])),
+    // Most of them wear one thing or nothing, so that the face stays the main thing.
+    accessories: Object.fromEntries(
+      wardrobe.wear.slots.filter(({ assets }) => assets.length > 0 && Math.random() < 0.25).map(({ id, assets }) => [id, { asset: pick(assets).id }]),
+    ),
   }
 }
 
 /** In whatever order they name things. */
-const inOrder = (look: Look) => JSON.stringify([look.parts, look.morphs, look.materials].map((all) => Object.entries(all).sort()))
+const inOrder = (look: Look) => JSON.stringify([look.parts, look.morphs, look.materials, look.accessories ?? {}].map((all) => Object.entries(all).sort()))
 export const sameLook = (a: Look, b: Look) => inOrder(a) === inOrder(b)
 
 /** Dresses the own mascot. The one on the desktop tries it on, and friends see it once it is saved. */
@@ -77,10 +82,16 @@ interface ChoicesProps {
 }
 
 export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
-  const tabs = [...(first ? [{ id: FIRST, name: first.name }] : []), ...wardrobe.slots, { id: FACE, name: '顔' }]
+  const tabs = [...(first ? [{ id: FIRST, name: first.name }] : []), ...wardrobe.slots, { id: FACE, name: '顔' }, ...wardrobe.wear.slots.filter((s) => s.assets.length > 0)]
   const [tab, setTab] = useState(tabs[0]!.id)
   const slot = wardrobe.slots.find((s) => s.id === tab)
   const colors = wardrobe.colors.filter((color) => (color.slot ?? FACE) === tab)
+  const wearSlot = wardrobe.wear.slots.find((s) => s.id === tab)
+  const worn = wearSlot && look.accessories?.[wearSlot.id]
+  const wear = (accessory: Accessory | null) => {
+    const { [wearSlot!.id]: _, ...others } = look.accessories ?? {}
+    setLook({ ...look, accessories: accessory ? { ...others, [wearSlot!.id]: accessory } : others })
+  }
   return (
     <>
       <div role="tablist" className="sticky top-0 z-10 -mt-3 mb-3 flex flex-wrap gap-1 bg-paper py-3">
@@ -99,20 +110,25 @@ export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
       </div>
 
       {colors.map(({ id, name, swatches }) => (
-        <div key={id} role="group" aria-label={`${name}の色`} className="flex flex-wrap gap-2">
-          {swatches.map((color) => (
-            <button
-              key={color}
-              type="button"
-              aria-label={color}
-              aria-pressed={look.materials[id]?.color === color}
-              className="size-7 rounded-full inset-ring inset-ring-ink/15 ring-offset-2 ring-offset-paper aria-pressed:ring-2 aria-pressed:ring-ink"
-              style={{ background: color }}
-              onClick={() => setLook({ ...look, materials: { ...look.materials, [id]: { color } } })}
-            />
-          ))}
-        </div>
+        <Swatches
+          key={id}
+          name={name}
+          swatches={swatches}
+          chosen={look.materials[id]?.color}
+          choose={(color) => setLook({ ...look, materials: { ...look.materials, [id]: { color } } })}
+        />
       ))}
+      {wearSlot && (
+        // It keeps its place while there is nothing to color, so that what is below does not jump.
+        <div className={worn ? '' : 'invisible'}>
+          <Swatches
+            name={wearSlot.name}
+            swatches={wardrobe.wear.swatches}
+            chosen={worn?.materials?.[wardrobe.wear.material]?.color}
+            choose={(color) => worn && wear({ asset: worn.asset, materials: { [wardrobe.wear.material]: { color } } })}
+          />
+        </div>
+      )}
 
       <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2">
         {tab === FIRST && first?.content}
@@ -128,6 +144,17 @@ export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
             choose={() => setLook({ ...look, parts: { ...look.parts, [slot.id]: part } })}
           />
         ))}
+        {wearSlot && <Choice name="なし" chosen={!worn} choose={() => wear(null)} />}
+        {wearSlot?.assets.map(({ id, name }) => (
+          <Choice
+            key={id}
+            name={name}
+            picture={`${import.meta.env.BASE_URL}parts/${id}.png`}
+            chosen={worn?.asset === id}
+            // The same one again has its own color back.
+            choose={() => wear({ asset: id })}
+          />
+        ))}
         {tab === FACE &&
           wardrobe.faces.map(({ name, morphs }) => (
             <Choice
@@ -141,6 +168,29 @@ export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
     </>
   )
 }
+
+interface SwatchesProps {
+  name: string
+  swatches: string[]
+  chosen: string | undefined
+  choose: (color: string) => void
+}
+
+const Swatches = ({ name, swatches, chosen, choose }: SwatchesProps) => (
+  <div role="group" aria-label={`${name}の色`} className="flex flex-wrap gap-2">
+    {swatches.map((color) => (
+      <button
+        key={color}
+        type="button"
+        aria-label={color}
+        aria-pressed={chosen === color}
+        className="size-7 rounded-full inset-ring inset-ring-ink/15 ring-offset-2 ring-offset-paper aria-pressed:ring-2 aria-pressed:ring-ink"
+        style={{ background: color }}
+        onClick={() => choose(color)}
+      />
+    ))}
+  </div>
+)
 
 interface ChoiceProps {
   name: string

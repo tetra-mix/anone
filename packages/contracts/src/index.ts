@@ -31,6 +31,7 @@ export const closeReason = z.enum([
 const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,63}$/)
 const few = <T extends z.ZodType>(max: number, value: T) =>
   z.record(key, value).refine((all) => Object.keys(all).length <= max)
+const paint = z.strictObject({ color: z.string().regex(/^#[0-9a-f]{6}$/) })
 /**
  * What a mascot looks like: an appearance of Ambit, version 2. It only names parts by ID and revision, and every app has the
  * files of the same official parts itself. So nothing that a friend chose makes a PC load anything.
@@ -40,7 +41,9 @@ export const look = z.strictObject({
   characterId: z.enum(['human-v1']),
   parts: few(16, z.string().regex(/^[a-z][a-z0-9-]{0,63}@[1-9][0-9]{0,5}$/).nullable()),
   morphs: few(64, z.number().min(-1).max(1)),
-  materials: few(32, z.strictObject({ color: z.string().regex(/^#[0-9a-f]{6}$/) })),
+  materials: few(32, paint),
+  /** What it wears, by slot. A look from before there was anything to wear has none. */
+  accessories: few(8, z.strictObject({ asset: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), materials: few(4, paint).optional() })).optional(),
 })
 
 export const HABITS = [
@@ -277,6 +280,7 @@ export const errorCode = z.enum([
 export const apiError = z.object({ code: errorCode, retryable: z.boolean(), requestId: z.string() })
 
 export type Look = z.infer<typeof look>
+export type Accessory = NonNullable<Look['accessories']>[string]
 export type Habit = z.infer<typeof habit>
 export type Nature = z.infer<typeof nature>
 export type Bond = z.infer<typeof bond>

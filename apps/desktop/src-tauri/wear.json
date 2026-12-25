@@ -1,0 +1,21 @@
+{
+  "material": "Main",
+  "swatches": ["#fff4e4", "#c5c9d1", "#3a3536", "#d8504d", "#f4a3b5", "#e58a4a", "#f0b93a", "#7cb56b", "#5aa9c9", "#3f5c8c", "#8567b8", "#7d5236"],
+  "slots": [
+    {
+      "id": "headwear",
+      "name": "頭",
+      "assets": ["beanie", "beret", "cap", "straw-hat", "santa-hat", "party-hat", "crown", "flower-crown", "ribbon", "cat-ears", "sprout", "soft-headphones"]
+    },
+    {
+      "id": "eyewear",
+      "name": "めがね",
+      "assets": ["round-glasses", "square-glasses", "soft-sunglasses", "star-glasses"]
+    },
+    {
+      "id": "neckwear",
+      "name": "首",
+      "assets": ["scarf", "bow-tie", "bell"]
+    }
+  ]
+}
