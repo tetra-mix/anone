@@ -196,7 +196,9 @@ app.put('/v1/mascots/:mascot/visits/:visit/reply', async (c) => {
   return c.json(unwrap(await mascot(c).reply(c.var.me.userId, param(c, 'visit'), note)))
 })
 app.delete('/v1/tales/:visit/:kind', async (c) => {
-  await myHome(c).told(param(c, 'visit'), contracts.taleKind.parse(c.req.param('kind')))
+  const kind = contracts.taleKind.safeParse(c.req.param('kind'))
+  if (!kind.success) throw new Refusal('NOT_FOUND')
+  await myHome(c).told(param(c, 'visit'), kind.data)
   return c.json(null)
 })
 app.put('/v1/mascots/:mascot/lived', async (c) => {
