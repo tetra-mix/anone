@@ -171,6 +171,8 @@ export const state = z.object({
     restUntil: z.number().int().nullable(),
     /** Whether mascots recall earlier conversations with this person. Not there: the server is from before it was asked. */
     remembers: z.boolean().optional(),
+    /** The company that makes the answers, and gets what is said for that. None: it stays on the server. */
+    answersBy: z.string().optional(),
   }),
   friends: z.array(friend),
   visits: z.array(visit),
@@ -221,7 +223,14 @@ export const actOnVisit = z.object({ action: visitAction })
 export const setLook = z.object({ look })
 export const givePin = z.object({ pin })
 export const updateMemory = z.object({ worn: z.boolean() })
-export const sendTurn = z.object({ id, mascotId: id, epoch: z.number().int(), text: text(2000) })
+export const sendTurn = z.object({
+  id,
+  mascotId: id,
+  epoch: z.number().int(),
+  text: text(2000),
+  /** The company that the person has been told this goes to. Without it, nothing goes there. */
+  sentTo: z.string().max(40).optional(),
+})
 const times = z.number().int().min(0).max(100_000)
 /** How often something has happened to a mascot since the lease with this epoch began. Nothing of when, or of what was said. */
 export const deeds = z.strictObject({

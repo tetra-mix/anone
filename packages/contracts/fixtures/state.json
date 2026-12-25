@@ -21,7 +21,8 @@
     "restUntil": null,
     "fondness": "close",
     "loose": true,
-    "remembers": true
+    "remembers": true,
+    "answersBy": "OpenAI"
   },
   "friends": [
     {

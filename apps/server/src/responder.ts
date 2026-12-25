@@ -32,6 +32,8 @@ export interface Line {
 export interface Responder {
   /** Whether it makes use of `hearsay`. Otherwise nobody looks for any. */
   readonly letsSlip: boolean
+  /** To whom it sends what is said. The person has to know that before anything goes there. */
+  readonly company?: string
   /** Yields the answer piece by piece. */
   reply(conversation: Conversation, signal: AbortSignal): AsyncIterable<string>
 }

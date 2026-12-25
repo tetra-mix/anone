@@ -9,7 +9,12 @@
     "check": "tsc -p .",
     "test": "vitest run"
   },
-  "dependencies": { "@anone/contracts": "workspace:*", "hono": "^5.0.5", "zod": "^4.6.7" },
+  "dependencies": {
+    "@anone/contracts": "workspace:*",
+    "hono": "^5.0.5",
+    "openai": "7.82.1",
+    "zod": "^4.6.7"
+  },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261223.1",

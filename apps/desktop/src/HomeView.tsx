@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
 import { type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
-import { Button, Field, Guests, Name, PIN_NAMES, Page, PinIcon, Problem } from './ui.tsx'
+import { Button, Field, Guests, Name, PIN_NAMES, Page, PinIcon, Problem, whoAnswers } from './ui.tsx'
 
 export function HomeView() {
   const snapshot = useHost('snapshot', host.snapshot)
@@ -79,6 +79,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
       {me.remembers !== undefined && (
         <Section title="会話">
           <Remembers on={me.remembers} />
+          {me.answersBy && <p className="text-sm">{whoAnswers(me.answersBy)}</p>}
         </Section>
       )}
       {mine.length > 0 && (

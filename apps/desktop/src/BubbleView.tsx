@@ -1,7 +1,7 @@
 import { PINS, type Visit } from '@anone/contracts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Snapshot, host, useAction, useHost } from './host.ts'
-import { PIN_NAMES, PinIcon, useEscape, whoHears } from './ui.tsx'
+import { PIN_NAMES, PinIcon, useEscape, whoAnswers, whoHears } from './ui.tsx'
 
 /** Where the mascot is from here. */
 export interface Tail {
@@ -40,10 +40,11 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
           {both && toAll ? (
             <WritingToAll key={both.id} visitId={both.id} />
           ) : (
-            <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online} />
+            <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online} sentTo={state?.me.answersBy} />
           )}
           {here && !(both && toAll) && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
           {here && state && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
+          {here && state?.me.answersBy && !(both && toAll) && <Once id={`answers:${state.me.answersBy}`}>{whoAnswers(state.me.answersBy)}</Once>}
           {here && state?.me.remembers && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」でやめられます</Once>}
           <p className="sr-only" aria-live="polite">
             {snapshot.turns[mascotId]?.findLast((turn) => turn.status !== 'pending')?.answer}
@@ -133,13 +134,22 @@ function To({ name, toAll, change }: { name: string; toAll: boolean; change: (to
   )
 }
 
-function WritingToOne({ mascotId, name, here, online }: { mascotId: string; name: string; here: boolean; online: boolean }) {
+interface ToOne {
+  mascotId: string
+  name: string
+  here: boolean
+  online: boolean
+  /** The bubble says so below, the first time. */
+  sentTo?: string
+}
+
+function WritingToOne({ mascotId, name, here, online, sentTo }: ToOne) {
   const waits = !here ? 'いまは留守です' : !online ? 'つなぎ直しています' : null
   return (
     <Writing
       draftId={mascotId}
       keep={(text) => host.setDraft(mascotId, text)}
-      send={(text) => host.say(mascotId, text)}
+      send={(text) => host.say(mascotId, text, sentTo)}
       label={`${name}に話しかける`}
       waits={waits}
     >
