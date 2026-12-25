@@ -498,6 +498,8 @@ describe('what stays between whom', () => {
     const { visit, lease } = await arrive(aki, ren)
     let hasLeft = false
     await runInDurableObject(homeOf(env, ren.id), (home) => {
+      // It does not play innocent instead.
+      home.dice = () => 0.5
       home.responder = {
         letsSlip: false,
         async *reply() {
@@ -666,6 +668,8 @@ describe('when something goes wrong in between', () => {
     const { epoch } = await aki.claim()
     let goesOn = false
     await runInDurableObject(homeOf(env, aki.id), (home) => {
+      // It does not play innocent instead.
+      home.dice = () => 0.5
       home.responder = {
         letsSlip: false,
         async *reply() {
