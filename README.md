@@ -73,7 +73,7 @@ pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tau
 
 ## サーバーを公開する
 
-Cloudflare Workers の `anone` に出します。`wrangler login` を済ませた PC で実行します。アカウントが複数あるときは、`CLOUDFLARE_ACCOUNT_ID` で選びます。
+Cloudflare Workers の `anone`（https://anone.ryouma1128.workers.dev）に出します。`wrangler login` を済ませた PC で実行します。アカウントが複数あるときは、`CLOUDFLARE_ACCOUNT_ID` で選びます。
 
 ```sh
 pnpm check && pnpm test:e2e
@@ -91,7 +91,7 @@ pnpm --filter @anone/server exec wrangler secret put SIGNUP_CODE    # 初回だ�
 配るアプリは、つなぐ先を入れて固めます。入れないと `http://localhost:8787` につながります。
 
 ```sh
-ANONE_SERVER_URL=<公開した URL> pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tauri.ambit.conf.json
+ANONE_SERVER_URL=https://anone.ryouma1128.workers.dev pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tauri.ambit.conf.json
 ```
 
 ## 確認
