@@ -621,22 +621,16 @@ impl Room {
             if around.heeded == Some(place) || around.is_moving || self.is_engaged(place) {
                 continue;
             }
-            let free = shared
-                && !self.cross
-                && self.talk.is_none()
-                && !around.is_loud
-                && around.heeded.is_none()
-                && !around.is_hushed;
+            let free = shared && !self.cross && self.talk.is_none() && !around.is_loud && around.heeded.is_none();
             let awake = |room: &Self| room.mind(other(place)).is_some_and(|mind| mind.activity() != Activity::Rest);
             let chances = Chances {
                 // A guest that nobody is home for stays by the cushion.
                 together: if shared { !self.cross } else { place == Place::Guest && !around.is_away },
-                speak: free && self.quiet == 0 && !around.is_typing,
+                speak: free && self.quiet == 0 && !around.is_typing && !around.is_hushed,
                 play: free && self.quiet == 0 && !around.is_still && !around.is_typing && awake(self),
-                wander: around.roams.filter(|_| !shared && !around.is_still && !around.is_loud && !around.is_hushed),
+                wander: around.roams.filter(|_| !shared && !around.is_still && !around.is_loud),
                 away: around.is_away && (place == Place::Guest || self.fondness != Fondness::Apart),
                 bond: if shared { self.bond } else { Bond::Plain },
-                hushed: around.is_hushed,
                 silent: self.silent,
                 unplayed: self.unplayed,
             };
@@ -685,7 +679,7 @@ impl Room {
         let meets = errand.with.is_some() && self.seat(other(place)).as_ref().map(|(other, _)| *other) == errand.with;
         let begins = match errand.kind {
             _ if activity == Activity::Wander => return false,
-            ErrandKind::Rest if chances.together && !chances.hushed && self.is_fresh(place) => return false,
+            ErrandKind::Rest if chances.together && self.is_fresh(place) => return false,
             ErrandKind::Rest => Some(Activity::Rest),
             // Where it may not go about, it looks at things from where it is.
             ErrandKind::Explore if around.roams.is_none() => Some(Activity::Watch),

@@ -11,10 +11,6 @@ const FLURRIED: f64 = 0.4;
 /// From when it has come down until it looks whether someone has seen that, and catches its breath.
 const GETS_UP: Duration = ms(700);
 const BREATHES: Duration = ms(1500);
-/// Out of 100 walks.
-const LEAPS: f32 = 35.0;
-/// How long it waits for an answer to whether there is something to leap on.
-const ASKS: Duration = ms(1500);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Flies {
@@ -28,7 +24,6 @@ enum Flies {
 #[derive(Default)]
 pub(super) struct Air {
     flies: Option<(Flies, Instant)>,
-    wants_up: bool,
     pub is_let_go: bool,
     /// How far that has moved which it stands on, since the picture before.
     went: (f64, f64),
@@ -73,42 +68,12 @@ impl Air {
 }
 
 impl Director {
-    /// Whether it asks for something to leap on, instead of going for a walk.
-    pub(super) fn looks_up(&mut self, now: Instant) -> bool {
-        let is_down = self.ground.is_some_and(|ground| ground.ends.0.is_finite());
-        if !is_down || self.guest.is_some() || self.hushed || self.unseen || self.still || self.hiding.out > 0.0 {
-            return false;
-        }
-        let Some(own) = &mut self.own else { return false };
-        self.air.wants_up = own.dice.up_to(100.0) < LEAPS;
-        if self.air.wants_up {
-            self.busy_until = Some(now + ASKS);
-        }
-        self.air.wants_up
-    }
-
-    pub fn wants_up(&mut self, now: Instant) -> bool {
-        // By now it has forgotten.
-        std::mem::take(&mut self.air.wants_up) && self.busy_until.is_some_and(|until| now < until)
-    }
-
-    pub fn stays_down(&mut self, now: Instant) {
-        self.busy_until = None;
-        self.trip = self.plan(now);
-        self.trips += usize::from(self.trip.is_some());
-    }
-
     pub fn is_held(&self) -> bool {
         self.held.is_some()
     }
 
     pub fn was_let_go(&mut self) -> bool {
         std::mem::take(&mut self.air.is_let_go)
-    }
-
-    /// Whether everyone is only by themselves.
-    pub fn is_idle(&self) -> bool {
-        self.heeded.is_none() && self.line.is_none() && self.held.is_none() && !self.is_moving()
     }
 
     pub fn takes_off(&mut self, falls: bool, leaps: Option<Option<bool>>, now: Instant) {
@@ -119,7 +84,7 @@ impl Director {
         };
         self.trip = None;
         self.sets_off = None;
-        self.errand = None;
+        self.goes_home = false;
         self.beats.clear();
         self.air = Air { flies: Some((flies, now)), ..Air::default() };
         for place in BOTH {
@@ -165,27 +130,6 @@ impl Director {
 mod tests {
     use super::{super::tests::Play, *};
     use Place::Own;
-
-    #[test]
-    fn it_leaps_up_now_and_then_and_never_at_work() {
-        let (mut asks, mut works) = (0, 0);
-        for mascot in 1..30 {
-            for hushed in [false, true] {
-                let mut play = Play::alone(mascot);
-                play.frame = ms(100);
-                play.director.hushed = hushed;
-                for _ in 0..36_000 {
-                    play.step();
-                    if play.director.wants_up(play.now()) {
-                        *(if hushed { &mut works } else { &mut asks }) += 1;
-                        play.director.stays_down(play.now());
-                        assert!(play.director.trip.is_some(), "it walks instead");
-                    }
-                }
-            }
-        }
-        assert!(asks > 29 && works == 0, "{asks} and {works} in an hour each");
-    }
 
     #[test]
     fn a_fall_is_a_fright() {

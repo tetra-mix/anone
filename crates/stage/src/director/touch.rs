@@ -201,7 +201,7 @@ impl Director {
     /// Notices the pointer, or does not.
     fn eye(&mut self, place: Place, now: Instant) {
         let far = self.pointer.map_or(f64::MAX, |(x, y)| (x - head(place).0).hypot(y - head(place).1));
-        let is_free = self.is_free(place) && !self.hushed && self.regards(place).is_none();
+        let is_free = self.is_free(place) && self.regards(place).is_none();
         let Some(member) = self.seat(place) else { return };
         let eyed = &mut member.eyed;
         eyed.until.take_if(|until| now >= *until || far > OUT_OF_SIGHT || !is_free);
@@ -528,10 +528,9 @@ mod tests {
     fn it_follows_the_pointer_when_it_feels_like_it() {
         let mut noticed = 0;
         for mascot in 1..100 {
-            let looks = |hushed| {
+            let looks = {
                 let mut play = Play::alone(mascot);
                 play.step();
-                play.director.hushed = hushed;
                 play.director.set_pointer(Some((330.0, 120.0)), None);
                 play.step();
                 let is_noticed = play.director.member(Own).unwrap().eyed.until.is_some();
@@ -546,8 +545,7 @@ mod tests {
                 }
                 is_noticed
             };
-            noticed += usize::from(looks(false));
-            assert!(!looks(true), "a hand that works only passes by");
+            noticed += usize::from(looks);
         }
         assert!((25..75).contains(&noticed), "{noticed}");
     }
