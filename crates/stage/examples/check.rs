@@ -2,7 +2,7 @@
 //! lets the screenshot command of the system make a picture of the screen.
 
 use anone_core::{Actor, Notice, Place, Scene, types::Pin};
-use anone_stage::{Event, Frame, Options, Stage, Target};
+use anone_stage::{Event, Frame, Options, Stage, Target, Wishes};
 use enigo::{
     Button, Coordinate,
     Direction::{Press, Release},
@@ -27,9 +27,12 @@ fn scene() -> Scene {
         mascot_id: Uuid::from_u128(id << 120),
         place,
         name: name.into(),
+        look: None,
         owner_name: None,
+        leaves_at: None,
         pin: None,
         thinking: false,
+        says: None,
         cue: None,
     };
     Scene {
@@ -43,9 +46,9 @@ fn scene() -> Scene {
 }
 
 /// Where the pointer goes, in logical pixels from the top left of the window.
-const OWN: (f64, f64) = (247.0, 130.0);
-const NOTICE: (f64, f64) = (270.0, 24.0);
-const BETWEEN: (f64, f64) = (165.0, 100.0);
+const OWN: (f64, f64) = (247.0, 180.0);
+const NOTICE: (f64, f64) = (270.0, 74.0);
+const BETWEEN: (f64, f64) = (165.0, 150.0);
 const DRAG: (i32, i32) = (-200, -150);
 
 type Step = Box<dyn FnOnce(&mut Enigo, Frame)>;
@@ -148,7 +151,7 @@ fn main() {
             _ => return,
         }
         if Instant::now() >= tick {
-            tick = Instant::now() + stage.tick(&scene, false).unwrap_or(Duration::from_secs(1));
+            tick = Instant::now() + stage.tick(&scene, Wishes::default()).unwrap_or(Duration::from_secs(1));
         }
         clicks.extend(told.try_iter().filter(|event| *event != Event::Changed));
         let now = Instant::now();

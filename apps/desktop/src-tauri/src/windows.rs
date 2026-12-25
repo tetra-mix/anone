@@ -1,14 +1,19 @@
+use serde::Serialize;
+use std::{sync::Mutex, time::Duration};
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, Position, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::{
     App,
-    stage::{self, Around},
+    stage::{self, Around, Feet},
 };
 
-const CHAT: (f64, f64) = (340.0, 460.0);
+const BUBBLE_WIDTH: f64 = 300.0;
+const BUBBLE_HEIGHT: f64 = 320.0;
 const GAP: f64 = 8.0;
 
 pub fn open_home(app: &AppHandle) -> tauri::Result<()> {
@@ -16,54 +21,178 @@ pub fn open_home(app: &AppHandle) -> tauri::Result<()> {
         window.unminimize()?;
         return window.set_focus();
     }
-    WebviewWindowBuilder::new(app, "home", WebviewUrl::default())
+    let window = WebviewWindowBuilder::new(app, "home", WebviewUrl::default())
         .title("anoneの家")
         .inner_size(620.0, 640.0)
         .min_inner_size(420.0, 420.0)
+        .center()
+        .build()?;
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::Destroyed = event {
+            stage::try_on(&handle, None);
+        }
+    });
+    window.set_focus()
+}
+
+/// The bubble that the person writes in. There is one, and talking to the other mascot takes it over.
+pub fn open_bubble(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
+    *app.state::<App>().chat_with.lock().unwrap() = Some(mascot);
+    stage::heed(app, Some(mascot));
+    stage::set_writing(app, true);
+    if let Some(engine) = app.state::<App>().engine() {
+        tauri::async_runtime::spawn(async move { engine.attend(mascot).await });
+    }
+    app.emit("chat", mascot)?;
+    if let Some(window) = app.get_webview_window("bubble") {
+        place_bubble(app);
+        return window.set_focus();
+    }
+    let window = WebviewWindowBuilder::new(app, "bubble", WebviewUrl::default())
+        .title("anone")
+        .inner_size(BUBBLE_WIDTH, 60.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .build()?;
+    let handle = app.clone();
+    let known = Mutex::new(PhysicalSize::default());
+    window.on_window_event(move |event| match event {
+        // The person has turned to something else. What they wrote is kept.
+        WindowEvent::Focused(false) => {
+            if let Some(window) = handle.get_webview_window("bubble") {
+                let _ = window.close();
+            }
+        }
+        // Its place depends on its size, which the system changes a little later.
+        // GTK reports a size again and again, also after a move.
+        WindowEvent::Resized(size) => {
+            if std::mem::replace(&mut *known.lock().unwrap(), *size) != *size {
+                place_bubble(&handle);
+            }
+        }
+        WindowEvent::Destroyed => {
+            stage::heed(&handle, None);
+            stage::set_writing(&handle, false);
+        }
+        _ => {}
+    });
+    Ok(())
+}
+
+/// Fits the bubble around what is in it, and shows it.
+pub fn fit_bubble(app: &AppHandle, height: f64) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("bubble") else { return Ok(()) };
+    let height = height.clamp(40.0, BUBBLE_HEIGHT);
+    *app.state::<App>().bubble_height.lock().unwrap() = height;
+    // GTK does not let a window that cannot be resized shrink by itself.
+    window.set_size(LogicalSize::new(BUBBLE_WIDTH, height))?;
+    place_bubble(app);
+    if !window.is_visible()? {
+        window.show()?;
+        tauri::async_runtime::spawn(focus(window));
+    }
+    Ok(())
+}
+
+/// The window managers of Linux do not hear of the focus before the window is really there.
+async fn focus(window: WebviewWindow) {
+    for _ in 0..10 {
+        let _ = window.set_focus();
+        sleep(Duration::from_millis(50)).await;
+        if window.is_focused().unwrap_or(true) {
+            return;
+        }
+    }
+}
+
+/// Puts the bubble next to the mascot it is for. Call it again when that has moved.
+pub fn place_bubble(app: &AppHandle) {
+    let state = app.state::<App>();
+    let mascot = *state.chat_with.lock().unwrap();
+    let height = *state.bubble_height.lock().unwrap();
+    let (Some(window), Some(around)) = (app.get_webview_window("bubble"), stage::around(app)) else { return };
+    let feet = stage::feet(app, mascot);
+    let ((x, y), side) = beside(around, feet, height);
+    let mascot = (around.window.x - x) / around.units + feet.center;
+    // As the system counts. See `Frame`.
+    let position: Position = if cfg!(target_os = "windows") {
+        PhysicalPosition::new(x as i32, y as i32).into()
+    } else {
+        LogicalPosition::new(x, y).into()
+    };
+    let _ = window.set_position(position);
+    let _ = window.emit("tail", Tail { side, at: mascot.clamp(24.0, BUBBLE_WIDTH - 24.0) });
+}
+
+/// Where the bubble points to the mascot.
+#[derive(Clone, Copy, Serialize)]
+struct Tail {
+    side: Side,
+    /// From the left of the bubble in logical pixels, for the one above.
+    at: f64,
+}
+
+/// Where the mascot is from the bubble.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Side {
+    Above,
+    Left,
+    Right,
+}
+
+/// Below the feet if there is room, and otherwise beside the mascots, level with their feet.
+fn beside(Around { window: at, area, units }: Around, feet: Feet, height: f64) -> ((f64, f64), Side) {
+    let (width, height, gap) = (BUBBLE_WIDTH * units, height * units, GAP * units);
+    let (end, bottom) = (area.x + area.width - width, area.y + area.height - height);
+    let below = at.y + at.height;
+    if below <= bottom {
+        let x = at.x + feet.center * units - width / 2.0;
+        return ((x.min(end).max(area.x), below), Side::Above);
+    }
+    let y = (at.y + at.height - height).min(bottom).max(area.y);
+    let left = at.x + feet.left * units - width - gap;
+    if left >= area.x {
+        ((left, y), Side::Right)
+    } else {
+        (((at.x + feet.right * units + gap).min(end).max(area.x), y), Side::Left)
+    }
+}
+
+/// What was said before, to read.
+pub fn open_history(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("history") {
+        window.unminimize()?;
+        return window.set_focus();
+    }
+    WebviewWindowBuilder::new(app, "history", WebviewUrl::default())
+        .title("前の話")
+        .inner_size(360.0, 520.0)
+        .min_inner_size(300.0, 320.0)
         .center()
         .build()?
         .set_focus()
 }
 
-/// There is one chat window. Talking to the other mascot takes it over.
-pub fn open_chat(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
-    *app.state::<App>().chat_with.lock().unwrap() = Some(mascot);
-    app.emit("chat", mascot)?;
-    if let Some(window) = app.get_webview_window("chat") {
-        return window.set_focus();
-    }
-    let window = WebviewWindowBuilder::new(app, "chat", WebviewUrl::default())
-        .title("anone")
-        .inner_size(CHAT.0, CHAT.1)
-        .resizable(false)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .build()?;
-    if let Some(position) = stage::around(app).map(beside) {
-        window.set_position(position)?;
-    }
-    window.show()?;
-    window.set_focus()
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anone_stage::Frame;
 
-/// Next to the mascots: above, below, left or right, wherever there is room.
-fn beside(Around { window: at, area, units }: Around) -> Position {
-    let (width, height, gap) = (CHAT.0 * units, CHAT.1 * units, GAP * units);
-    // The furthest places at which the chat is still whole.
-    let (right, bottom) = (area.x + area.width - width, area.y + area.height - height);
-    let x = (at.x + at.width - width).min(right).max(area.x);
-    let y = (at.y + at.height - height).min(bottom).max(area.y);
-
-    let places =
-        [(x, at.y - height - gap), (x, at.y + at.height + gap), (at.x - width - gap, y), (at.x + at.width + gap, y)];
-    let fits = |&(x, y): &(f64, f64)| (area.x..=right).contains(&x) && (area.y..=bottom).contains(&y);
-    let (x, y) = places.into_iter().find(fits).unwrap_or((x, y));
-    // As the system counts. See `Frame`.
-    if cfg!(target_os = "windows") {
-        PhysicalPosition::new(x as i32, y as i32).into()
-    } else {
-        LogicalPosition::new(x, y).into()
+    #[test]
+    fn the_bubble_stays_on_the_screen_and_off_the_mascots() {
+        let area = Frame { x: 0.0, y: 0.0, width: 1000.0, height: 800.0 };
+        let feet = Feet { left: 172.0, right: 322.0, center: 247.0 };
+        let at = |x, y| Around { window: Frame { x, y, width: 330.0, height: 280.0 }, area, units: 1.0 };
+        assert_eq!(beside(at(400.0, 200.0), feet, 80.0), ((497.0, 480.0), Side::Above));
+        assert_eq!(beside(at(670.0, 200.0), feet, 80.0), ((700.0, 480.0), Side::Above));
+        assert_eq!(beside(at(670.0, 520.0), feet, 80.0), ((534.0, 720.0), Side::Right));
+        assert_eq!(beside(at(0.0, 520.0), feet, 80.0), ((330.0, 720.0), Side::Left));
     }
 }

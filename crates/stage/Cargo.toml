@@ -12,6 +12,7 @@ anone-core = { path = "../anone-core" }
 muda = { version = "0.22", default-features = false, features = ["gtk3"] }
 resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 
+serde.workspace = true
 uuid.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -41,6 +42,17 @@ windows = { version = "0.62", features = [
 [dev-dependencies]
 enigo = { version = "0.6", default-features = false, features = ["x11rb"] }
 tao = "0.38"
+# With the pictures of `parts`.
+serde_json = { workspace = true, features = ["preserve_order"] }
+resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
+
+[[example]]
+name = "parts"
+required-features = ["ambit"]
+
+[[example]]
+name = "gallery"
+required-features = ["ambit"]
 
 [features]
 # Draws the mascots with Ambit, which `pnpm ambit` gets. Without it they are simple drawings that do not move.

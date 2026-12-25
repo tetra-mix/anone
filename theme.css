@@ -1,0 +1,19 @@
+/*
+ * The colors of the app. This is the only place for them: the windows import this file, and crates/stage reads it when it is
+ * compiled. A color is written as #rrggbb. Shapes have no outline: a surface is its color.
+ */
+@theme static {
+  --color-paper: #ffffff;
+  /* Text, and what stands out most. As text it has to be readable on all of the others. */
+  --color-ink: #1d1c1f;
+  /* What belongs together, on paper. */
+  --color-panel: #f4f4f5;
+  /* Around paper that lies on the desktop, a hair wide, for a wall that is white too. */
+  --color-edge: #cdcdd0;
+  /* The own mascot. */
+  --color-own: #86c8ea;
+  /* A friend's mascot. */
+  --color-guest: #ff9e86;
+  /* Pins, and what waits for an answer. */
+  --color-gift: #ffcb5c;
+}

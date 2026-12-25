@@ -16,6 +16,19 @@ const schemas = {
   request_visit: contracts.requestVisit,
 }
 
+test('a look names official parts, and nothing else', () => {
+  const look = { version: 2, characterId: 'human-v1', parts: { hair: 'hair-bob@1', nose: null }, morphs: {}, materials: {} }
+  const accepts = (change: object) => contracts.look.safeParse({ ...look, ...change }).success
+  expect(accepts({})).toBe(true)
+  expect(accepts({ parts: { hair: 'https://example.com/hair.glb' } })).toBe(false)
+  expect(accepts({ parts: { hair: '../hair@1' } })).toBe(false)
+  expect(accepts({ parts: { hair: 'hair-bob' } })).toBe(false)
+  expect(accepts({ materials: { hair: { color: 'url(x)' } } })).toBe(false)
+  expect(accepts({ morphs: { faceWidth: 9 } })).toBe(false)
+  expect(accepts({ morphs: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`m${i}`, 0])) })).toBe(false)
+  expect(accepts({ accessories: {} })).toBe(false)
+})
+
 test.each(Object.entries(schemas))('%s.json matches its schema', (name, schema) => {
   const value = JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'))
   expect(schema.parse(value)).toEqual(value)

@@ -1,4 +1,4 @@
-import type { CloseReason, Pin, Visit } from '@anone/contracts'
+import type { CloseReason, Look, Pin, Visit } from '@anone/contracts'
 
 const MINUTE = 60_000
 
@@ -24,6 +24,7 @@ export type Input =
   | { type: 'recall'; by: Party }
   | { type: 'give'; by: Party; pin: Pin }
   | { type: 'unfriend' }
+  | { type: 'dress'; look: Look }
   | { type: 'tick' }
 
 export interface World {
@@ -47,6 +48,7 @@ function decide(trip: Trip, input: Input, { now }: World): Trip | null {
     // While the host may still show it, it is on its way like in any other case.
     return trip.state === 'active' || trip.state === 'returning' ? goHome(trip, 'unfriended') : close(trip, 'unfriended')
   }
+  if (input.type === 'dress') return trip.state === 'closed' ? trip : { ...trip, look: input.look }
 
   switch (input.type) {
     case 'accept':

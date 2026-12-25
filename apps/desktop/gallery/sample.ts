@@ -1,0 +1,94 @@
+import type { Friend, Memory, State, Visit } from '@anone/contracts'
+import type { Snapshot } from '../src/host.ts'
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const MINUTE = 60_000
+const now = Date.now()
+
+const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null }
+export const aki: Friend = { userId: id(3), name: 'アキ', mascotId: id(4), mascotName: 'ミモ', receive: 'ask' }
+
+/** ミモ is with me. */
+export const coming: Visit = {
+  id: id(10),
+  mascotId: aki.mascotId,
+  mascotName: aki.mascotName,
+  look: null,
+  ownerId: aki.userId,
+  ownerName: aki.name,
+  hostId: me.userId,
+  hostName: me.name,
+  startedBy: 'owner',
+  state: 'active',
+  ownerOk: true,
+  hostOk: true,
+  minutes: 30,
+  note: '紙飛行機の続き、気になってるんだって',
+  deadline: now + 24 * MINUTE,
+  reason: null,
+  pin: null,
+  version: 1,
+}
+/** ポポ is with アキ. */
+export const going: Visit = {
+  ...coming,
+  id: id(11),
+  mascotId: me.mascotId,
+  mascotName: me.mascotName,
+  ownerId: me.userId,
+  ownerName: me.name,
+  hostId: aki.userId,
+  hostName: aki.name,
+}
+
+export const pin: Memory = {
+  visitId: id(20),
+  mascotId: me.mascotId,
+  mascotName: me.mascotName,
+  giverId: aki.userId,
+  giverName: aki.name,
+  ownerId: me.userId,
+  pin: 'star',
+  worn: true,
+  at: now - 3 * 24 * 60 * MINUTE,
+}
+
+export const state: State = {
+  protocol: 1,
+  revision: 1,
+  serverTime: now,
+  me,
+  friends: [aki],
+  visits: [{ ...coming, state: 'requested', hostOk: false }],
+  memories: [pin, { ...pin, visitId: id(21), pin: 'coffee', worn: false }],
+}
+
+const turn = (n: number, mascotId: string, prompt: string, answer: string) => ({
+  id: id(n),
+  mascotId,
+  prompt,
+  answer,
+  status: 'done' as const,
+  at: now,
+})
+
+export const snapshot: Snapshot = {
+  signedIn: true,
+  saved: true,
+  online: true,
+  rejected: false,
+  outdated: false,
+  state,
+  here: [me.mascotId, aki.mascotId],
+  turns: {
+    [me.mascotId]: [
+      turn(30, me.mascotId, 'おかえり', 'ただいま。ミモのところ、楽しかったよ。'),
+      turn(31, me.mascotId, '何してたの？', '紙飛行機を飛ばしてた。思ったより遠くまで行ったんだ。'),
+    ],
+    [aki.mascotId]: [turn(32, aki.mascotId, 'いらっしゃい', 'おじゃまします！')],
+  },
+}
+
+/** While ミモ is here. */
+export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }
+export const given: Snapshot = { ...snapshot, state: { ...state, visits: [{ ...coming, pin: 'star' }] } }

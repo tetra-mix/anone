@@ -5,20 +5,31 @@
 mod artist;
 #[cfg(feature = "ambit")]
 mod cast;
+#[cfg(any(test, feature = "ambit"))]
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod director;
 mod input;
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod lines;
 mod overlay;
+mod speech;
 mod stage;
+mod theme;
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod trip;
 #[cfg_attr(target_os = "linux", path = "window/linux.rs")]
 #[cfg_attr(target_os = "macos", path = "window/macos.rs")]
 #[cfg_attr(target_os = "windows", path = "window/windows.rs")]
 mod window;
 
 pub use input::{Event, Target};
-pub use stage::{Options, Stage};
+pub use overlay::{Words, box_of, drawing};
+pub use stage::{Heed, Options, Stage, Wishes};
+pub use trip::Roams;
 pub use window::Window;
 
-/// The size of the window in logical pixels.
-const SIZE: (f64, f64) = (330.0, 230.0);
+/// The size of the window in logical pixels. The upper part is for what the mascots say.
+const SIZE: (f64, f64) = (330.0, 280.0);
 
 /// A place on the desktop, from the top left of the main screen. It counts as the system does: in physical pixels on
 /// Windows, and in logical ones elsewhere.

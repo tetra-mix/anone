@@ -6,7 +6,7 @@ use crate::{
     scene::{Scene, Stage},
     types::*,
 };
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     time::{MissedTickBehavior, interval, timeout},
@@ -24,6 +24,7 @@ enum Input {
     Epoch(Uuid, oneshot::Sender<Option<u64>>),
     Turn(Turn),
     ForgetTurns(Uuid),
+    Attend(Uuid),
     Stop(oneshot::Sender<()>),
 }
 
@@ -73,6 +74,11 @@ impl Engine {
         Ok(())
     }
 
+    /// The person turns to a mascot.
+    pub async fn attend(&self, mascot: Uuid) {
+        let _ = self.input.send(Input::Attend(mascot)).await;
+    }
+
     /// Hides everything and sends the guest home. Takes a second at most: what the server does not hear now, it finds out
     /// when the leases end.
     pub async fn stop(&self) {
@@ -81,6 +87,10 @@ impl Engine {
             let _ = wait.await;
         }
     }
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
 }
 
 async fn run(
@@ -131,6 +141,7 @@ async fn run(
                 Some(Input::Epoch(mascot, reply)) => { let _ = reply.send(core.epoch(mascot)); }
                 Some(Input::Turn(turn)) => core.turn_changed(turn),
                 Some(Input::ForgetTurns(mascot)) => core.forget_turns(mascot),
+                Some(Input::Attend(mascot)) => core.attend(mascot, unix_now()),
                 Some(Input::Stop(done)) => {
                     stage.show(&Scene::default());
                     let _ = timeout(GOODBYE, say_goodbye(&api, &core)).await;
@@ -153,7 +164,7 @@ async fn run(
 
 async fn ask(api: &Api, job: Job) -> Result<Answer, Error> {
     Ok(match job {
-        Job::State => Answer::State(api.state().await?),
+        Job::State => Answer::State(Box::new(api.state().await?)),
         Job::Claim { mascot } => Answer::Lease(api.claim(mascot).await?),
         Job::Renew { mascot, epoch } => Answer::Lease(api.renew(mascot, epoch).await?),
         Job::Report { mascot, visit, action } => {

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, windows};
+use crate::{App, Snapshot, stage, wardrobe::Wardrobe, windows};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -34,6 +34,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         snapshot,
         open_home,
+        open_history,
+        fit_bubble,
         chat_with,
         close_window,
         join,
@@ -43,6 +45,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         set_receive,
         unfriend,
         set_worn,
+        wardrobe,
+        try_on,
+        set_look,
         request_visit,
         act,
         give_pin,
@@ -80,6 +85,16 @@ fn snapshot(app: State<App>) -> Snapshot {
 #[tauri::command]
 async fn open_home(handle: AppHandle) -> Answer {
     windows::open_home(&handle).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_history(handle: AppHandle) -> Answer {
+    windows::open_history(&handle).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn fit_bubble(handle: AppHandle, height: f64) -> Answer {
+    windows::fit_bubble(&handle, height).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -128,6 +143,22 @@ async fn set_worn(app: State<'_, App>, visit: Uuid, worn: bool) -> Answer {
     change(&app, async |api| api.set_worn(visit, worn).await).await
 }
 
+/// None when the app draws its mascots without Ambit.
+#[tauri::command]
+async fn wardrobe(handle: AppHandle) -> Option<Wardrobe> {
+    Wardrobe::read(&stage::catalog(&handle)).ok()
+}
+
+#[tauri::command]
+fn try_on(handle: AppHandle, look: Option<Look>) {
+    stage::try_on(&handle, look);
+}
+
+#[tauri::command]
+async fn set_look(app: State<'_, App>, mascot: Uuid, look: Look) -> Answer {
+    change(&app, async |api| api.set_look(mascot, &look).await).await
+}
+
 #[tauri::command]
 async fn request_visit(app: State<'_, App>, mascot: Uuid, host: Uuid, minutes: u32, note: Option<String>) -> Answer {
     let request = RequestVisit { id: Uuid::new_v4(), host_id: host, minutes, note };
@@ -160,6 +191,7 @@ fn draft(app: State<App>, mascot: Uuid) -> String {
 }
 
 #[tauri::command]
-fn set_draft(app: State<App>, mascot: Uuid, text: String) {
+fn set_draft(handle: AppHandle, app: State<App>, mascot: Uuid, text: String) {
+    stage::heed(&handle, Some(mascot));
     app.drafts.lock().unwrap().insert(mascot, text);
 }

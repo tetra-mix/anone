@@ -13,8 +13,8 @@ export interface Responder {
   reply(conversation: Conversation, signal: AbortSignal): AsyncIterable<string>
 }
 
-const HOME_LINES = ['うん、聞いてるよ。', 'そうなんだ。それで、どうなったの？', 'ここで一緒に見てるね。', 'いいね。もうちょっと聞きたいな。']
-const VISIT_LINES = ['おじゃましてます。', 'ここ、いいところだね。', 'うん、聞いてるよ。', 'へえ、そうなんだ。']
+const HOME_LINES = ['うん', 'それで？', '見てるよ', 'いいね！']
+const VISIT_LINES = ['おじゃましてます', 'いいとこだね', 'うんうん', 'へえ！']
 
 /** Fixed lines, until a model is connected. It claims nothing about anyone. */
 export class ScriptedResponder implements Responder {

@@ -4,6 +4,7 @@ mod commands;
 mod credentials;
 mod menu;
 mod stage;
+mod wardrobe;
 mod windows;
 
 use anone_core::{Api, Engine, Error, View, types::Account};
@@ -28,6 +29,8 @@ pub struct App {
     session: Mutex<Option<Session>>,
     pub drafts: Mutex<HashMap<Uuid, String>>,
     pub chat_with: Mutex<Option<Uuid>>,
+    /// In logical pixels, as its content needs it.
+    pub bubble_height: Mutex<f64>,
 }
 
 struct Session {
@@ -115,6 +118,7 @@ fn main() {
         session: Mutex::default(),
         drafts: Mutex::default(),
         chat_with: Mutex::default(),
+        bubble_height: Mutex::new(60.0),
     };
     tauri::Builder::default()
         .manage(app)
@@ -128,6 +132,7 @@ fn main() {
             let handle = app.handle().clone();
             menu::create(&handle)?;
             stage::create(&handle)?;
+            menu::check_roams(&handle);
             tauri::async_runtime::spawn(async move {
                 let app = handle.state::<App>();
                 match credentials::load(&app.profile).await {

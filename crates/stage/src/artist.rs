@@ -1,4 +1,4 @@
-use crate::{SIZE, cast::Cast, window::Window};
+use crate::{SIZE, Wishes, cast::Cast, director::Director, trip::Ground, window::Window};
 use ambit::{Error, Rect, Renderer};
 use anone_core::{Place, Scene};
 use std::{
@@ -8,6 +8,7 @@ use std::{
 
 const IDLE: Duration = Duration::from_millis(66);
 const LIVELY: Duration = Duration::from_millis(33);
+const SHORTEST: Duration = Duration::from_millis(16);
 /// How long the rate stays up after something has changed.
 const LIVELY_FOR: Duration = Duration::from_secs(3);
 /// How often to look whether something is still in front of the mascots.
@@ -18,7 +19,7 @@ const ATTEMPTS: u32 = 3;
 
 /// The square a mascot is drawn in, in logical pixels of the window.
 const SIDE: f64 = 166.0;
-const TOP: f64 = 46.0;
+const TOP: f64 = 96.0;
 fn left(place: Place) -> f64 {
     match place {
         Place::Own => SIZE.0 - SIDE,
@@ -30,6 +31,7 @@ fn left(place: Place) -> f64 {
 pub struct Artist {
     catalog: PathBuf,
     picture: Option<Picture>,
+    director: Director,
     failures: u32,
     retry_at: Option<Instant>,
 }
@@ -44,7 +46,7 @@ struct Picture {
 
 impl Artist {
     pub fn new(catalog: PathBuf) -> Self {
-        Self { catalog, picture: None, failures: 0, retry_at: None }
+        Self { catalog, picture: None, director: Director::default(), failures: 0, retry_at: None }
     }
 
     /// After several failures in a row, someone else has to draw the mascots.
@@ -52,8 +54,30 @@ impl Artist {
         self.failures >= ATTEMPTS
     }
 
+    /// The person has taken hold of the window.
+    pub fn disturb(&mut self) {
+        self.director.disturb(Instant::now());
+    }
+
+    /// What a mascot says to the other one.
+    pub fn line(&self) -> Option<(Place, &'static str)> {
+        self.director.line().filter(|_| !self.has_given_up())
+    }
+
+    /// Where the window is to go, in logical pixels from the left.
+    pub fn x(&self) -> Option<f64> {
+        self.director.x(Instant::now())
+    }
+
     /// Draws one picture. Says when the next one is due.
-    pub fn draw(&mut self, window: &Window, scene: &Scene) -> Option<Duration> {
+    pub fn draw(
+        &mut self,
+        window: &Window,
+        scene: &Scene,
+        wishes: Wishes,
+        answers: Option<Place>,
+        ground: Option<Ground>,
+    ) -> Option<Duration> {
         if self.has_given_up() {
             return None;
         }
@@ -61,10 +85,17 @@ impl Artist {
         if let Some(wait) = self.retry_at.and_then(|at| at.checked_duration_since(now)) {
             return Some(wait);
         }
+        // A window that moves reports that, and would be drawn again each time.
+        if let Some(wait) = self.picture.as_ref().and_then(|picture| picture.wait(scene, now)) {
+            return Some(wait);
+        }
+        let director = &mut self.director;
+        director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
+        director.set_ground(wishes.roams, ground, window.pointer_is_near(), now);
         let result = match &mut self.picture {
-            Some(picture) => picture.draw(window, scene, now),
+            Some(picture) => picture.draw(window, scene, director, now),
             None => Picture::new(window, &self.catalog, now)
-                .and_then(|picture| self.picture.insert(picture).draw(window, scene, now)),
+                .and_then(|picture| self.picture.insert(picture).draw(window, scene, director, now)),
         };
         match result {
             Ok(pause) => {
@@ -90,9 +121,21 @@ impl Picture {
         Ok(Self { cast, scene: None, drawn: None, lively_until: now })
     }
 
-    fn draw(&mut self, window: &Window, scene: &Scene, now: Instant) -> Result<Option<Duration>, Error> {
+    /// How long the last picture is still good for.
+    fn wait(&self, scene: &Scene, now: Instant) -> Option<Duration> {
+        let until = self.drawn? + SHORTEST;
+        (self.scene.as_ref() == Some(scene)).then(|| until.checked_duration_since(now)).flatten()
+    }
+
+    fn draw(
+        &mut self,
+        window: &Window,
+        scene: &Scene,
+        director: &mut Director,
+        now: Instant,
+    ) -> Result<Option<Duration>, Error> {
         if self.scene.as_ref() != Some(scene) {
-            self.cast.set(scene, window.reduced_motion(), now)?;
+            self.cast.set(scene, window.reduced_motion())?;
             self.scene = Some(scene.clone());
             self.lively_until = now + LIVELY_FOR;
         }
@@ -103,12 +146,20 @@ impl Picture {
             return Ok((!nobody).then_some(COVERED));
         }
 
+        for (place, motion) in director.advance(now) {
+            self.cast.play(place, motion, now);
+        }
+        for actor in &scene.actors {
+            self.cast.face(actor.place, director.yaw(actor.place))?;
+        }
+
         let scale = window.scale();
         let edge = |at: f64| (at * scale).round() as i32;
         self.cast.renderer().resize(edge(SIZE.0), edge(SIZE.1))?;
         let place = |place| {
-            let (x, y) = (edge(left(place)), edge(TOP));
-            Rect { x, y, width: edge(left(place) + SIDE) - x, height: edge(TOP + SIDE) - y }
+            let left = left(place) + director.shift(place, now);
+            let (x, y) = (edge(left), edge(TOP));
+            Rect { x, y, width: edge(left + SIDE) - x, height: edge(TOP + SIDE) - y }
         };
         let step = self.drawn.map_or(Duration::ZERO, |drawn| now - drawn);
         match self.cast.draw(place, step, now) {
@@ -117,6 +168,6 @@ impl Picture {
             Err(error) => return Err(error),
         }
         self.drawn = Some(now);
-        Ok(Some(if now < self.lively_until { LIVELY } else { IDLE }))
+        Ok(Some(if now < self.lively_until || director.is_busy(now) { LIVELY } else { IDLE }))
     }
 }

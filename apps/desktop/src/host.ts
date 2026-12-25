@@ -1,4 +1,4 @@
-import type { Pin, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
+import type { Look, Pin, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
@@ -16,9 +16,19 @@ export interface Snapshot {
   turns: Record<string, Turn[]>
 }
 
+/** What there is to choose from. See wardrobe.rs. */
+export interface Wardrobe {
+  characterId: Look['characterId']
+  slots: { id: string; name: string; first: string | null; required: boolean; parts: { id: string; part: string; name: string }[] }[]
+  colors: { id: string; name: string; slot: string | null; swatches: string[] }[]
+  faces: { name: string; morphs: Record<string, number> }[]
+}
+
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   openHome: () => invoke<void>('open_home'),
+  openHistory: () => invoke<void>('open_history'),
+  fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),
   chatWith: () => invoke<string | null>('chat_with'),
   close: () => invoke<void>('close_window'),
   join: (name: string, mascotName: string, code: string) => invoke<void>('join', { name, mascotName, code }),
@@ -28,6 +38,9 @@ export const host = {
   setReceive: (friend: string, receive: ReceiveMode) => invoke<void>('set_receive', { friend, receive }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
   setWorn: (visit: string, worn: boolean) => invoke<void>('set_worn', { visit, worn }),
+  wardrobe: () => invoke<Wardrobe | null>('wardrobe'),
+  tryOn: (look: Look | null) => invoke<void>('try_on', { look }),
+  setLook: (mascot: string, look: Look) => invoke<void>('set_look', { mascot, look }),
   requestVisit: (mascot: string, host: string, minutes: number, note: string | null) =>
     invoke<void>('request_visit', { mascot, host, minutes, note }),
   act: (mascot: string, visit: string, action: VisitAction) => invoke<void>('act', { mascot, visit, action }),
@@ -61,18 +74,18 @@ export function useHost<T>(event: string, read: () => Promise<T>): T | null {
 }
 
 const MESSAGES: Record<string, string> = {
-  BAD_CODE: 'このコードは使えません。使用済みか、期限が切れているかもしれません。',
-  UNAVAILABLE: '今は遊びに行けません。',
-  CONFLICT: 'ほかの予定と重なっているか、もう終わっています。',
-  LEASE_LOST: '居場所を確認しています。少し待ってからもう一度どうぞ。',
-  NOT_HERE: '居場所を確認しています。少し待ってからもう一度どうぞ。',
-  TOO_MANY: '少し時間をおいてからどうぞ。',
-  INVALID: '入力を確かめてください。',
-  OFFLINE: 'サーバーにつながりません。',
-  PROTOCOL: 'アプリの更新が必要です。',
+  BAD_CODE: 'このコードは使えません',
+  UNAVAILABLE: 'いまは行けません',
+  CONFLICT: '予定が重なっているか、もう終わっています',
+  LEASE_LOST: '少し待ってからどうぞ',
+  NOT_HERE: '少し待ってからどうぞ',
+  TOO_MANY: '少し待ってからどうぞ',
+  INVALID: '入力を確かめてください',
+  OFFLINE: 'つながりません',
+  PROTOCOL: 'アプリを更新してください',
 }
 
-export const messageOf = (error: unknown) => MESSAGES[String(error)] ?? 'うまくいきませんでした。もう一度どうぞ。'
+export const messageOf = (error: unknown) => MESSAGES[String(error)] ?? 'うまくいきませんでした'
 
 /** Runs what a person asked for, once at a time, and keeps what went wrong. */
 export function useAction() {

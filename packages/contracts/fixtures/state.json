@@ -6,7 +6,8 @@
     "userId": "00000002-0000-4000-8000-000000000000",
     "name": "レン",
     "mascotId": "00000004-0000-4000-8000-000000000000",
-    "mascotName": "ポポ"
+    "mascotName": "ポポ",
+    "look": null
   },
   "friends": [
     {
@@ -22,6 +23,22 @@
       "id": "00000005-0000-4000-8000-000000000000",
       "mascotId": "00000003-0000-4000-8000-000000000000",
       "mascotName": "ミモ",
+      "look": {
+        "version": 2,
+        "characterId": "human-v1",
+        "parts": {
+          "hair": "hair-bob@1",
+          "nose": null
+        },
+        "morphs": {
+          "faceWidth": 0.4
+        },
+        "materials": {
+          "hair": {
+            "color": "#5a4238"
+          }
+        }
+      },
       "ownerId": "00000001-0000-4000-8000-000000000000",
       "ownerName": "アキ",
       "hostId": "00000002-0000-4000-8000-000000000000",
@@ -41,6 +58,22 @@
       "id": "00000006-0000-4000-8000-000000000000",
       "mascotId": "00000003-0000-4000-8000-000000000000",
       "mascotName": "ミモ",
+      "look": {
+        "version": 2,
+        "characterId": "human-v1",
+        "parts": {
+          "hair": "hair-bob@1",
+          "nose": null
+        },
+        "morphs": {
+          "faceWidth": 0.4
+        },
+        "materials": {
+          "hair": {
+            "color": "#5a4238"
+          }
+        }
+      },
       "ownerId": "00000001-0000-4000-8000-000000000000",
       "ownerName": "アキ",
       "hostId": "00000002-0000-4000-8000-000000000000",

@@ -8,4 +8,5 @@ export default defineConfig({
       miniflare: { bindings: { SIGNUP_CODE: 'test-code' } },
     }),
   ],
+  test: { setupFiles: './test/setup.ts' },
 })

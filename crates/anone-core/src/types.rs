@@ -1,6 +1,7 @@
 //! The same shapes as `packages/contracts`. Both sides are tested with the files in `packages/contracts/fixtures`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 pub const PROTOCOL: u32 = 1;
@@ -66,12 +67,43 @@ pub enum Party {
     Host,
 }
 
+/// The character of Ambit that all mascots are, in looks of their own.
+pub const CHARACTER: &str = "human-v1";
+
+/// What a mascot looks like: an appearance of Ambit, version 2. It names parts by ID and revision, and never a file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Look {
+    pub version: u32,
+    pub character_id: String,
+    /// By slot. None leaves the slot empty.
+    pub parts: BTreeMap<String, Option<String>>,
+    pub morphs: BTreeMap<String, f64>,
+    pub materials: BTreeMap<String, Material>,
+}
+
+impl Look {
+    /// As Ambit takes it, which wants to be told about accessories too.
+    pub fn preset(&self) -> String {
+        let mut preset = serde_json::to_value(self).expect("its keys are strings");
+        preset["accessories"] = serde_json::json!({});
+        preset.to_string()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Material {
+    pub color: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Visit {
     pub id: Uuid,
     pub mascot_id: Uuid,
     pub mascot_name: String,
+    /// None is the look that everyone starts with.
+    pub look: Option<Look>,
     pub owner_id: Uuid,
     pub owner_name: String,
     pub host_id: Uuid,
@@ -119,6 +151,7 @@ pub struct Me {
     pub name: String,
     pub mascot_id: Uuid,
     pub mascot_name: String,
+    pub look: Option<Look>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

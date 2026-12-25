@@ -1,4 +1,4 @@
-use crate::types::Pin;
+use crate::types::{Look, Pin};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -32,34 +32,43 @@ pub struct Actor {
     pub mascot_id: Uuid,
     pub place: Place,
     pub name: String,
+    /// None is the look that everyone starts with.
+    pub look: Option<Look>,
     /// Whose mascot it is, for a guest.
     pub owner_name: Option<String>,
+    /// When a guest has to go home, in Unix milliseconds.
+    pub leaves_at: Option<i64>,
     pub pin: Option<Pin>,
     pub thinking: bool,
+    pub says: Option<Says>,
     pub cue: Option<Cue>,
 }
 
-/// A motion to play once. The same `id` again is the same cue.
+/// The latest answer to the person at this PC, if it came while the app ran.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Says {
+    pub turn: Uuid,
+    /// All of it so far. Empty until the first words come.
+    pub text: String,
+    pub done: bool,
+    /// Unix milliseconds.
+    pub at: i64,
+}
+
+/// How the mascot got here, to be shown once. The same `id` again is the same cue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Cue {
     pub id: u64,
-    pub motion: Motion,
+    pub entrance: Entrance,
 }
 
-/// Named like the motions of Ambit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub enum Motion {
-    Peek,
-    SlowNod,
-}
-
-impl Motion {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Peek => "Peek",
-            Self::SlowNod => "SlowNod",
-        }
-    }
+#[serde(rename_all = "snake_case")]
+pub enum Entrance {
+    /// A guest that has not been here before, as far as anyone remembers.
+    FirstVisit,
+    VisitAgain,
+    CameHome,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

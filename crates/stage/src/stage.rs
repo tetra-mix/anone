@@ -1,6 +1,10 @@
+#[cfg(feature = "ambit")]
+use crate::trip::Ground;
 use crate::{
     Event, Frame, SIZE,
-    overlay::{Painter, time_left},
+    overlay::{Painter, Words, time_left},
+    speech::Speech,
+    trip::Roams,
     window::Window,
 };
 use anone_core::Scene;
@@ -8,11 +12,14 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use uuid::Uuid;
 
 /// How often to look at the pointer, where the window has to be told whether to let clicks through.
 const LOOK: Duration = Duration::from_millis(80);
 /// How often to look whether the time that is left reads differently.
 const COUNT_DOWN: Duration = Duration::from_secs(10);
+/// How often to look whether something else is to be said.
+const SPEAKING: Duration = Duration::from_millis(200);
 /// How long the window has to stay somewhere before that is its place.
 const SETTLED: Duration = Duration::from_millis(300);
 
@@ -23,26 +30,58 @@ pub struct Options {
     pub position: Option<(f64, f64)>,
 }
 
+/// Whom the person has to do with, and since when: they clicked it, or wrote to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heed {
+    pub mascot: Uuid,
+    pub at: Instant,
+}
+
+/// What the person at the PC wants, besides what is on the desktop.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wishes {
+    pub heed: Option<Heed>,
+    pub roams: Roams,
+    /// The person has the bubble open to write in. Nobody runs away from that.
+    pub writing: bool,
+    pub put_away: bool,
+}
+
 /// The window, and all that is in it.
 pub struct Stage {
     window: Window,
     painter: Painter,
+    speech: Speech,
     scene: Scene,
-    put_away: bool,
     shown: bool,
     painted: Option<Painted>,
-    /// Where the window was last seen, and since when.
-    place: (f64, f64, Instant),
-    /// The place that the caller knows.
-    told: (f64, f64),
+    /// Where the window was last seen.
+    place: (f64, f64),
+    /// Where the person put it. The mascots come back to it.
+    home: (f64, f64),
+    /// When the person last moved it, until that is its home.
+    moved: Option<Instant>,
+    /// The way that the mascots took.
+    #[cfg(feature = "ambit")]
+    way: Option<Way>,
     #[cfg(feature = "ambit")]
     artist: crate::artist::Artist,
+}
+
+/// A move of the window that is not from the person. The system may report it a little later.
+#[cfg(feature = "ambit")]
+struct Way {
+    from: f64,
+    to: f64,
+    y: f64,
+    until: Instant,
 }
 
 /// What the overlay was painted from.
 #[derive(PartialEq)]
 struct Painted {
     scene: Scene,
+    words: Option<Words>,
     left: Option<String>,
     scale: f64,
     bodies: bool,
@@ -62,12 +101,15 @@ impl Stage {
         Ok(Self {
             window,
             painter: Painter::new(),
+            speech: Speech::default(),
             scene: Scene::default(),
-            put_away: false,
             shown: false,
             painted: None,
-            place: (x, y, Instant::now()),
-            told: (x, y),
+            place: (x, y),
+            home: (x, y),
+            moved: None,
+            #[cfg(feature = "ambit")]
+            way: None,
             #[cfg(feature = "ambit")]
             artist: crate::artist::Artist::new(options.catalog),
         })
@@ -94,21 +136,18 @@ impl Stage {
 
     /// The place of the window, once the person has moved it.
     pub fn moved(&mut self) -> Option<(f64, f64)> {
-        let (x, y, since) = self.place;
-        if self.told == (x, y) || since.elapsed() < SETTLED {
-            return None;
-        }
-        self.told = (x, y);
-        Some(self.told)
+        self.moved.filter(|at| at.elapsed() >= SETTLED)?;
+        self.moved = None;
+        self.home = self.place;
+        Some(self.home)
     }
 
     /// Shows exactly `scene`, or nothing while it is put away. Says when to call again even if nothing has changed.
-    pub fn tick(&mut self, scene: &Scene, put_away: bool) -> Option<Duration> {
+    pub fn tick(&mut self, scene: &Scene, wishes: Wishes) -> Option<Duration> {
         if self.scene != *scene {
             self.scene = scene.clone();
         }
-        self.put_away = put_away;
-        if self.put_away || self.scene == Scene::default() {
+        if wishes.put_away || self.scene == Scene::default() {
             if self.shown {
                 self.window.hide();
                 // Or it would be there for a moment when the window comes back.
@@ -121,7 +160,7 @@ impl Stage {
         self.paint();
         if !self.shown {
             // Some window managers find a new place for a window that comes back.
-            let (x, y, _) = self.place;
+            let (x, y) = self.place;
             self.window.show();
             self.window.move_to(x, y);
             if !is_on_screen(&self.window) {
@@ -130,27 +169,110 @@ impl Stage {
             self.shown = true;
         }
 
-        let mut pauses = [None; 4];
+        let mut pauses = [None; 5];
         #[cfg(feature = "ambit")]
         {
-            pauses[0] = self.artist.draw(&self.window, &self.scene);
+            pauses[0] = {
+                let answers = self.painted.as_ref().and_then(|p| p.words.as_ref()).filter(|w| w.to_person);
+                let ground = self.ground().filter(|_| !wishes.writing);
+                self.artist.draw(&self.window, &self.scene, wishes, answers.map(|w| w.place), ground)
+            };
             // It may just have given up.
             self.paint();
         }
         let Frame { x, y, .. } = self.window.frame();
-        if (self.place.0, self.place.1) != (x, y) {
-            self.place = (x, y, Instant::now());
+        if self.place != (x, y) {
+            self.place = (x, y);
+            if !self.goes_there_itself(x, y) {
+                self.moved = Some(Instant::now());
+                #[cfg(feature = "ambit")]
+                self.artist.disturb();
+            }
         }
-        pauses[1] = (self.told != (x, y)).then_some(SETTLED);
+        #[cfg(feature = "ambit")]
+        self.go();
+        pauses[1] = self.moved.map(|_| SETTLED);
         pauses[2] = self.window.follow_pointer().then_some(LOOK);
         pauses[3] = self.scene.cushion.as_ref().and_then(|cushion| cushion.until).map(|_| COUNT_DOWN);
+        // It is what reads the clock for the bubbles.
+        pauses[4] = self.painted.as_ref().and_then(|painted| painted.words.as_ref()).map(|_| SPEAKING);
         pauses.into_iter().flatten().min()
+    }
+
+    #[cfg(not(feature = "ambit"))]
+    fn goes_there_itself(&self, _: f64, _: f64) -> bool {
+        false
+    }
+
+    #[cfg(feature = "ambit")]
+    fn goes_there_itself(&self, x: f64, y: f64) -> bool {
+        const ROUNDED: f64 = 2.0;
+        self.way.as_ref().is_some_and(|way| {
+            let (left, right) = (way.from.min(way.to) - ROUNDED, way.from.max(way.to) + ROUNDED);
+            Instant::now() < way.until && (y - way.y).abs() <= ROUNDED && (left..=right).contains(&x)
+        })
+    }
+
+    /// Takes the window along with the mascots.
+    #[cfg(feature = "ambit")]
+    fn go(&mut self) {
+        const REPORTED: Duration = Duration::from_secs(1);
+        let Some(x) = self.artist.x().map(|x| x * self.window.units()) else { return };
+        let now = Instant::now();
+        let (from, y) = match &self.way {
+            Some(way) if now < way.until => (way.from, way.y),
+            _ => self.place,
+        };
+        if self.way.as_ref().is_none_or(|way| now >= way.until || (way.to - x).abs() >= 0.5) {
+            self.window.move_to(x, y);
+        }
+        self.way = Some(Way { from, to: x, y, until: now + REPORTED });
+    }
+
+    /// Where the mascots may go. None while there is something in the window that is to be read.
+    #[cfg(feature = "ambit")]
+    fn ground(&self) -> Option<Ground> {
+        /// How far they go from home, along the bottom of the screen and higher up.
+        const FAR: f64 = 500.0;
+        const NEAR: f64 = 130.0;
+        /// This close to the bottom is at the bottom.
+        const BOTTOM: f64 = 60.0;
+        if self.scene.notice.is_some() || self.scene.cushion.is_some() || self.moved.is_some() {
+            return None;
+        }
+        let (frame, area, units) = self.surroundings();
+        let area = area?;
+        let left = area.y + area.height - frame.y - frame.height;
+        let far = if left <= BOTTOM * units { FAR } else { NEAR } * units;
+        let end = (area.x + area.width - frame.width).max(area.x);
+        let home = self.home.0.clamp(area.x, end);
+        let logical = |x: f64| x / units;
+        Some(Ground {
+            x: logical(frame.x),
+            min: logical((home - far).max(area.x)),
+            max: logical((home + far).min(end)),
+            home: logical(home),
+        })
+    }
+
+    /// An answer to the person comes before what the mascots say to each other.
+    fn words(&mut self) -> Option<Words> {
+        if let Some((place, text)) = self.speech.tick(&self.scene, &self.painter, Instant::now()) {
+            return Some(Words { place, text: text.into(), to_person: true });
+        }
+        #[cfg(feature = "ambit")]
+        if let Some((place, line)) = self.artist.line() {
+            let text = self.painter.bubbles(line).swap_remove(0);
+            return Some(Words { place, text, to_person: false });
+        }
+        None
     }
 
     fn paint(&mut self) {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         let wanted = Painted {
             scene: self.scene.clone(),
+            words: self.words(),
             left: self.scene.cushion.as_ref().and_then(|c| c.until).map(|until| time_left(until, now)),
             scale: self.window.scale(),
             #[cfg(feature = "ambit")]
@@ -159,7 +281,13 @@ impl Stage {
             bodies: true,
         };
         if self.painted.as_ref() != Some(&wanted) {
-            self.window.set_overlay(self.painter.paint(&wanted.scene, now, wanted.scale, wanted.bodies));
+            self.window.set_overlay(self.painter.paint(
+                &wanted.scene,
+                wanted.words.as_ref(),
+                now,
+                wanted.scale,
+                wanted.bodies,
+            ));
             self.painted = Some(wanted);
         }
     }

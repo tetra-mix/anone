@@ -12,4 +12,4 @@ pub mod types;
 pub use api::{Api, Error};
 pub use core::View;
 pub use engine::Engine;
-pub use scene::{Actor, Cue, Cushion, Motion, Notice, Place, Scene, Stage};
+pub use scene::{Actor, Cue, Cushion, Entrance, Notice, Place, Says, Scene, Stage};

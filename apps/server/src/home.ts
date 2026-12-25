@@ -1,4 +1,4 @@
-import type { Event, Friend, Invite, Memory, ReceiveMode, SendTurn, State, Turn, Visit } from '@anone/contracts'
+import type { Event, Friend, Invite, Look, Memory, ReceiveMode, SendTurn, State, Turn, Visit } from '@anone/contracts'
 import { PROTOCOL } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf, mascotOf } from './env.ts'
@@ -22,6 +22,7 @@ export interface Person {
   name: string
   mascotId: string
   mascotName: string
+  look: Look | null
 }
 
 interface Room {
@@ -257,6 +258,14 @@ export class Home extends DurableObject<Env> {
       this.remember(me, visit)
       await this.schedule()
     }
+    this.changed()
+  }
+
+  /** The mascot looks different now. */
+  dressed(look: Look) {
+    const me = this.me()
+    if (!me) return
+    this.ctx.storage.kv.put('me', { ...me, look })
     this.changed()
   }
 

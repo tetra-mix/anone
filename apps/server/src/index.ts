@@ -74,7 +74,7 @@ app.get('/health', (c) => c.json({ protocol: contracts.PROTOCOL }))
 
 app.post('/v1/accounts', async (c) => {
   const { name, mascotName, code } = await read(c, contracts.createAccount)
-  const me: Person = { userId: crypto.randomUUID(), name, mascotId: crypto.randomUUID(), mascotName }
+  const me: Person = { userId: crypto.randomUUID(), name, mascotId: crypto.randomUUID(), mascotName, look: null }
   const token = makeCode(me.userId)
   const inviterId = homeIdOf(code)
   if (!inviterId && !(c.env.SIGNUP_CODE && (await sameSecret(code, c.env.SIGNUP_CODE)))) throw new Refusal('BAD_CODE')
@@ -92,6 +92,7 @@ app.post('/v1/accounts', async (c) => {
   await mascotOf(c.env, me.mascotId).init({
     mascotId: me.mascotId,
     mascotName: me.mascotName,
+    look: me.look,
     ownerId: me.userId,
     ownerName: me.name,
   })
@@ -139,6 +140,10 @@ app.delete('/v1/mascots/:mascot/turns', async (c) => {
 
 const mascot = (c: C) => mascotOf(c.env, param(c, 'mascot'))
 
+app.put('/v1/mascots/:mascot/look', async (c) => {
+  const { look } = await read(c, contracts.setLook)
+  return c.json(unwrap(await mascot(c).dress(c.var.me.userId, look)))
+})
 app.post('/v1/mascots/:mascot/visits', async (c) => {
   const input = await read(c, contracts.requestVisit)
   return c.json(unwrap(await mascot(c).request(c.var.me.userId, input)), 201)

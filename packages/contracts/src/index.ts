@@ -23,6 +23,21 @@ export const closeReason = z.enum([
   'unfriended',
 ])
 
+const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,63}$/)
+const few = <T extends z.ZodType>(max: number, value: T) =>
+  z.record(key, value).refine((all) => Object.keys(all).length <= max)
+/**
+ * What a mascot looks like: an appearance of Ambit, version 2. It only names parts by ID and revision, and every app has the
+ * files of the same official parts itself. So nothing that a friend chose makes a PC load anything.
+ */
+export const look = z.strictObject({
+  version: z.literal(2),
+  characterId: z.enum(['human-v1']),
+  parts: few(16, z.string().regex(/^[a-z][a-z0-9-]{0,63}@[1-9][0-9]{0,5}$/).nullable()),
+  morphs: few(64, z.number().min(-1).max(1)),
+  materials: few(32, z.strictObject({ color: z.string().regex(/^#[0-9a-f]{6}$/) })),
+})
+
 const text = (max: number) => z.string().trim().min(1).max(max)
 export const displayName = text(24)
 export const note = text(160)
@@ -31,6 +46,8 @@ export const visit = z.object({
   id,
   mascotId: id,
   mascotName: z.string(),
+  /** null: the look that everyone starts with. */
+  look: look.nullable(),
   ownerId: id,
   ownerName: z.string(),
   hostId: id,
@@ -74,7 +91,7 @@ export const state = z.object({
   protocol: z.literal(PROTOCOL),
   revision: z.number().int(),
   serverTime: z.number().int(),
-  me: z.object({ userId: id, name: z.string(), mascotId: id, mascotName: z.string() }),
+  me: z.object({ userId: id, name: z.string(), mascotId: id, mascotName: z.string(), look: look.nullable() }),
   friends: z.array(friend),
   visits: z.array(visit),
   memories: z.array(memory),
@@ -108,6 +125,7 @@ export const requestVisit = z.object({
   note: note.nullable().default(null),
 })
 export const actOnVisit = z.object({ action: visitAction })
+export const setLook = z.object({ look })
 export const givePin = z.object({ pin })
 export const updateMemory = z.object({ worn: z.boolean() })
 export const sendTurn = z.object({ id, mascotId: id, epoch: z.number().int(), text: text(2000) })
@@ -132,6 +150,7 @@ export const errorCode = z.enum([
 ])
 export const apiError = z.object({ code: errorCode, retryable: z.boolean(), requestId: z.string() })
 
+export type Look = z.infer<typeof look>
 export type Pin = z.infer<typeof pin>
 export type ReceiveMode = z.infer<typeof receiveMode>
 export type VisitState = z.infer<typeof visitState>

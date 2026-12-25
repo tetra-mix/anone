@@ -1,4 +1,4 @@
-import type { Lease, Pin, RequestVisit, Visit, VisitAction } from '@anone/contracts'
+import type { Lease, Look, Pin, RequestVisit, Visit, VisitAction } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf } from './env.ts'
 import { type Result, fail, ok } from './result.ts'
@@ -11,6 +11,7 @@ const KEEP_CLOSED_MS = 30 * 24 * 3_600_000
 interface Self {
   mascotId: string
   mascotName: string
+  look: Look | null
   ownerId: string
   ownerName: string
 }
@@ -61,6 +62,8 @@ export class Mascot extends DurableObject<Env> {
       id: input.id,
       mascotId: self.mascotId,
       mascotName: self.mascotName,
+      // It may have changed while the host's home answered.
+      look: this.self()?.look ?? null,
       ownerId: self.ownerId,
       ownerName: self.ownerName,
       hostId: input.hostId,
@@ -93,6 +96,17 @@ export class Mascot extends DurableObject<Env> {
 
   async give(userId: string, visitId: string, pin: Pin): Promise<Result<Visit>> {
     return this.change(userId, visitId, (by) => ({ type: 'give', by, pin }))
+  }
+
+  /** Changes the look, also for whoever has the mascot over right now. */
+  async dress(userId: string, look: Look): Promise<Result<null>> {
+    const self = this.self()
+    if (self?.ownerId !== userId) return fail('NOT_FOUND')
+    this.ctx.storage.kv.put<Self>('self', { ...self, look })
+    for (const trip of this.open()) this.apply(trip, { type: 'dress', look })
+    await homeOf(this.env, userId).dressed(look)
+    await this.deliver()
+    return ok(null)
   }
 
   /** The host is there, or has room again. */
