@@ -4,7 +4,7 @@
 
 いまは最初の一往復（招待 → 訪問 → ピン → 帰宅）を試すための版です。返事は決まった文です。マスコットは仮の絵か、Ambit のネイティブ描画で出ます。
 
-- 設計: [docs/design/architecture.md](docs/design/architecture.md)
+- 設計: [docs/design/architecture.md](docs/design/architecture.md)、二体の暮らし方は [RFC 006](docs/design/rfc-006-living.md)
 - 描画エンジン: [ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine)（別リポジトリ）
 
 ## 構成
@@ -14,6 +14,7 @@
 | `packages/contracts` | 通信の型（Zod）と、TypeScript・Rust の両方で読む見本データ |
 | `apps/server` | Cloudflare Workers と Durable Objects |
 | `crates/anone-core` | 端末側の状態、通信、表示の権利。画面に依存しない |
+| `crates/anone-behavior` | マスコットの性格、気分、二体のやりとり。画面も通信も、人の言葉も知らない |
 | `crates/ambit` | Ambit の描画ライブラリを Rust から呼ぶ層 |
 | `crates/stage` | マスコットの窓。WebView を使わない |
 | `apps/desktop` | Tauri 2 のアプリと、会話・家の React の画面 |
