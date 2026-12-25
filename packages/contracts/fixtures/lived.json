@@ -4,7 +4,11 @@
     "strokes": 12,
     "bothers": 1,
     "plays": 2,
+    "chats": 1,
+    "quarrels": 0,
     "talks": 5,
-    "moves": 0
+    "moves": 0,
+    "naps": 1,
+    "busy": 0
   }
 }

@@ -8,7 +8,10 @@ use crate::{
     window::Window,
 };
 use anone_behavior::Heard;
-use anone_core::{Scene, types::Deed};
+use anone_core::{
+    Scene,
+    types::{Deed, TaleKind},
+};
 use std::{
     path::PathBuf,
     rc::Rc,
@@ -185,6 +188,14 @@ impl Stage {
         Vec::new()
     }
 
+    /// What the own mascot has told since the last call, and from which visit.
+    pub fn told(&mut self) -> Vec<(Uuid, TaleKind)> {
+        #[cfg(feature = "ambit")]
+        return self.artist.told();
+        #[cfg(not(feature = "ambit"))]
+        Vec::new()
+    }
+
     /// The person says something to everyone here. Without Ambit nobody is there to hear it.
     pub fn hear(&mut self, heard: Heard) {
         #[cfg(feature = "ambit")]
@@ -340,7 +351,7 @@ impl Stage {
             return None;
         }
         let painted = |scale| Painted {
-            scene: Scene { actors: Vec::new(), cushion: self.scene.cushion.clone() },
+            scene: Scene { cushion: self.scene.cushion.clone(), ..Scene::default() },
             words: None,
             asked: is_asked(asked),
             scale,
@@ -386,7 +397,7 @@ impl Stage {
         }
         #[cfg(feature = "ambit")]
         if let Some((place, line)) = self.artist.line() {
-            let text = self.painter.bubbles(line).swap_remove(0);
+            let text = self.painter.bubbles(&line).swap_remove(0);
             return Some(Words { place, text, to_person: false });
         }
         None
@@ -394,7 +405,11 @@ impl Stage {
 
     fn paint(&mut self, asked: Option<Instant>) {
         let wanted = Painted {
-            scene: Scene { cushion: self.scene.cushion.clone().filter(|_| !self.is_left()), ..self.scene.clone() },
+            scene: Scene {
+                cushion: self.scene.cushion.clone().filter(|_| !self.is_left()),
+                tales: Vec::new(),
+                ..self.scene.clone()
+            },
             words: self.words(),
             asked: is_asked(asked),
             scale: self.window.scale(),

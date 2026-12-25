@@ -1,7 +1,7 @@
 use crate::mind::{Activity, Chances, Feeling, Mind, Reply, STEP, Touch, Wish, steps};
 use anone_core::{
     Place,
-    types::{Deed, Nature},
+    types::{Bond, Deed, Fondness, Nature},
 };
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -14,6 +14,18 @@ const LONGEST_TALK: usize = 4;
 /// Alone, a mascot says something to itself at most this often, and twice in an hour.
 const MUTTERS: Duration = Duration::from_secs(10 * 60);
 const HOUR: Duration = Duration::from_secs(60 * 60);
+/// How long someone has to sleep or work before a guest has seen it.
+const SEEN: Duration = Duration::from_secs(5 * 60);
+/// Out of 100 talks, for one that is neither calm nor touchy.
+const fn quarrels(bond: Bond) -> f32 {
+    match bond {
+        Bond::Close => 0.5,
+        Bond::Plain => 1.0,
+        Bond::Distant => 3.0,
+        // They have just had one.
+        Bond::MadeUp => 0.0,
+    }
+}
 /// For a mascot that hears its name, and for one that hears what the other one has answered already.
 const NAMED: f32 = 12.0;
 const ANSWERED: f32 = -8.0;
@@ -30,6 +42,12 @@ pub enum Topic {
     LeavesSoon,
     /// The own mascot comes home, and finds a guest there.
     CameBack,
+    /// They had a quarrel, and see each other again.
+    MadeUp,
+    /// It begins like any other talk, and nobody wants to be the one who gives in. The number goes up each time.
+    Quarrel {
+        count: usize,
+    },
     /// The number goes up with each game.
     Played {
         count: usize,
@@ -109,6 +127,14 @@ pub struct Room {
     talks: usize,
     answers: usize,
     plays_begun: usize,
+    bond: Bond,
+    fondness: Fondness,
+    /// This guest is here for the first time.
+    is_new: bool,
+    /// They have had a quarrel, and are done with each other for this visit.
+    cross: bool,
+    /// For how many steps the own mascot has slept and the person has worked, as far as this guest has seen.
+    seen: [u32; 2],
     /// Steps since each of the last two times.
     muttered: [u32; 2],
     next_step: Option<Instant>,
@@ -179,6 +205,9 @@ impl Room {
             return false;
         }
         *self.seat(place) = mascot.map(|(mascot, nature)| (mascot, Mind::new(mascot, nature)));
+        if place == Place::Guest {
+            (self.is_new, self.cross, self.seen) = (false, false, [0; 2]);
+        }
         self.talk = None;
         self.plays = None;
         self.quiet = 0;
@@ -196,8 +225,39 @@ impl Room {
         true
     }
 
+    /// How the two get along, and how attached the own mascot is to the person.
+    pub fn set_ties(&mut self, bond: Bond, fondness: Fondness) {
+        (self.bond, self.fondness) = (bond, fondness);
+    }
+
+    /// They have had a quarrel, and keep away from each other until one goes.
+    pub fn is_cross(&self) -> bool {
+        self.cross && self.is_shared()
+    }
+
+    /// Whether they like to be close to each other. None is neither.
+    pub fn is_close(&self) -> Option<bool> {
+        match self.bond {
+            _ if !self.is_shared() => None,
+            _ if self.cross => Some(false),
+            Bond::Close => Some(true),
+            Bond::Distant => Some(false),
+            Bond::Plain | Bond::MadeUp => None,
+        }
+    }
+
+    /// It has just come home, and had a long day.
+    pub fn comes_home(&mut self, place: Place) {
+        if let Some(mind) = self.mind_mut(place) {
+            mind.is_tired();
+        }
+    }
+
     /// Something has happened that a mascot could mention.
     pub fn happens(&mut self, place: Place, topic: Topic) {
+        self.is_new |= topic == Topic::FirstVisit;
+        let is_greeting = matches!(topic, Topic::VisitAgain | Topic::CameBack);
+        let topic = if is_greeting && self.bond == Bond::MadeUp { Topic::MadeUp } else { topic };
         if let Some(mind) = self.mind_mut(place) {
             mind.could_mention(topic);
         }
@@ -311,12 +371,24 @@ impl Room {
             Some(Talk::Mascots { subject, said, speaker, reply }) => {
                 let listener = other(speaker);
                 // It may have turned to the person since.
-                let still_there = around.heeded != Some(listener)
+                let quarrel = matches!(subject, Subject::Topic(Topic::Quarrel { .. }));
+                let reply = if quarrel { Reply::Speaks } else { reply };
+                let still_there = quarrel
+                    || around.heeded != Some(listener)
                     || self.mind_mut(listener).is_some_and(|mind| mind.hears(HAS_COMPANY) == Reply::Speaks);
                 if reply == Reply::Speaks && around.has_answer && said < LONGEST_TALK && still_there {
                     self.say(listener, subject, said, acts);
                 } else {
                     let answered = said > 1 || reply != Reply::Nothing;
+                    if quarrel {
+                        self.cross = true;
+                        for place in BOTH {
+                            self.mind_mut(place).into_iter().for_each(|mind| mind.begin(Activity::Watch));
+                        }
+                        self.both_lived(Deed::Quarrel);
+                    } else if said > 1 {
+                        self.both_lived(Deed::Chat);
+                    }
                     for place in BOTH {
                         if let Some(mind) = self.mind_mut(place).filter(|_| answered || place == speaker) {
                             mind.has_talked(answered);
@@ -350,6 +422,38 @@ impl Room {
         }
     }
 
+    fn both_lived(&mut self, deed: Deed) {
+        for place in BOTH {
+            self.leaves_trace(place, deed);
+        }
+    }
+
+    /// Whether they get into each other's hair now. Not when they hardly know each other, and not twice.
+    fn quarrels(&mut self, place: Place) -> bool {
+        if self.is_new || self.cross {
+            return false;
+        }
+        let chance = quarrels(self.bond);
+        self.mind_mut(place).is_some_and(|mind| mind.picks_a_quarrel(chance))
+    }
+
+    /// What a guest sees of the home it is in. Once is enough, and nobody is told when.
+    fn look_round(&mut self, is_hushed: bool) {
+        if self.guest.is_none() {
+            return;
+        }
+        let sleeps = self.mind(Place::Own).is_some_and(|mind| mind.activity() == Activity::Rest);
+        for (i, (is_so, deed)) in [(sleeps, Deed::Nap), (is_hushed, Deed::Busy)].into_iter().enumerate() {
+            let count = &mut self.seen[i];
+            if *count < steps(SEEN) {
+                *count = if is_so { *count + 1 } else { 0 };
+                if *count == steps(SEEN) {
+                    self.leaves_trace(Place::Guest, deed);
+                }
+            }
+        }
+    }
+
     fn say(&mut self, speaker: Place, subject: Subject, said: usize, acts: &mut Vec<Act>) {
         acts.push(Act::Says(speaker, subject, said));
         // Someone who has begun to talk goes on more easily.
@@ -379,20 +483,27 @@ impl Room {
                 mind.live(shared);
             }
         }
+        self.look_round(around.is_hushed);
         for place in BOTH {
             // The one that the person talks to, and those who talk or play, have something to do already.
             if around.heeded == Some(place) || around.is_moving || self.is_engaged(place) {
                 continue;
             }
-            let free = shared && self.talk.is_none() && !around.is_loud && around.heeded.is_none() && !around.is_hushed;
+            let free = shared
+                && !self.cross
+                && self.talk.is_none()
+                && !around.is_loud
+                && around.heeded.is_none()
+                && !around.is_hushed;
             let awake = |room: &Self| room.mind(other(place)).is_some_and(|mind| mind.activity() != Activity::Rest);
             let chances = Chances {
                 // A guest that nobody is home for stays by the cushion.
-                together: shared || (place == Place::Guest && !around.is_away),
+                together: if shared { !self.cross } else { place == Place::Guest && !around.is_away },
                 speak: free && self.quiet == 0 && !around.is_typing,
                 play: free && self.quiet == 0 && !around.is_still && !around.is_typing && awake(self),
                 wander: around.roams.filter(|_| !shared && !around.is_still && !around.is_loud && !around.is_hushed),
-                away: around.is_away,
+                away: around.is_away && (place == Place::Guest || self.fondness != Fondness::Apart),
+                bond: if shared { self.bond } else { Bond::Plain },
                 hushed: around.is_hushed,
             };
             let Some(wish) = self.mind_mut(place).and_then(|mind| mind.review(chances)) else { continue };
@@ -408,7 +519,10 @@ impl Room {
                     }
                 }
                 Wish::Speak => {
-                    let topic = self.mind_mut(place).and_then(Mind::mentions);
+                    let mut topic = self.mind_mut(place).and_then(Mind::mentions);
+                    if topic.is_none() && self.quarrels(place) {
+                        topic = Some(Topic::Quarrel { count: self.talks });
+                    }
                     let subject = topic.map_or(Subject::Small(self.talks), Subject::Topic);
                     self.talks += usize::from(topic.is_none());
                     self.say(place, subject, 0, acts);

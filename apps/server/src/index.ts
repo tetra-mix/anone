@@ -185,6 +185,14 @@ app.put('/v1/mascots/:mascot/visits/:visit/pin', async (c) => {
   const { pin } = await read(c, contracts.givePin)
   return c.json(unwrap(await mascot(c).give(c.var.me.userId, param(c, 'visit'), pin)))
 })
+app.put('/v1/mascots/:mascot/visits/:visit/reply', async (c) => {
+  const { note } = await read(c, contracts.setReply)
+  return c.json(unwrap(await mascot(c).reply(c.var.me.userId, param(c, 'visit'), note)))
+})
+app.delete('/v1/tales/:visit/:kind', async (c) => {
+  await myHome(c).told(param(c, 'visit'), contracts.taleKind.parse(c.req.param('kind')))
+  return c.json(null)
+})
 app.put('/v1/mascots/:mascot/lived', async (c) => {
   const { epoch, deeds } = await read(c, contracts.lived)
   return c.json(unwrap(await mascot(c).lived(c.var.me.userId, epoch, deeds)))

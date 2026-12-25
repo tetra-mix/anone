@@ -2,7 +2,7 @@ use crate::{
     room::Topic,
     traits::{Traits, habits},
 };
-use anone_core::types::{Habit, Nature};
+use anone_core::types::{Bond, Habit, Nature};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -90,8 +90,10 @@ pub(crate) struct Chances {
     pub play: bool,
     /// The least time from one walk to the next. None when there is nowhere to go.
     pub wander: Option<Duration>,
-    /// Not where the person has put it.
+    /// Not where the person has put it, and it would like to be.
     pub away: bool,
+    /// How it gets along with the other one.
+    pub bond: Bond,
     /// The person is at work, so it keeps to itself.
     pub hushed: bool,
 }
@@ -216,6 +218,12 @@ impl Mind {
         let Drives { energy, curiosity, company, space } = self.drives;
         let Traits { curiosity: curious, sociability, .. } = self.traits;
         let calm = if chances.hushed { HUSHED } else { 0.0 };
+        // To be beside the other one, to talk to it, and to play with it.
+        let (near, chatty, playful) = match chances.bond {
+            Bond::Close => (15.0, 8.0, 6.0),
+            Bond::Plain | Bond::MadeUp => (0.0, 0.0, 0.0),
+            Bond::Distant => (-20.0, -12.0, -15.0),
+        };
         let mut wishes = vec![
             (Wish::Begin(Activity::Rest), 100.0 - energy + calm),
             (Wish::Begin(Activity::Daydream), 46.0),
@@ -227,15 +235,17 @@ impl Mind {
             wishes.push((Wish::Begin(Activity::Wander), 12.0 + 0.4 * curiosity + 0.2 * energy + often + back));
         }
         if chances.together {
-            wishes.push((Wish::Begin(Activity::Beside), 24.0 + 0.3 * company + 0.2 * sociability));
+            wishes.push((Wish::Begin(Activity::Beside), 24.0 + 0.3 * company + 0.2 * sociability + near));
         }
         if chances.speak {
             let topic = if self.topic.is_some() { 26.0 } else { 0.0 };
-            wishes
-                .push((Wish::Speak, 0.45 * company + 0.35 * sociability + 0.2 * curiosity - 0.4 * space - 2.0 + topic));
+            wishes.push((
+                Wish::Speak,
+                0.45 * company + 0.35 * sociability + 0.2 * curiosity - 0.4 * space - 2.0 + topic + chatty,
+            ));
         }
         if chances.play {
-            wishes.push((Wish::Play, 0.35 * energy + 0.3 * curiosity + 0.2 * sociability - 0.4 * space));
+            wishes.push((Wish::Play, 0.35 * energy + 0.3 * curiosity + 0.2 * sociability - 0.4 * space + playful));
         }
         wishes
     }
@@ -345,6 +355,15 @@ impl Mind {
     pub(crate) fn has_walked(&mut self) {
         Drives::add(&mut self.drives.energy, -4.0);
         Drives::add(&mut self.drives.curiosity, -10.0);
+    }
+
+    /// `chance` is out of 100, and more for one that takes things to heart.
+    pub(crate) fn picks_a_quarrel(&mut self, chance: f32) -> bool {
+        self.dice.up_to(100.0) < chance * (0.5 + self.traits.neuroticism / 100.0)
+    }
+
+    pub(crate) fn is_tired(&mut self) {
+        Drives::add(&mut self.drives.energy, -30.0);
     }
 
     pub(crate) fn meets_someone(&mut self) {

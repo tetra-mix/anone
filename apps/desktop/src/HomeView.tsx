@@ -118,6 +118,14 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
         </div>
       )}
       <Problem text={error} />
+      {!isOwner && visit.state === 'active' && (
+        <Words
+          label={`${visit.ownerName}に伝えること`}
+          hint={`${visit.mascotName}が帰ったとき、そのまま伝わります`}
+          saved={visit.reply}
+          save={(note) => host.setReply(visit.mascotId, visit.id, note!)}
+        />
+      )}
     </Card>
   )
 }
@@ -174,7 +182,13 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
       <h3 className="font-medium">
         <Name guest>{friend.mascotName}</Name>と{friend.name}
       </h3>
-      <Note friend={friend} me={state.me} />
+      <Words
+        label={`${friend.name}に伝えること`}
+        hint={`${state.me.mascotName}が次に行ったとき、そのまま伝わります`}
+        saved={friend.note}
+        save={(note) => host.setNote(friend.userId, note)}
+        canTakeBack
+      />
       <label className="flex flex-wrap items-center gap-2 text-sm">
         {friend.mascotName}は
         <select
@@ -213,31 +227,39 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
   )
 }
 
-/** Something that the own mascot takes along the next time. When that is, is up to the mascot. */
-function Note({ friend, me }: { friend: Friend; me: State['me'] }) {
-  const [text, setText] = useState(friend.note ?? '')
+interface WordsProps {
+  label: string
+  hint: string
+  saved: string | null
+  save: (note: string | null) => Promise<void>
+  canTakeBack?: boolean
+}
+
+/** Something that a mascot takes along. When it goes, is up to the mascot. */
+function Words({ label, hint, saved, save, canTakeBack }: WordsProps) {
+  const [text, setText] = useState(saved ?? '')
   const { busy, error, run } = useAction()
   // It has been told, or was changed elsewhere.
-  useEffect(() => setText(friend.note ?? ''), [friend.note])
+  useEffect(() => setText(saved ?? ''), [saved])
   const note = text.trim() || null
   return (
     <form
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault()
-        void run(() => host.setNote(friend.userId, note))
+        void run(() => save(note))
       }}
     >
       <Field
-        label={`${friend.name}に伝えること`}
-        hint={`${me.mascotName}が次に行ったとき、そのまま伝わります`}
+        label={label}
+        hint={hint}
         maxLength={160}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
       <Problem text={error} />
-      <Button type="submit" disabled={busy || note === friend.note}>
-        {friend.note && !note ? 'やめておく' : 'あずける'}
+      <Button type="submit" disabled={busy || note === saved || (!note && !canTakeBack)}>
+        {saved && !note && canTakeBack ? 'やめておく' : 'あずける'}
       </Button>
     </form>
   )

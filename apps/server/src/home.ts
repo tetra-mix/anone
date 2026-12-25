@@ -1,4 +1,19 @@
-import type { Event, Friend, Invite, Look, Memory, Nature, ReceiveMode, SendTurn, State, Turn, Visit } from '@anone/contracts'
+import type {
+  Event,
+  Fondness,
+  Friend,
+  Invite,
+  Look,
+  Memory,
+  Nature,
+  ReceiveMode,
+  SendTurn,
+  State,
+  Tale,
+  TaleKind,
+  Turn,
+  Visit,
+} from '@anone/contracts'
 import { PROTOCOL } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf, mascotOf } from './env.ts'
@@ -13,6 +28,9 @@ const MAX_INVITES_PER_DAY = 10
 const MAX_FRIENDS = 50
 const KEEP_CLOSED_MS = DAY
 const KEEP_TURNS_MS = 30 * DAY
+/** From when something could be told until it is no news any more. */
+const FORGETS_MS = 5 * DAY
+const MOST_TALES = 20
 const TURNS_PER_MINUTE = 10
 const TURNS_PER_DAY = 200
 const CONTEXT_TURNS = 12
@@ -108,10 +126,11 @@ export class Home extends DurableObject<Env> {
       protocol: PROTOCOL,
       revision: this.revision(),
       serverTime: this.now(),
-      me: { ...this.me()!, nature: this.ctx.storage.kv.get<Nature>('nature') ?? newborn(), restUntil: this.restUntil() },
+      me: { ...this.me()!, nature: this.ctx.storage.kv.get<Nature>('nature') ?? newborn(), fondness: this.ctx.storage.kv.get<Fondness>('fondness') ?? 'plain', restUntil: this.restUntil() },
       friends: this.friends(),
       visits: rows<Visit>('select data from visits order by updated_at, id'),
       memories: rows<Memory>('select data from memories order by at desc limit 200'),
+      tales: this.tales(),
     }
   }
 
@@ -232,6 +251,7 @@ export class Home extends DurableObject<Env> {
     if (!this.friend(peerId)) return
     this.sql.exec('delete from friends where user_id = ?', peerId)
     this.sql.exec('delete from memories where peer_id = ?', peerId)
+    this.ctx.storage.kv.put('tales', this.tales().filter((tale) => tale.hostId !== peerId))
     this.changed()
   }
 
@@ -257,17 +277,18 @@ export class Home extends DurableObject<Env> {
   // ---- Guests ----
 
   /** Where the own mascot could go, and what it has to tell there. */
-  friendsOfMine(): { userId: string; note: string | null }[] {
-    return this.friends().map(({ userId, note }) => ({ userId, note }))
+  friendsOfMine(): { userId: string; mascotId: string; note: string | null }[] {
+    return this.friends().map(({ userId, mascotId, note }) => ({ userId, mascotId, note }))
   }
 
   /** Keeps the one place for a guest when it can come, and says whose home this is. null says nothing of the reason: the
    * person here may not want anyone to know that they rest. */
-  receive(visitId: string, ownerId: string, until: number): string | null {
+  receive(visitId: string, ownerId: string, until: number): { name: string; mascotName: string } | null {
     if (this.friend(ownerId)?.receive !== 'auto' || this.restUntil() || !this.ctx.getWebSockets().length || this.room())
       return null
     this.ctx.storage.kv.put<Room>('room', { visitId, until })
-    return this.me()!.name
+    const { name, mascotName } = this.me()!
+    return { name, mascotName }
   }
 
   rest(on: boolean) {
@@ -317,10 +338,34 @@ export class Home extends DurableObject<Env> {
   }
 
   /** The mascot has changed a little. */
-  grown(nature: Nature) {
+  grown(nature: Nature, fondness: Fondness) {
     if (!this.me()) return
     this.ctx.storage.kv.put('nature', nature)
+    this.ctx.storage.kv.put('fondness', fondness)
     this.changed()
+  }
+
+  /** What the own mascot has brought home to tell. It keeps the rest to itself, and nobody can look it up. */
+  hearOf(visitId: string, hostId: string, tales: Tale[]) {
+    if (!this.friend(hostId) || !tales.length) return
+    const others = this.tales().filter((tale) => tale.visitId !== visitId)
+    this.ctx.storage.kv.put('tales', [...others, ...tales.map((tale) => ({ ...tale, hostId }))].slice(-MOST_TALES))
+    this.changed()
+  }
+
+  /** It has told that. */
+  told(visitId: string, kind: TaleKind) {
+    const tales = this.tales()
+    const rest = tales.filter((tale) => tale.visitId !== visitId || tale.kind !== kind)
+    if (rest.length === tales.length) return
+    this.ctx.storage.kv.put('tales', rest)
+    this.changed()
+  }
+
+  /** What was not told in time is forgotten. */
+  private tales(): (Tale & { hostId: string })[] {
+    const all = this.ctx.storage.kv.get<(Tale & { hostId: string })[]>('tales') ?? []
+    return all.filter((tale) => this.now() < tale.at + (tale.kind === 'message' ? KEEP_TURNS_MS : FORGETS_MS))
   }
 
   setWorn(visitId: string, worn: boolean): Result<null> {

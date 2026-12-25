@@ -134,11 +134,25 @@ async fn a_visit_a_pin_and_home_again() {
     // What Ren does with Mimo is kept, also when Mimo has just left.
     ren.engine.lived(aki.mascot, Deed::Stroke).await;
 
+    // Ren gives Mimo something to say at home, and Aki does not hear it before that.
+    ren.engine.api().set_reply(aki.mascot, visit.id, "また来てね").await.unwrap();
+
     // Aki calls. Now or a little later Mimo is home again, with the pin.
     aki.acts(VisitAction::Call).await;
     aki.sees("an answer", |_, view| view.state.as_ref().unwrap().visits.iter().any(|v| v.called.is_some())).await;
     aki.sees("Mimo with the pin", |pc, _| pc.actor(Place::Own).is_some_and(|a| a.pin == Some(Pin::PaperPlane))).await;
-    assert_eq!(aki.actor(Place::Own).unwrap().cue.unwrap().entrance, Entrance::CameHome);
+    assert_eq!(aki.actor(Place::Own).unwrap().cue.unwrap().entrance, Entrance::BringsPin);
+    aki.sees("a message", |pc, _| pc.scene().tales.iter().any(|tale| tale.kind == TaleKind::Message)).await;
+    aki.engine.attend(aki.mascot).await;
+    aki.sees("the words", |pc, _| {
+        pc.actor(Place::Own).and_then(|a| a.says).is_some_and(|says| says.text == "レンから「また来てね」")
+    })
+    .await;
+    // What it has told is gone, also for the server.
+    aki.sees("no message", |_, view| {
+        view.state.as_ref().unwrap().tales.iter().all(|tale| tale.kind != TaleKind::Message)
+    })
+    .await;
     assert_eq!((aki.scene().cushion, ren.actor(Place::Guest)), (None, None));
 
     // Ren closes the app. Popo can go out all the same, now that Aki does not rest any more.

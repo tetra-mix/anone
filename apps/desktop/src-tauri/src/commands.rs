@@ -47,6 +47,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         redeem_invite,
         set_receive,
         set_note,
+        set_reply,
         rest,
         unfriend,
         set_worn,
@@ -180,6 +181,11 @@ async fn set_receive(app: State<'_, App>, friend: Uuid, receive: Receive) -> Ans
 #[tauri::command]
 async fn set_note(app: State<'_, App>, friend: Uuid, note: Option<String>) -> Answer {
     change(&app, async |api| api.set_note(friend, note.as_deref()).await).await
+}
+
+#[tauri::command]
+async fn set_reply(app: State<'_, App>, mascot: Uuid, visit: Uuid, note: &str) -> Answer {
+    change(&app, async |api| api.set_reply(mascot, visit, note).await.map(drop)).await
 }
 
 #[tauri::command]

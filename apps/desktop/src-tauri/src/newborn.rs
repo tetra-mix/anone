@@ -152,6 +152,8 @@ fn scene(newborn: &Newborn) -> Scene {
         nature: Default::default(),
         owner_name: None,
         leaves_at: None,
+        bond: Default::default(),
+        fondness: Default::default(),
         pin: None,
         thinking: false,
         asleep: !newborn.awake,

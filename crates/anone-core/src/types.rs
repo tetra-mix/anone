@@ -131,10 +131,18 @@ pub enum Deed {
     Stroke,
     /// It was touched when it had enough.
     Bother,
+    /// With the other mascot, as the next two are.
     Play,
+    Chat,
+    Quarrel,
+    /// The person has said something to it.
     Talk,
     /// The person has put it somewhere else.
     Move,
+    /// The mascot that lives where it is a guest sleeps.
+    Nap,
+    /// The person where it is a guest has work to do.
+    Busy,
 }
 
 /// How often each of them has happened.
@@ -143,8 +151,12 @@ pub struct Deeds {
     pub strokes: u32,
     pub bothers: u32,
     pub plays: u32,
+    pub chats: u32,
+    pub quarrels: u32,
     pub talks: u32,
     pub moves: u32,
+    pub naps: u32,
+    pub busy: u32,
 }
 
 impl Deeds {
@@ -153,8 +165,12 @@ impl Deeds {
             Deed::Stroke => &mut self.strokes,
             Deed::Bother => &mut self.bothers,
             Deed::Play => &mut self.plays,
+            Deed::Chat => &mut self.chats,
+            Deed::Quarrel => &mut self.quarrels,
             Deed::Talk => &mut self.talks,
             Deed::Move => &mut self.moves,
+            Deed::Nap => &mut self.naps,
+            Deed::Busy => &mut self.busy,
         };
         // The server takes no more than this.
         *count = (*count + 1).min(100_000);
@@ -171,6 +187,61 @@ pub struct Lived {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Material {
     pub color: String,
+}
+
+/// How two mascots get along, as far as it is to be seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bond {
+    Close,
+    #[default]
+    Plain,
+    Distant,
+    /// They had a quarrel, and this is the first time since.
+    MadeUp,
+}
+
+/// How attached a mascot is to its owner.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fondness {
+    Close,
+    #[default]
+    Plain,
+    Apart,
+}
+
+/// What can be told of a visit. Each of them has really happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaleKind {
+    Played,
+    Petted,
+    Pin,
+    Quarrelled,
+    MadeUp,
+    HostSlept,
+    HostOut,
+    Busy,
+    Late,
+    /// What the host has given it to say.
+    Message,
+}
+
+/// Something that the own mascot has to tell.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tale {
+    pub visit_id: Uuid,
+    pub kind: TaleKind,
+    pub host_name: String,
+    pub host_mascot_name: String,
+    /// The words of the host, for a message.
+    pub text: Option<String>,
+    /// It waits to be asked.
+    pub asked: bool,
+    /// From when on it tells that, in Unix milliseconds.
+    pub at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -190,6 +261,10 @@ pub struct Visit {
     pub note: Option<String>,
     /// Only the host is told.
     pub deadline: Option<i64>,
+    /// With the mascot that lives there. Only the host is told.
+    pub bond: Option<Bond>,
+    /// What the host has given it to say at home. Only the host is told, and the owner hears it from the mascot.
+    pub reply: Option<String>,
     pub called: Option<Called>,
     pub reason: Option<CloseReason>,
     pub pin: Option<Pin>,
@@ -231,6 +306,7 @@ pub struct Me {
     pub mascot_name: String,
     pub look: Option<Look>,
     pub nature: Nature,
+    pub fondness: Fondness,
     /// Until when no mascot comes to visit, in Unix milliseconds.
     pub rest_until: Option<i64>,
 }
@@ -246,6 +322,7 @@ pub struct State {
     pub visits: Vec<Visit>,
     /// The latest first.
     pub memories: Vec<Memory>,
+    pub tales: Vec<Tale>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

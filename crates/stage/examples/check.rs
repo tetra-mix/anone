@@ -33,6 +33,8 @@ fn scene() -> Scene {
         nature: Default::default(),
         owner_name: None,
         leaves_at: None,
+        bond: Default::default(),
+        fondness: Default::default(),
         pin: None,
         thinking: false,
         asleep: false,
@@ -44,7 +46,7 @@ fn scene() -> Scene {
             actor(Place::Own, 1, "ポポ"),
             Actor { owner_name: Some("アキ".into()), pin: Some(Pin::PaperPlane), ..actor(Place::Guest, 2, "ミモ") },
         ],
-        cushion: None,
+        ..Scene::default()
     }
 }
 

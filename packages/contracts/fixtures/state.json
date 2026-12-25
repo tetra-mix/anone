@@ -18,7 +18,8 @@
       },
       "habits": []
     },
-    "restUntil": null
+    "restUntil": null,
+    "fondness": "close"
   },
   "friends": [
     {
@@ -73,7 +74,9 @@
       "called": null,
       "reason": null,
       "pin": "paper-plane",
-      "version": 4
+      "version": 4,
+      "bond": "close",
+      "reply": null
     },
     {
       "id": "00000006-0000-4000-8000-000000000000",
@@ -117,7 +120,9 @@
       "called": null,
       "reason": "went_home",
       "pin": null,
-      "version": 6
+      "version": 6,
+      "bond": "close",
+      "reply": null
     }
   ],
   "memories": [
@@ -131,6 +136,26 @@
       "pin": "star",
       "worn": true,
       "at": 1798140000000
+    }
+  ],
+  "tales": [
+    {
+      "visitId": "00000005-0000-4000-8000-000000000000",
+      "kind": "played",
+      "hostName": "アキ",
+      "hostMascotName": "ミモ",
+      "text": null,
+      "asked": false,
+      "at": 1798144200000
+    },
+    {
+      "visitId": "00000005-0000-4000-8000-000000000000",
+      "kind": "message",
+      "hostName": "アキ",
+      "hostMascotName": "ミモ",
+      "text": "また来てね",
+      "asked": false,
+      "at": 1798144200000
     }
   ]
 }

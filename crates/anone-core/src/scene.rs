@@ -1,4 +1,4 @@
-use crate::types::{Called, Look, Nature, Pin};
+use crate::types::{Bond, Called, Fondness, Look, Nature, Pin, Tale};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -16,6 +16,8 @@ pub struct Scene {
     pub actors: Vec<Actor>,
     /// What stays at home while the mascot is out.
     pub cushion: Option<Cushion>,
+    /// What the own mascot has to tell, if it is here.
+    pub tales: Vec<Tale>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -38,6 +40,10 @@ pub struct Actor {
     pub owner_name: Option<String>,
     /// When a guest has to go home, in Unix milliseconds.
     pub leaves_at: Option<i64>,
+    /// How a guest gets along with the one who lives here.
+    pub bond: Bond,
+    /// How attached the own mascot is to the person.
+    pub fondness: Fondness,
     pub pin: Option<Pin>,
     pub thinking: bool,
     /// It has not been called by its name yet. Then it is not registered either.
@@ -71,6 +77,8 @@ pub enum Entrance {
     FirstVisit,
     VisitAgain,
     CameHome,
+    /// The same, with a pin that it has just been given.
+    BringsPin,
     /// It goes out in a moment.
     SetsOut,
     /// It opens its eyes for the first time.

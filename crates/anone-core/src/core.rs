@@ -29,6 +29,7 @@ pub enum Job {
     Report { mascot: Uuid, visit: Uuid, action: VisitAction },
     Turns { mascot: Uuid },
     Lived { mascot: Uuid, epoch: u64, deeds: Deeds },
+    Told { visit: Uuid, kind: TaleKind },
 }
 
 #[derive(Clone, Debug)]
@@ -38,6 +39,7 @@ pub enum Answer {
     Visit,
     Turns(Vec<Turn>),
     Lived,
+    Told,
 }
 
 /// What the windows show. Everything in it may be seen by the person at this PC.
@@ -89,13 +91,16 @@ pub struct Core {
     turns: HashMap<Uuid, Vec<Turn>>,
     /// The last turn of each mascot that was answered while the app ran.
     heard: HashMap<Uuid, Uuid>,
-    /// What a guest says that its owner gave it to say, and the visit for which it has done so. It does it once.
+    /// What a mascot says that someone in the other home gave it to say, and the visit for which a guest has done so. It
+    /// does it once.
     note: Option<(Uuid, Says)>,
     told: Option<Uuid>,
+    /// What the own mascot has told, and whether the server knows. It is kept for as long as the state still has it.
+    tales_told: HashMap<(Uuid, TaleKind), bool>,
     cues: HashMap<Uuid, Cue>,
     cues_given: u64,
-    /// The own mascot was out while this app ran, so its return is worth a gesture.
-    was_out: bool,
+    /// The visit for which the own mascot was out while this app ran, so that its return is worth a gesture.
+    was_out: Option<Uuid>,
     /// The visit that the own mascot is about to set out for, and since when.
     leaving: Option<(Uuid, Duration)>,
     tallies: Vec<Tally>,
@@ -148,14 +153,36 @@ impl Core {
         self.turns.insert(mascot, Vec::new());
     }
 
-    /// The person turns to a mascot at `now`, in Unix milliseconds. Then a guest says what it was given to say.
+    /// The person turns to a mascot at `now`, in Unix milliseconds. Then it says what it was given to say.
     pub fn attend(&mut self, mascot: Uuid, now: i64) {
+        if let Some(Tale { visit_id, host_name, text: Some(text), .. }) = self.message(mascot) {
+            let says = Says { turn: *visit_id, text: format!("{host_name}から「{text}」"), done: true, at: now };
+            self.tales_told.insert((says.turn, TaleKind::Message), false);
+            self.note = Some((mascot, says));
+            return;
+        }
         let Some(visit) = self.guest().filter(|v| v.mascot_id == mascot && self.told != Some(v.id)) else { return };
         let Some(note) = &visit.note else { return };
         let text = format!("{}から「{note}」", visit.owner_name);
         let says = Says { turn: visit.id, text, done: true, at: now };
         self.told = Some(visit.id);
         self.note = Some((mascot, says));
+    }
+
+    /// The oldest that the own mascot has brought from someone, if it is here.
+    fn message(&self, mascot: Uuid) -> Option<&Tale> {
+        let state = self.state.as_ref().filter(|s| s.me.mascot_id == mascot && self.leases.contains_key(&mascot))?;
+        self.tales(state).filter(|tale| tale.kind == TaleKind::Message).min_by_key(|tale| tale.at)
+    }
+
+    /// What is still to be told.
+    fn tales<'a>(&'a self, state: &'a State) -> impl Iterator<Item = &'a Tale> {
+        state.tales.iter().filter(|tale| !self.tales_told.contains_key(&(tale.visit_id, tale.kind)))
+    }
+
+    /// The own mascot has told something.
+    pub fn told(&mut self, visit: Uuid, kind: TaleKind) {
+        self.tales_told.entry((visit, kind)).or_default();
     }
 
     /// Something has happened to a mascot that is here.
@@ -230,7 +257,7 @@ impl Core {
             ];
             self.leases.retain(|mascot, _| here.contains(&Some(*mascot)));
             self.turns.retain(|mascot, _| here.contains(&Some(*mascot)) || *mascot == me.mascot_id);
-            self.was_out |= trip.is_some();
+            self.was_out = trip.map(|v| v.id).or(self.was_out);
 
             // Each report is made after the lines above took the mascot off the screen.
             let reports = [
@@ -257,6 +284,9 @@ impl Core {
             }
         }
         wanted.extend(self.tell(now));
+        wanted.extend(
+            self.tales_told.iter().filter(|(_, known)| !**known).map(|(&(visit, kind), _)| Job::Told { visit, kind }),
+        );
         wanted.retain(|job| !self.running.contains(job) && self.retry_at.get(job).is_none_or(|at| *at <= now));
         self.running.extend(&wanted);
         // What goes stale from here on needs another look.
@@ -288,6 +318,10 @@ impl Core {
                     tally.told = deeds;
                     tally.due = now + TELL_EVERY;
                 }
+            }
+            (Job::Told { visit, kind }, Ok(_)) => {
+                self.tales_told.insert((visit, kind), true);
+                self.refresh();
             }
             // Nobody wants to know, and to ask again would not change that.
             (Job::Lived { mascot, epoch, .. }, Err(Error::Refused(code)))
@@ -324,6 +358,7 @@ impl Core {
             return;
         }
         self.reported.retain(|(id, _)| state.visits.iter().any(|v| v.id == *id));
+        self.tales_told.retain(|told, _| state.tales.iter().any(|tale| (tale.visit_id, tale.kind) == *told));
         self.state = Some(state);
     }
 
@@ -339,11 +374,8 @@ impl Core {
         let is_own = self.state.as_ref().is_some_and(|s| s.me.mascot_id == mascot);
         if arrives {
             self.cues.remove(&mascot);
-            let entrance = if is_own {
-                std::mem::take(&mut self.was_out).then_some(Entrance::CameHome)
-            } else {
-                self.guest_arrives()
-            };
+            let entrance =
+                if is_own { self.was_out.take().map(|visit| self.comes_home(visit)) } else { self.guest_arrives() };
             if let Some(entrance) = entrance {
                 self.cues_given += 1;
                 self.cues.insert(mascot, Cue { id: self.cues_given, entrance });
@@ -351,6 +383,11 @@ impl Core {
         }
         let renew_at = sent + Duration::from_millis(lease.renew_after_ms);
         self.leases.insert(mascot, Held { epoch: lease.epoch, until, renew_at });
+    }
+
+    fn comes_home(&self, visit: Uuid) -> Entrance {
+        let brings_pin = self.state.as_ref().is_some_and(|s| s.memories.iter().any(|m| m.visit_id == visit));
+        if brings_pin { Entrance::BringsPin } else { Entrance::CameHome }
     }
 
     fn guest_arrives(&mut self) -> Option<Entrance> {
@@ -396,55 +433,49 @@ impl Core {
             let text = if failed { UNANSWERED.into() } else { turn.answer.clone() };
             Some(Says { turn: turn.id, text, done: turn.status != TurnStatus::Pending, at: turn.at })
         };
-        let actor =
-            |mascot_id: Uuid, place, name: &str, look: &Option<Look>, nature: &Nature, owner_name, leaves_at, pin| {
-                Actor {
-                    mascot_id,
-                    place,
-                    name: name.to_owned(),
-                    look: look.clone(),
-                    nature: nature.clone(),
-                    owner_name,
-                    leaves_at,
-                    pin,
-                    thinking: self
-                        .turns
-                        .get(&mascot_id)
-                        .is_some_and(|t| t.iter().any(|t| t.status == TurnStatus::Pending)),
-                    asleep: false,
-                    says: says(mascot_id),
-                    cue: self.cues.get(&mascot_id).copied(),
-                }
-            };
+        let actor = |mascot_id: Uuid, place, name: &str, look: &Option<Look>, nature: &Nature, pin| Actor {
+            mascot_id,
+            place,
+            name: name.to_owned(),
+            look: look.clone(),
+            nature: nature.clone(),
+            owner_name: None,
+            leaves_at: None,
+            bond: Bond::default(),
+            fondness: Fondness::default(),
+            pin,
+            thinking: self.turns.get(&mascot_id).is_some_and(|t| t.iter().any(|t| t.status == TurnStatus::Pending)),
+            asleep: false,
+            says: says(mascot_id),
+            cue: self.cues.get(&mascot_id).copied(),
+        };
 
-        let mut actors = Vec::new();
+        let (mut actors, mut tales) = (Vec::new(), Vec::new());
         if self.leases.contains_key(&me.mascot_id) {
             let worn = state.memories.iter().find(|m| m.owner_id == me.user_id && m.worn).map(|m| m.pin);
-            actors.push(actor(me.mascot_id, Place::Own, &me.mascot_name, &me.look, &me.nature, None, None, worn));
+            let own = actor(me.mascot_id, Place::Own, &me.mascot_name, &me.look, &me.nature, worn);
+            actors.push(Actor { fondness: me.fondness, ..own });
+            tales.extend(self.tales(state).cloned());
         }
         let guest = state.visits.iter().find(|v| v.host_id == me.user_id && v.state == VisitState::Active);
         if let Some(visit) = guest.filter(|v| self.leases.contains_key(&v.mascot_id)) {
             // A guest wears only what the person at this PC gave it. Pins of others stay their secret.
             let given = state.memories.iter().find(|m| m.mascot_id == visit.mascot_id && m.giver_id == me.user_id);
             let pin = visit.pin.or(given.map(|m| m.pin));
-            let owner = Some(visit.owner_name.clone());
-            actors.push(actor(
-                visit.mascot_id,
-                Place::Guest,
-                &visit.mascot_name,
-                &visit.look,
-                &visit.nature,
-                owner,
-                visit.deadline,
-                pin,
-            ));
+            let guest = actor(visit.mascot_id, Place::Guest, &visit.mascot_name, &visit.look, &visit.nature, pin);
+            actors.push(Actor {
+                owner_name: Some(visit.owner_name.clone()),
+                leaves_at: visit.deadline,
+                bond: visit.bond.unwrap_or_default(),
+                ..guest
+            });
         }
 
         let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
         // It is still to be seen while it says goodbye.
         let trip = trip.filter(|_| !self.leases.contains_key(&me.mascot_id));
         let cushion = trip.map(|v| Cushion { host_name: v.host_name.clone(), called: v.called });
-        Scene { actors, cushion }
+        Scene { actors, cushion, tales }
     }
 
     /// The stay to end when the app closes.
@@ -491,6 +522,7 @@ mod tests {
                     Job::Report { .. } => Answer::Visit,
                     Job::Turns { .. } => Answer::Turns(Vec::new()),
                     Job::Lived { .. } => Answer::Lived,
+                    Job::Told { .. } => Answer::Told,
                 };
                 core.finished(job, Ok(answer), now, now);
             }
@@ -517,6 +549,33 @@ mod tests {
         assert_eq!(places(&core), [Place::Own, Place::Guest]);
         let guest = &core.scene().actors[1];
         assert_eq!((guest.pin, guest.cue.map(|c| c.entrance)), (Some(Pin::PaperPlane), Some(Entrance::VisitAgain)));
+    }
+
+    #[test]
+    fn what_it_has_told_is_not_told_again() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        let own = state().me.mascot_id;
+        let kinds = |core: &Core| core.scene().tales.iter().map(|tale| tale.kind).collect::<Vec<_>>();
+        assert_eq!(kinds(&core), [TaleKind::Played, TaleKind::Message]);
+        let visit = state().tales[0].visit_id;
+        core.told(visit, TaleKind::Played);
+        assert_eq!(kinds(&core), [TaleKind::Message], "at once, whatever the server knows");
+        core.attend(own, 5);
+        let says = core.scene().actors[0].says.clone().unwrap();
+        assert_eq!((says.text.as_str(), says.done), ("アキから「また来てね」", true));
+        assert_eq!(kinds(&core), []);
+
+        // The state still has them for a while. The server hears it once.
+        let told = |asked: &[Job]| asked.iter().filter(|job| matches!(job, Job::Told { .. })).count();
+        assert_eq!(told(&run(&mut core, &state(), at(1))), 2);
+        assert_eq!((told(&run(&mut core, &state(), at(2))), kinds(&core).len()), (0, 0));
+        let mut next = state();
+        next.revision += 1;
+        next.tales.clear();
+        core.refresh();
+        run(&mut core, &next, at(3));
+        assert!(core.tales_told.is_empty());
     }
 
     #[test]
@@ -595,6 +654,7 @@ mod tests {
             mascot_name: "ミモ".into(),
             look: away.visits[0].look.clone(),
             nature: away.visits[0].nature.clone(),
+            fondness: Fondness::Plain,
             rest_until: None,
         };
         let mut core = Core::default();
