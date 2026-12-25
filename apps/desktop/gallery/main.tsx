@@ -2,18 +2,19 @@ import './setup.ts'
 import { PINS } from '@anone/contracts'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Call, Code, Introduce, Make } from '../src/Birth.tsx'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { Card, FriendCard, House, Invites, Join, Page, PinCard, Rejected, VisitCard } from '../src/HomeView.tsx'
+import { Card, FriendCard, House, Invites, PinCard, Rejected, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
-import { Button, Field, Name, PIN_NAMES, PinIcon, Problem } from '../src/ui.tsx'
+import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
 import drawings from './made/desktop.json'
 import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, given, going, pin, snapshot, state, visited } from './sample.ts'
+import { aki, coming, given, going, newborn, pin, snapshot, state, visited } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -22,6 +23,7 @@ type Wall = keyof typeof WALLS
 const SECTIONS = {
   colors: '色',
   desktop: '机の上',
+  birth: 'はじめての日',
   write: '話しかける',
   history: '前の話',
   home: '家',
@@ -60,6 +62,23 @@ function Gallery() {
         </Grid>
       </Section>
 
+      <Section id="birth">
+        <Grid wide>
+          <Window title="招待コードを入れる" height={360}>
+            <Code />
+          </Window>
+          <Window title="見た目をつくる" height={640}>
+            <Make wardrobe={wardrobe as Wardrobe} look={null} done={() => {}} />
+          </Window>
+          <Window title="名前を呼ぶ" height={360}>
+            <Call back={() => {}} />
+          </Window>
+          <Window title="名乗る" height={360}>
+            <Introduce newborn={newborn} />
+          </Window>
+        </Grid>
+      </Section>
+
       <Section id="write">
         <Grid>
           <Writing wall={wall} title="はじめて来た友達の子" snapshot={visited} mascotId={aki.mascotId} side="left" />
@@ -87,9 +106,6 @@ function Gallery() {
         <Grid wide>
           <Window title="家" height={640}>
             <House snapshot={snapshot} state={state} />
-          </Window>
-          <Window title="はじめて開いたとき" height={640}>
-            <Join />
           </Window>
           <Window title="登録が見つからない" height={220}>
             <Rejected />

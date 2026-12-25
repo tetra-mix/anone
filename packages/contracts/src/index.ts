@@ -38,6 +38,31 @@ export const look = z.strictObject({
   materials: few(32, z.strictObject({ color: z.string().regex(/^#[0-9a-f]{6}$/) })),
 })
 
+export const HABITS = [
+  'shy_of_strangers',
+  'walk_before_bed',
+  'freeze',
+  'look_up',
+  'look_round',
+  'slow_to_wake',
+  'linger',
+  'look_after',
+] as const
+export const habit = z.enum(HABITS)
+const shift = z.number().int().min(-15).max(15)
+/** What has become of a mascot since it was born. What it was born with follows from its ID, in every app the same way. */
+export const nature = z.object({
+  /** How far each of the Big Five has moved. */
+  shifts: z.object({
+    extraversion: shift,
+    openness: shift,
+    agreeableness: shift,
+    neuroticism: shift,
+    conscientiousness: shift,
+  }),
+  habits: z.array(habit),
+})
+
 const text = (max: number) => z.string().trim().min(1).max(max)
 export const displayName = text(24)
 export const note = text(160)
@@ -48,6 +73,7 @@ export const visit = z.object({
   mascotName: z.string(),
   /** null: the look that everyone starts with. */
   look: look.nullable(),
+  nature,
   ownerId: id,
   ownerName: z.string(),
   hostId: id,
@@ -91,7 +117,7 @@ export const state = z.object({
   protocol: z.literal(PROTOCOL),
   revision: z.number().int(),
   serverTime: z.number().int(),
-  me: z.object({ userId: id, name: z.string(), mascotId: id, mascotName: z.string(), look: look.nullable() }),
+  me: z.object({ userId: id, name: z.string(), mascotId: id, mascotName: z.string(), look: look.nullable(), nature }),
   friends: z.array(friend),
   visits: z.array(visit),
   memories: z.array(memory),
@@ -113,10 +139,20 @@ export const event = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn'), turn }),
 ])
 
-export const createAccount = z.object({ name: displayName, mascotName: displayName, code: text(200) })
+const code = text(200)
+export const checkCode = z.object({ code })
+/** The app makes the token, which begins with the ID of the user, and the ID of the mascot. So the same again is no second one. */
+export const createAccount = z.object({
+  token: z.string().max(200),
+  mascotId: id,
+  name: displayName,
+  mascotName: displayName,
+  look: look.nullable(),
+  code,
+})
 export const account = z.object({ token: z.string(), userId: id, mascotId: id })
 export const invite = z.object({ code: z.string(), expiresAt: z.number().int() })
-export const redeemInvite = z.object({ code: text(200) })
+export const redeemInvite = z.object({ code })
 export const updateFriend = z.object({ receive: receiveMode })
 export const requestVisit = z.object({
   id,
@@ -129,6 +165,10 @@ export const setLook = z.object({ look })
 export const givePin = z.object({ pin })
 export const updateMemory = z.object({ worn: z.boolean() })
 export const sendTurn = z.object({ id, mascotId: id, epoch: z.number().int(), text: text(2000) })
+const times = z.number().int().min(0).max(100_000)
+/** How often something has happened to a mascot since the lease with this epoch began. Nothing of when, or of what was said. */
+export const deeds = z.strictObject({ strokes: times, bothers: times, plays: times, talks: times, moves: times })
+export const lived = z.object({ epoch: z.number().int(), deeds })
 export const holdLease = z.object({ epoch: z.number().int() })
 export const lease = z.object({
   epoch: z.number().int(),
@@ -151,6 +191,9 @@ export const errorCode = z.enum([
 export const apiError = z.object({ code: errorCode, retryable: z.boolean(), requestId: z.string() })
 
 export type Look = z.infer<typeof look>
+export type Habit = z.infer<typeof habit>
+export type Nature = z.infer<typeof nature>
+export type Deeds = z.infer<typeof deeds>
 export type Pin = z.infer<typeof pin>
 export type ReceiveMode = z.infer<typeof receiveMode>
 export type VisitState = z.infer<typeof visitState>

@@ -1,6 +1,7 @@
-import type { Lease, Look, Pin, RequestVisit, Visit, VisitAction } from '@anone/contracts'
+import type { Deeds, Lease, Look, Nature, Pin, RequestVisit, Visit, VisitAction } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf } from './env.ts'
+import { type Diary, begin, dayOf, emptyDiary, goOut, grow, hear, newborn } from './growth.ts'
 import { type Result, fail, ok } from './result.ts'
 import { type Input, LEASE_MS, type Party, RENEW_MS, type Trip, WAIT_MS, nextTick, step, viewFor } from './visit.ts'
 
@@ -12,6 +13,7 @@ interface Self {
   mascotId: string
   mascotName: string
   look: Look | null
+  nature: Nature
   ownerId: string
   ownerName: string
 }
@@ -27,13 +29,22 @@ export class Mascot extends DurableObject<Env> {
   /** Tests replace it. */
   now = () => Date.now()
 
-  init(self: Self) {
+  /** false: this ID is someone else's mascot already. */
+  init(born: Omit<Self, 'nature'>): boolean {
+    const self = this.self()
+    if (self) return self.ownerId === born.ownerId
     this.sql.exec(`
       create table if not exists trips (id text primary key, state text not null, created_at integer not null, data text not null);
       create index if not exists open_trips on trips(created_at) where state <> 'closed';
       create table if not exists notices (trip_id text, party text, tries integer not null, due_at integer not null, primary key(trip_id, party));
     `)
-    this.ctx.storage.kv.put('self', self)
+    this.ctx.storage.kv.put<Self>('self', { ...born, nature: newborn() })
+    return true
+  }
+
+  /** Undoes `init` when nothing came of the account. */
+  async discard(userId: string) {
+    if (this.self()?.ownerId === userId) await this.ctx.storage.deleteAll()
   }
 
   async request(userId: string, input: RequestVisit): Promise<Result<Visit>> {
@@ -64,6 +75,7 @@ export class Mascot extends DurableObject<Env> {
       mascotName: self.mascotName,
       // It may have changed while the host's home answered.
       look: this.self()?.look ?? null,
+      nature: this.self()?.nature ?? self.nature,
       ownerId: self.ownerId,
       ownerName: self.ownerName,
       hostId: input.hostId,
@@ -103,7 +115,7 @@ export class Mascot extends DurableObject<Env> {
     const self = this.self()
     if (self?.ownerId !== userId) return fail('NOT_FOUND')
     this.ctx.storage.kv.put<Self>('self', { ...self, look })
-    for (const trip of this.open()) this.apply(trip, { type: 'dress', look })
+    for (const trip of this.open()) this.apply(trip, { type: 'change', to: { look } })
     await homeOf(this.env, userId).dressed(look)
     await this.deliver()
     return ok(null)
@@ -121,12 +133,50 @@ export class Mascot extends DurableObject<Env> {
     await this.deliver()
   }
 
-  claim(userId: string): Result<Lease> {
+  /** What has happened to the mascot where `userId` showed it. It may come late, when the mascot is somewhere else. */
+  async lived(userId: string, epoch: number, deeds: Deeds): Promise<Result<null>> {
+    if (!this.self()) return fail('NOT_FOUND')
+    await this.growUp()
+    const diary = hear(this.diary(), dayOf(this.now()), epoch, userId, deeds)
+    if (!diary) return fail('NOT_FOUND')
+    this.ctx.storage.kv.put('diary', diary)
+    return ok(null)
+  }
+
+  /** Takes in the days that are over. Everyone who can see the mascot hears what has become of it. */
+  private async growUp() {
+    const self = this.self()!
+    const before = this.diary()
+    const { diary, nature } = grow(before, self.nature, dayOf(this.now()))
+    this.ctx.storage.kv.put('diary', diary)
+    if (nature !== self.nature) {
+      this.ctx.storage.kv.put<Self>('self', { ...self, nature })
+      this.ctx.storage.kv.put('untold', true)
+      for (const trip of this.open()) this.apply(trip, { type: 'change', to: { nature } })
+      await this.deliver()
+    }
+    if (!this.ctx.storage.kv.get('untold')) return
+    try {
+      await homeOf(this.env, self.ownerId).grown(nature)
+      this.ctx.storage.kv.delete('untold')
+    } catch {
+      // The next lease tries again.
+    }
+  }
+
+  private diary() {
+    return this.ctx.storage.kv.get<Diary>('diary') ?? emptyDiary()
+  }
+
+  async claim(userId: string): Promise<Result<Lease>> {
     if (!this.self()) return fail('NOT_FOUND')
     this.tick()
     if (!this.isWith(userId)) return fail('NOT_HERE')
-    const held = this.held()
-    return this.lend({ epoch: held.epoch + 1, until: 0 })
+    const epoch = this.held().epoch + 1
+    const lease = this.lend({ epoch, until: 0 })
+    this.ctx.storage.kv.put('diary', begin(this.diary(), dayOf(this.now()), epoch, userId))
+    await this.growUp()
+    return lease
   }
 
   renew(userId: string, epoch: number): Result<Lease> {
@@ -188,7 +238,10 @@ export class Mascot extends DurableObject<Env> {
     // Leases only matter to the trip that uses the mascot. A waiting one must not look at them.
     const next = step(trip, input, { now: this.now(), leaseUntil: this.held().until })
     if (!next || next === trip) return next
-    if (trip.state !== 'active' && next.state === 'active') this.endLease()
+    if (trip.state !== 'active' && next.state === 'active') {
+      this.endLease()
+      this.ctx.storage.kv.put('diary', goOut(this.diary(), dayOf(this.now())))
+    }
     this.sql.exec('update trips set state = ?, data = ? where id = ?', next.state, JSON.stringify(next), next.id)
     this.notify(next)
     return next
@@ -305,7 +358,7 @@ export class Mascot extends DurableObject<Env> {
     return ok(viewFor(userId === trip.ownerId ? 'owner' : 'host', trip))
   }
 
-  private self() {
+  private self(): Self | undefined {
     return this.ctx.storage.kv.get<Self>('self')
   }
 }

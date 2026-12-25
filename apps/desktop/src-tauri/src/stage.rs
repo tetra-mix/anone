@@ -1,12 +1,15 @@
 //! Connects the window with the mascots to the rest of the app. The window is on the main thread; everything else tells it
 //! what to show from wherever it is.
 
-use anone_core::{Place, Scene, types::Look};
+use anone_core::{
+    Place, Scene,
+    types::{Deed, Look},
+};
 use anone_stage::{Event, Frame, Heard, Heed, Options, Roams, Stage, Target, Wishes};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -64,6 +67,13 @@ impl anone_core::Stage for WindowStage {
         shared.changed.notify_one();
         menu::name_mascots(&self.app, scene);
     }
+}
+
+/// Shows one that is not registered yet. It stays until the first scene of its engine, which has the same mascot.
+pub fn show_newborn(app: &AppHandle, scene: Scene) {
+    let shared = app.state::<Shared>();
+    *shared.scene.lock().unwrap() = scene;
+    shared.changed.notify_one();
 }
 
 /// Puts the mascots out of sight, or back. They stay where they are, and visits go on.
@@ -204,8 +214,11 @@ pub fn close() {
 
 fn on_event(app: &AppHandle, event: Event) {
     let result = match event {
-        Event::Click(Target::Mascot(mascot)) => windows::open_bubble(app, mascot),
-        Event::Click(Target::Home) => windows::open_home(app),
+        Event::Click(Target::Mascot(mascot)) if app.state::<App>().engine().is_some() => {
+            windows::open_bubble(app, mascot)
+        }
+        // A newborn asks its question in the home.
+        Event::Click(_) => windows::open_home(app),
         Event::Menu => {
             let handle = app.clone();
             app.run_on_main_thread(move || menu::show(&handle))
@@ -266,8 +279,19 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         if before.map(|around| around.window) != around.map(|around| around.window) {
             windows::place_bubble(app);
         }
+        let mut deeds = stage.deeds();
         if let Some(position) = stage.moved() {
             save(app, |saved| saved.place = Some(position));
+            deeds.extend(scene.actors.iter().map(|actor| (actor.mascot_id, Deed::Move)));
+        }
+        if !deeds.is_empty()
+            && let Some(engine) = app.state::<App>().engine()
+        {
+            tauri::async_runtime::spawn(async move {
+                for (mascot, deed) in deeds {
+                    engine.lived(mascot, deed).await;
+                }
+            });
         }
         pause
     })
@@ -289,26 +313,28 @@ struct Saved {
     roams: Roams,
 }
 
-fn saved_file(app: &AppHandle) -> Option<PathBuf> {
+/// A file of this profile that lasts from one run of the app to the next.
+pub fn config_file(app: &AppHandle, name: &str) -> Option<PathBuf> {
     // The profile comes from the environment, and must not lead out of the folder.
     let profile: String = app.state::<App>().profile.chars().filter(|c| c.is_alphanumeric()).collect();
-    Some(app.path().app_config_dir().ok()?.join(format!("stage-{profile}.json")))
+    Some(app.path().app_config_dir().ok()?.join(format!("{name}-{profile}.json")))
+}
+
+pub fn write_config(file: &Path, content: &impl Serialize) -> std::io::Result<()> {
+    std::fs::create_dir_all(file.parent().expect("it is in the config folder"))?;
+    std::fs::write(file, serde_json::to_vec(content)?)
 }
 
 fn saved(app: &AppHandle) -> Saved {
-    let read = || serde_json::from_slice(&std::fs::read(saved_file(app)?).ok()?).ok();
+    let read = || serde_json::from_slice(&std::fs::read(config_file(app, "stage")?).ok()?).ok();
     read().unwrap_or_default()
 }
 
 fn save(app: &AppHandle, change: impl FnOnce(&mut Saved)) {
-    let Some(file) = saved_file(app) else { return };
+    let Some(file) = config_file(app, "stage") else { return };
     let mut saved = saved(app);
     change(&mut saved);
-    let write = || -> std::io::Result<()> {
-        std::fs::create_dir_all(file.parent().expect("it is in the config folder"))?;
-        std::fs::write(&file, serde_json::to_vec(&saved)?)
-    };
-    if let Err(error) = write() {
+    if let Err(error) = write_config(&file, &saved) {
         eprintln!("the place and the settings of the window were not saved: {error}");
     }
 }
@@ -325,10 +351,12 @@ mod tests {
             place,
             name: name.into(),
             look: None,
+            nature: Default::default(),
             owner_name: None,
             leaves_at: None,
             pin: None,
             thinking: false,
+            asleep: false,
             says: None,
             cue: None,
         };

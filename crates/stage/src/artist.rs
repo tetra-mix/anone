@@ -57,7 +57,12 @@ impl Artist {
 
     /// The person has taken hold of the window.
     pub fn disturb(&mut self) {
-        self.director.disturb();
+        self.director.disturb(Instant::now());
+    }
+
+    /// What has happened to whom since the last call, as far as it may leave a trace.
+    pub fn deeds(&mut self) -> Vec<(uuid::Uuid, anone_core::types::Deed)> {
+        self.director.deeds()
     }
 
     /// The person says something to everyone here.

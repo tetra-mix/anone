@@ -1,14 +1,74 @@
-import type { Invite, Visit } from '@anone/contracts'
+import type { Deeds, Invite, State, Visit } from '@anone/contracts'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, test, vi } from 'vitest'
 import { homeOf, mascotOf } from '../src/env.ts'
-import { Person, arrive, call, newId, pass } from './person.ts'
+import type { Diary } from '../src/growth.ts'
+import { Person, arrive, call, join, newId, newToken, pass } from './person.ts'
 
 describe('joining', () => {
   test('needs a code', async () => {
-    const join = (code: string) => call('POST', '/v1/accounts', { name: 'x', mascotName: 'y', code })
-    expect((await join('wrong')).status).toBe(403)
-    expect((await join(`${newId()}.${'a'.repeat(32)}`)).status).toBe(403)
+    expect((await join({ code: 'wrong' })).status).toBe(403)
+    expect((await join({ code: `${newId()}.${'a'.repeat(32)}` })).status).toBe(403)
+    expect((await join({ token: 'mine' })).status).toBe(422)
+  })
+
+  test('a code can be tried without using it, but not many', async () => {
+    const aki = await Person.join('アキ')
+    const { code } = await aki.ok<Invite>('POST', '/v1/invites')
+    const address = newId()
+    const check = (code: string) => call('POST', '/v1/codes/check', { code }, { 'cf-connecting-ip': address })
+    for (let i = 0; i < 2; i++) expect([(await check(code)).status, await (await check(code)).json()]).toEqual([200, null])
+    expect((await check('test-code')).status).toBe(200)
+    await Person.join('レン', code)
+    expect((await check(code)).status).toBe(403)
+    expect((await check(newToken())).status).toBe(403)
+    let last = 403
+    for (let i = 0; i < 30; i++) last = (await check('wrong')).status
+    expect(last).toBe(429)
+    expect((await join({}, address)).status, 'a right code does not help either').toBe(429)
+  })
+
+  test('the same again is the same account, and leaves nothing half done', async () => {
+    const aki = await Person.join('アキ')
+    const { code } = await aki.ok<Invite>('POST', '/v1/invites')
+    const look = { version: 2, characterId: 'human-v1', parts: { hair: 'hair-bob@1' }, morphs: {}, materials: {} }
+    const ren = { token: newToken(), mascotId: newId(), name: 'レン', mascotName: 'ポポ', look }
+    expect((await join({ ...ren, code: newToken() })).status).toBe(403)
+    const authorization = `Bearer ${ren.token}`
+    expect((await call('GET', '/v1/state', undefined, { authorization })).status).toBe(401)
+    // The app has another code now, and everything else is as it was.
+    const first = await join({ ...ren, code })
+    expect(first.status).toBe(201)
+    const again = await join({ ...ren, code })
+    expect([again.status, await again.json()]).toEqual([201, await first.json()])
+    const { me, friends } = await (await call('GET', '/v1/state', undefined, { authorization })).json<State>()
+    expect([me.mascotId, me.mascotName, me.look, friends.length]).toEqual([ren.mascotId, 'ポポ', look, 1])
+    expect((await aki.state()).friends).toHaveLength(1)
+  })
+
+  test('goes on where it stopped', async () => {
+    const aki = await Person.join('アキ')
+    const { code } = await aki.ok<Invite>('POST', '/v1/invites')
+    const ren = { token: newToken(), mascotId: newId(), name: 'レン', mascotName: 'ポポ', look: null }
+    const userId = ren.token.slice(0, 36)
+    const me = { userId, name: ren.name, mascotId: ren.mascotId, mascotName: ren.mascotName, look: null }
+    // The Worker died after the invite was used.
+    await homeOf(env, userId).init(me, ren.token)
+    expect(await homeOf(env, aki.id).welcome(code, me)).toMatchObject({ userId: aki.id })
+    expect((await join({ ...ren, code })).status).toBe(201)
+    const authorization = `Bearer ${ren.token}`
+    const { friends } = await (await call('GET', '/v1/state', undefined, { authorization })).json<State>()
+    expect(friends).toMatchObject([{ userId: aki.id }])
+    expect((await call('POST', `/v1/mascots/${ren.mascotId}/lease/claim`, undefined, { authorization })).status).toBe(200)
+  })
+
+  test('nobody gets the home or the mascot of someone else', async () => {
+    const aki = await Person.join('アキ')
+    expect((await join({ token: `${aki.id}.${'a'.repeat(32)}` })).status).toBe(409)
+    const token = newToken()
+    expect((await join({ token, mascotId: aki.mascot })).status).toBe(409)
+    expect((await call('GET', '/v1/state', undefined, { authorization: `Bearer ${token}` })).status).toBe(401)
+    await aki.claim()
   })
 
   test('an invite works once and makes two friends', async () => {
@@ -85,6 +145,44 @@ test('a mascot looks the same on a visit, and only its owner dresses it', async 
   expect(await ren.visit(visit.id)).toMatchObject({ state: 'active', look: look('hair-long@1') })
   expect(await ren.refused('PUT', path, { look: look('hair-bob@1') })).toBe('NOT_FOUND')
   expect(await aki.refused('PUT', path, { look: look('https://example.com/x') })).toBe('INVALID')
+})
+
+describe('growing', () => {
+  const DAY = 24 * 3_600_000
+  const deeds = (over: Partial<Deeds>) => ({ strokes: 0, bothers: 0, plays: 0, talks: 0, moves: 0, ...over })
+  const tell = (who: Person, mascot: string, epoch: number, over: Partial<Deeds>) =>
+    who.call('PUT', `/v1/mascots/${mascot}/lived`, { epoch, deeds: deeds(over) })
+
+  test('a week of strokes shows, here and on a visit', async () => {
+    const { aki, ren } = await Person.pair()
+    for (let day = 0; day < 7; day++) {
+      const { epoch } = await aki.claim()
+      // The answer to the first got lost. That is no second stroke.
+      for (let i = 0; i < 2; i++) expect((await tell(aki, aki.mascot, epoch, { strokes: 5 })).status).toBe(200)
+      await pass(aki.mascot, DAY)
+    }
+    await aki.claim()
+    const { nature } = (await aki.state()).me
+    expect(nature.shifts).toMatchObject({ agreeableness: 10, neuroticism: -10, extraversion: 0 })
+    expect(nature.habits).toEqual(['look_up'])
+    const { visit } = await arrive(aki, ren)
+    expect((await ren.visit(visit.id))?.nature).toEqual(nature)
+  })
+
+  test('only those who had the mascot tell of it, also afterwards', async () => {
+    const { aki, ren } = await Person.pair()
+    const { visit, lease } = await arrive(aki, ren)
+    expect((await tell(ren, aki.mascot, lease.epoch, { strokes: 2 })).status).toBe(200)
+    expect((await tell(aki, aki.mascot, lease.epoch, { strokes: 2 })).status).toBe(404)
+    await ren.act(visit, 'dismiss')
+    await ren.act(visit, 'hidden')
+    expect((await tell(ren, aki.mascot, lease.epoch, { strokes: 3 })).status).toBe(200)
+    expect((await tell(ren, aki.mascot, lease.epoch + 1, { strokes: 3 })).status).toBe(404)
+    await runInDurableObject(mascotOf(env, aki.mascot), (_, ctx) => {
+      const diary = ctx.storage.kv.get<Diary>('diary')!
+      expect(diary.days.at(-1)?.counts).toMatchObject({ strokes: 3, outings: 1 })
+    })
+  })
 })
 
 describe('waiting', () => {

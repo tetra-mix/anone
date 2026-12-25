@@ -1,7 +1,7 @@
 //! What two mascots say to each other. It is only about what both of them see right now: never about their owners, what was
 //! said to one of them, or a message that one carries. That stays so when a model writes the lines.
 
-use anone_behavior::{Activity, Heard, Subject, Topic};
+use anone_behavior::{Activity, Heard, Subject, Temper, Topic};
 
 /// Said by turns. The first line is by the one who begins.
 pub type Lines = &'static [&'static str];
@@ -25,6 +25,19 @@ pub fn mutter(about: Activity) -> &'static str {
         Activity::Daydream | Activity::Beside => "ぼーっとしよ",
         Activity::Watch => "画面、広いね",
         Activity::Wander => "すみっこ、いいね",
+    }
+}
+
+/// The first thing that a mascot ever says, to the person who has called it.
+pub fn who_is_there(temper: Temper) -> &'static str {
+    match temper {
+        Temper::Outgoing => "ねえ、だれ！？",
+        Temper::Reserved => "…だれ？",
+        Temper::Curious => "ここどこ？ だれ？",
+        Temper::Warm => "おはよう。だれ？",
+        Temper::Anxious => "だ、だれ…？",
+        Temper::Proper => "はじめまして。だれ？",
+        Temper::Sleepy => "ふあ…だれ？",
     }
 }
 

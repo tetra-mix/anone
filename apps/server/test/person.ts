@@ -5,6 +5,16 @@ import { expect, vi } from 'vitest'
 import { homeOf, mascotOf } from '../src/env.ts'
 
 export const newId = () => crypto.randomUUID()
+export const newToken = () => `${newId()}.${newId().replaceAll('-', '')}`
+
+/** Everyone has an address of their own, because one address may not try many codes. */
+export const join = (over: object = {}, address = newId()) =>
+  call(
+    'POST',
+    '/v1/accounts',
+    { token: newToken(), mascotId: newId(), name: 'x', mascotName: 'y', look: null, code: 'test-code', ...over },
+    { 'cf-connecting-ip': address },
+  )
 
 /** One person with the app, as the server sees them. */
 export class Person {
@@ -17,7 +27,7 @@ export class Person {
   ) {}
 
   static async join(name: string, code = 'test-code') {
-    const response = await call('POST', '/v1/accounts', { name, mascotName: `${name}の子`, code })
+    const response = await join({ name, mascotName: `${name}の子`, code })
     expect(response.status).toBe(201)
     return new Person(name, await response.json())
   }

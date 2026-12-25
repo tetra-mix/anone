@@ -1,4 +1,4 @@
-use crate::types::{Look, Pin};
+use crate::types::{Look, Nature, Pin};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -34,12 +34,15 @@ pub struct Actor {
     pub name: String,
     /// None is the look that everyone starts with.
     pub look: Option<Look>,
+    pub nature: Nature,
     /// Whose mascot it is, for a guest.
     pub owner_name: Option<String>,
     /// When a guest has to go home, in Unix milliseconds.
     pub leaves_at: Option<i64>,
     pub pin: Option<Pin>,
     pub thinking: bool,
+    /// It has not been called by its name yet. Then it is not registered either.
+    pub asleep: bool,
     pub says: Option<Says>,
     pub cue: Option<Cue>,
 }
@@ -69,6 +72,8 @@ pub enum Entrance {
     FirstVisit,
     VisitAgain,
     CameHome,
+    /// It opens its eyes for the first time.
+    Born,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

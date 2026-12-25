@@ -1,4 +1,8 @@
-use crate::room::Topic;
+use crate::{
+    room::Topic,
+    traits::{Traits, habits},
+};
+use anone_core::types::{Habit, Nature};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -8,24 +12,6 @@ const PER_MINUTE: f32 = 60.0 / STEP.as_secs() as f32;
 
 pub(crate) const fn steps(time: Duration) -> u32 {
     time.as_secs().div_ceil(STEP.as_secs()) as u32
-}
-
-/// What a mascot is like, from 20 to 80. It never changes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Traits {
-    pub curiosity: f32,
-    pub sociability: f32,
-    pub touch_affinity: f32,
-    pub expressiveness: f32,
-}
-
-impl Traits {
-    /// The same on every PC, without anyone having to keep it.
-    pub fn of(mascot: Uuid) -> Self {
-        let mut dice = Dice::new(mascot, 0);
-        let mut roll = || (20.0 + dice.up_to(61.0)).floor();
-        Self { curiosity: roll(), sociability: roll(), touch_affinity: roll(), expressiveness: roll() }
-    }
 }
 
 /// What a mascot feels right now, from 0 to 100.
@@ -110,8 +96,11 @@ pub(crate) struct Chances {
 
 /// How much better than going on something has to be.
 const WORTH_IT: f32 = 5.0;
-/// It turns its back on the person for this long.
-const OFFENDED: Duration = Duration::from_secs(30);
+/// It turns its back on the person for this many seconds, and for longer when it takes things to heart.
+const OFFENDED: f32 = 10.0;
+const HURT: f32 = 0.4;
+/// How long one that is slow to wake goes on dreaming.
+const WAKES: Duration = Duration::from_secs(120);
 /// How long something that has happened is worth talking about.
 const FRESH: Duration = Duration::from_secs(90);
 
@@ -119,6 +108,7 @@ const FRESH: Duration = Duration::from_secs(90);
 pub struct Mind {
     pub traits: Traits,
     pub drives: Drives,
+    habits: Vec<Habit>,
     activity: Activity,
     side: f32,
     /// In steps.
@@ -126,27 +116,41 @@ pub struct Mind {
     review_in: u32,
     offended: u32,
     since_walk: u32,
+    /// It walks because it is about to go to rest.
+    sleepy: bool,
     topic: Option<(Topic, u32)>,
     dice: Dice,
 }
 
 impl Mind {
-    pub fn new(mascot: Uuid) -> Self {
+    pub fn new(mascot: Uuid, nature: &Nature) -> Self {
         let mut mind = Self {
-            traits: Traits::of(mascot),
+            traits: Traits::of(mascot, nature),
             drives: Drives::default(),
+            habits: habits(mascot, nature),
             activity: Activity::Daydream,
             side: 0.0,
             age: 0,
             review_in: 0,
             offended: 0,
             since_walk: 0,
+            sleepy: false,
             topic: None,
             dice: Dice::new(mascot, 1),
         };
         mind.begin(Activity::Daydream);
         mind.review_later();
         mind
+    }
+
+    /// It has changed a little. What it does and feels goes on.
+    pub(crate) fn grow(&mut self, mascot: Uuid, nature: &Nature) {
+        self.traits = Traits::of(mascot, nature);
+        self.habits = habits(mascot, nature);
+    }
+
+    pub fn has(&self, habit: Habit) -> bool {
+        self.habits.contains(&habit)
     }
 
     pub fn activity(&self) -> Activity {
@@ -193,11 +197,14 @@ impl Mind {
         best.0
     }
 
-    /// How much it is taken by what it does. That wears off.
+    /// How much it is taken by what it does. That wears off, and sooner for the careless.
     fn keeps_on(&self) -> f32 {
         match self.activity {
             Activity::Rest => 130.0 - self.drives.energy,
-            _ => (60.0 - 2.5 * self.age as f32 / PER_MINUTE).max(30.0),
+            _ => {
+                let wears = 3.5 - 0.02 * self.traits.conscientiousness;
+                (60.0 - wears * self.age as f32 / PER_MINUTE).max(30.0)
+            }
         }
     }
 
@@ -233,8 +240,32 @@ impl Mind {
         self.review_in = 6 + self.dice.up_to(13.0) as u32;
     }
 
+    /// Begins what it wishes, in its own way. Says what that is.
+    pub(crate) fn follow(&mut self, wish: Activity, chances: Chances) -> Activity {
+        // Not every time, or some would be out all day.
+        let can_walk = chances.wander.is_some_and(|pause| self.since_walk >= 2 * steps(pause));
+        if wish == Activity::Rest && can_walk && self.has(Habit::WalkBeforeBed) {
+            self.begin(Activity::Wander);
+            self.sleepy = true;
+        } else if self.activity == Activity::Rest && self.has(Habit::SlowToWake) {
+            self.begin(Activity::Daydream);
+            self.review_in = steps(WAKES);
+        } else {
+            self.begin(wish);
+        }
+        self.activity
+    }
+
+    /// It is where it wanted to go.
+    pub(crate) fn arrives(&mut self) -> Activity {
+        self.has_walked();
+        self.begin(if self.sleepy { Activity::Rest } else { Activity::Watch });
+        self.activity
+    }
+
     pub(crate) fn begin(&mut self, activity: Activity) {
         self.activity = activity;
+        self.sleepy = false;
         self.side = self.dice.up_to(2.0) - 1.0;
         self.age = 0;
         if activity == Activity::Wander {
@@ -271,7 +302,9 @@ impl Mind {
     pub(crate) fn joins(&mut self) -> bool {
         let Drives { energy, curiosity, space, .. } = self.drives;
         self.offended == 0
-            && 0.4 * energy + 0.3 * curiosity + 0.2 * self.traits.sociability - 0.4 * space + self.dice.up_to(10.0)
+            && 0.4 * energy + 0.3 * curiosity + 0.1 * self.traits.sociability + 0.1 * self.traits.agreeableness
+                - 0.4 * space
+                + self.dice.up_to(10.0)
                 >= 48.0
     }
 
@@ -282,7 +315,8 @@ impl Mind {
         if self.offended > 0 || score < 15.0 {
             // Going on with it does not make it longer, so there is nothing to be had from it.
             if self.offended == 0 {
-                self.offended = steps(OFFENDED);
+                let seconds = OFFENDED + HURT * self.traits.neuroticism;
+                self.offended = steps(Duration::from_secs_f32(seconds));
             }
             return Feeling::Dislikes;
         }
@@ -319,15 +353,15 @@ impl Mind {
 }
 
 /// Chance that can be repeated. This is SplitMix64.
-struct Dice(u64);
+pub(crate) struct Dice(u64);
 
 impl Dice {
-    fn new(mascot: Uuid, purpose: u64) -> Self {
+    pub(crate) fn new(mascot: Uuid, purpose: u64) -> Self {
         let (high, low) = mascot.as_u64_pair();
         Self(high ^ low.rotate_left(32) ^ purpose.wrapping_mul(0xd6e8_feb8_6659_fd93))
     }
 
-    fn up_to(&mut self, most: f32) -> f32 {
+    pub(crate) fn up_to(&mut self, most: f32) -> f32 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut mixed = self.0;
         mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

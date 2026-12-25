@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { newborn } from '../src/growth.ts'
 import { HOST_GRACE_MS, type Input, PREPARE_MS, type Trip, WAIT_MS, nextTick, step, viewFor } from '../src/visit.ts'
 
 const NOW = 1_000_000
@@ -8,6 +9,7 @@ const trip = (over: Partial<Trip> = {}): Trip => ({
   mascotId: 'm',
   mascotName: 'ミモ',
   look: null,
+  nature: newborn(),
   ownerId: 'a',
   ownerName: 'アキ',
   hostId: 'b',
@@ -40,7 +42,7 @@ const inputs: Input[] = [
   { type: 'begin' },
   { type: 'unfriend' },
   { type: 'tick' },
-  { type: 'dress', look: LOOK },
+  { type: 'change', to: { look: LOOK } },
   ...(['owner', 'host'] as const).flatMap((by): Input[] => [
     { type: 'accept', by },
     { type: 'decline', by },
@@ -55,10 +57,10 @@ const inputs: Input[] = [
 
 // [state, input] -> what happens. Everything that is not here is refused or changes nothing.
 const allowed: Record<string, string> = {
-  'requested dress': 'requested',
-  'preparing dress': 'preparing',
-  'active dress': 'active',
-  'returning dress': 'returning',
+  'requested change': 'requested',
+  'preparing change': 'preparing',
+  'active change': 'active',
+  'returning change': 'returning',
   'requested accept host': 'requested',
   'requested decline host': 'closed',
   'requested cancel owner': 'closed',

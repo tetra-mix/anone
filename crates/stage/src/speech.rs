@@ -79,10 +79,12 @@ mod tests {
                 place: Place::Own,
                 name: "ミモ".into(),
                 look: None,
+                nature: Default::default(),
                 owner_name: None,
                 leaves_at: None,
                 pin: None,
                 thinking: false,
+                asleep: false,
                 says: Some(says),
                 cue: None,
             };

@@ -3,11 +3,12 @@
 mod commands;
 mod credentials;
 mod menu;
+mod newborn;
 mod stage;
 mod wardrobe;
 mod windows;
 
-use anone_core::{Api, Engine, Error, View, types::Account};
+use anone_core::{Api, Engine, View, types::Account};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -27,6 +28,7 @@ pub struct App {
     /// Lets one PC run the app for several people, to try visits alone.
     pub profile: String,
     session: Mutex<Option<Session>>,
+    pub cradle: Mutex<Option<newborn::Cradle>>,
     pub drafts: Mutex<HashMap<Uuid, String>>,
     pub chat_with: Mutex<Option<Uuid>>,
     /// In logical pixels, as its content needs it.
@@ -43,6 +45,7 @@ struct Session {
 pub struct Snapshot {
     signed_in: bool,
     saved: bool,
+    newborn: Option<newborn::Newborn>,
     #[serde(flatten)]
     view: View,
 }
@@ -54,22 +57,20 @@ impl App {
 
     pub fn snapshot(&self) -> Snapshot {
         match &*self.session.lock().unwrap() {
-            Some(session) => {
-                Snapshot { signed_in: true, saved: session.saved, view: session.engine.view().borrow().clone() }
+            Some(session) => Snapshot {
+                signed_in: true,
+                saved: session.saved,
+                newborn: None,
+                view: session.engine.view().borrow().clone(),
+            },
+            None => {
+                let newborn = self.cradle.lock().unwrap().as_ref().map(|cradle| cradle.newborn.clone());
+                Snapshot { newborn, ..Snapshot::default() }
             }
-            None => Snapshot::default(),
         }
     }
 
-    /// Makes an account and moves in.
-    pub async fn join(&self, handle: &AppHandle, name: &str, mascot: &str, code: &str) -> Result<(), Error> {
-        let account = Api::join(&self.server, name, mascot, code).await?;
-        let saved = credentials::save(&self.profile, &account).await;
-        self.begin(handle, &account, saved);
-        Ok(())
-    }
-
-    fn begin(&self, handle: &AppHandle, account: &Account, saved: bool) {
+    pub fn begin(&self, handle: &AppHandle, account: &Account, saved: bool) {
         let api = Api::new(&self.server, &account.token);
         let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
@@ -116,6 +117,7 @@ fn main() {
         server: std::env::var("ANONE_SERVER_URL").unwrap_or_else(|_| SERVER.into()),
         profile: std::env::var("ANONE_PROFILE").unwrap_or_else(|_| "default".into()),
         session: Mutex::default(),
+        cradle: Mutex::default(),
         drafts: Mutex::default(),
         chat_with: Mutex::default(),
         bubble_height: Mutex::new(60.0),
@@ -136,8 +138,12 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 let app = handle.state::<App>();
                 match credentials::load(&app.profile).await {
-                    Some(account) => app.begin(&handle, &account, true),
+                    Some(account) => {
+                        app.begin(&handle, &account, true);
+                        newborn::forget(&handle).await;
+                    }
                     None => {
+                        newborn::resume(&handle).await;
                         let _ = windows::open_home(&handle);
                     }
                 }

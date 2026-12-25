@@ -1,6 +1,23 @@
 import type { Pin } from '@anone/contracts'
 import { type ComponentProps, useEffect, useState } from 'react'
 
+export const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
+  <main className="h-full overflow-y-auto bg-paper">
+    {title && (
+      <header className="flex items-baseline justify-between gap-4 border-b border-ink/12 px-8 py-6">
+        <h1 className="truncate text-2xl font-semibold">{title}</h1>
+        {aside && <span className="shrink-0 text-sm">{aside}</span>}
+      </header>
+    )}
+    <div className="mx-auto max-w-xl space-y-8 p-8">{children}</div>
+  </main>
+)
+
+/** What a page ends in, always in sight. */
+export const Footer = ({ children }: { children: React.ReactNode }) => (
+  <div className="sticky bottom-0 -mx-8 -mb-8 flex flex-wrap gap-2 border-t border-ink/12 bg-paper px-8 py-4">{children}</div>
+)
+
 export function Button({ primary, className = '', ...props }: ComponentProps<'button'> & { primary?: boolean }) {
   const look = primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-ink/8 hover:bg-ink/15'
   return (

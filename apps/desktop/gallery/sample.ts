@@ -1,11 +1,15 @@
 import type { Friend, Memory, State, Visit } from '@anone/contracts'
-import type { Snapshot } from '../src/host.ts'
+import type { Newborn, Snapshot } from '../src/host.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const MINUTE = 60_000
 const now = Date.now()
 
-const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null }
+const nature = {
+  shifts: { extraversion: 0, openness: 0, agreeableness: 0, neuroticism: 0, conscientiousness: 0 },
+  habits: [],
+}
+const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null, nature }
 export const aki: Friend = { userId: id(3), name: 'アキ', mascotId: id(4), mascotName: 'ミモ', receive: 'ask' }
 
 /** ミモ is with me. */
@@ -14,6 +18,7 @@ export const coming: Visit = {
   mascotId: aki.mascotId,
   mascotName: aki.mascotName,
   look: null,
+  nature,
   ownerId: aki.userId,
   ownerName: aki.name,
   hostId: me.userId,
@@ -75,6 +80,7 @@ const turn = (n: number, mascotId: string, prompt: string, answer: string) => ({
 export const snapshot: Snapshot = {
   signedIn: true,
   saved: true,
+  newborn: null,
   online: true,
   rejected: false,
   outdated: false,
@@ -88,6 +94,8 @@ export const snapshot: Snapshot = {
     [aki.mascotId]: [turn(32, aki.mascotId, 'いらっしゃい', 'おじゃまします！')],
   },
 }
+
+export const newborn: Newborn = { mascotId: me.mascotId, code: 'anone', look: null, name: 'ポポ', awake: true }
 
 /** While ミモ is here. */
 export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }

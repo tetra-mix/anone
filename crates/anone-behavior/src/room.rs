@@ -1,5 +1,8 @@
 use crate::mind::{Activity, Chances, Feeling, Mind, Reply, STEP, Touch, Wish, steps};
-use anone_core::Place;
+use anone_core::{
+    Place,
+    types::{Deed, Nature},
+};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -106,6 +109,8 @@ pub struct Room {
     muttered: [u32; 2],
     next_step: Option<Instant>,
     advanced: Option<Instant>,
+    /// What has happened to someone and may leave a trace, until it is asked for.
+    deeds: Vec<(Uuid, Deed)>,
 }
 
 enum Talk {
@@ -157,11 +162,14 @@ impl Room {
     }
 
     /// Takes in who is here. Whatever two had between them ends when one goes. Says whether someone came or went.
-    pub fn set(&mut self, place: Place, mascot: Option<Uuid>) -> bool {
-        if self.seat(place).as_ref().map(|(known, _)| *known) == mascot {
+    pub fn set(&mut self, place: Place, mascot: Option<(Uuid, &Nature)>) -> bool {
+        if self.seat(place).as_ref().map(|(known, _)| *known) == mascot.map(|(mascot, _)| mascot) {
+            if let (Some((_, mind)), Some((mascot, nature))) = (self.seat(place), mascot) {
+                mind.grow(mascot, nature);
+            }
             return false;
         }
-        *self.seat(place) = mascot.map(|mascot| (mascot, Mind::new(mascot)));
+        *self.seat(place) = mascot.map(|(mascot, nature)| (mascot, Mind::new(mascot, nature)));
         self.talk = None;
         self.plays = None;
         self.quiet = 0;
@@ -187,7 +195,23 @@ impl Room {
     }
 
     pub fn touch(&mut self, place: Place, touch: Touch) -> Option<Act> {
-        self.mind_mut(place).map(|mind| Act::Feels(place, touch, mind.touched(touch)))
+        let feeling = self.mind_mut(place)?.touched(touch);
+        match (feeling, touch) {
+            (Feeling::Dislikes, _) => self.leaves_trace(place, Deed::Bother),
+            (_, Touch::Stroke) => self.leaves_trace(place, Deed::Stroke),
+            (_, Touch::Grab) => {}
+        }
+        Some(Act::Feels(place, touch, feeling))
+    }
+
+    fn leaves_trace(&mut self, place: Place, deed: Deed) {
+        let mascot = self.seat(place).as_ref().map(|(mascot, _)| *mascot);
+        self.deeds.extend(mascot.map(|mascot| (mascot, deed)));
+    }
+
+    /// What has happened to whom since the last call.
+    pub fn deeds(&mut self) -> Vec<(Uuid, Deed)> {
+        std::mem::take(&mut self.deeds)
     }
 
     /// The person says something to everyone here. Each of them may answer or not.
@@ -248,13 +272,13 @@ impl Room {
                 if let Some(mind) = self.mind_mut(place) {
                     mind.has_walked();
                 }
+                self.leaves_trace(place, Deed::Play);
             }
             self.happens(first, topic);
         }
         if let Some(mind) = self.mind_mut(Place::Own).filter(|mind| mind.activity() == Activity::Wander) {
-            mind.has_walked();
-            mind.begin(Activity::Watch);
-            acts.push(Act::Begins(Place::Own, Activity::Watch));
+            let next = mind.arrives();
+            acts.push(Act::Begins(Place::Own, next));
             self.mutter(Activity::Wander, acts);
         }
     }
@@ -352,10 +376,8 @@ impl Room {
             };
             let Some(wish) = self.mind_mut(place).and_then(|mind| mind.review(chances)) else { continue };
             match wish {
-                Wish::Begin(activity) => {
-                    if let Some(mind) = self.mind_mut(place) {
-                        mind.begin(activity);
-                    }
+                Wish::Begin(wish) => {
+                    let activity = self.mind_mut(place).map_or(wish, |mind| mind.follow(wish, chances));
                     acts.push(Act::Begins(place, activity));
                     if activity == Activity::Wander {
                         return;

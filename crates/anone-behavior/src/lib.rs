@@ -5,6 +5,8 @@
 
 mod mind;
 mod room;
+mod traits;
 
-pub use mind::{Activity, Drives, Feeling, Mind, Touch, Traits};
+pub use mind::{Activity, Drives, Feeling, Mind, Touch};
 pub use room::{Act, Around, Heard, Room, Subject, Topic};
+pub use traits::{Temper, Traits};

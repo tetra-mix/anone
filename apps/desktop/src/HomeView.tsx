@@ -1,30 +1,19 @@
 import { type Friend, type Memory, type ReceiveMode, type State, VISIT_MINUTES, type Visit } from '@anone/contracts'
 import { useEffect, useState } from 'react'
+import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
 import { type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
-import { Button, Field, Name, PIN_NAMES, PinIcon, Problem, useLeft } from './ui.tsx'
+import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem, useLeft } from './ui.tsx'
 
 export function HomeView() {
   const snapshot = useHost('snapshot', host.snapshot)
   if (!snapshot) return <Page>{null}</Page>
   if (snapshot.outdated) return <Page>アプリを更新してください</Page>
   if (snapshot.rejected) return <Rejected />
-  if (!snapshot.signedIn) return <Join />
+  if (!snapshot.signedIn) return <Birth newborn={snapshot.newborn} />
   if (!snapshot.state) return <Page>{snapshot.online ? '開いています…' : 'つながるのを待っています…'}</Page>
   return <House snapshot={snapshot} state={snapshot.state} />
 }
-
-export const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
-  <main className="h-full overflow-y-auto bg-paper">
-    {title && (
-      <header className="flex items-baseline justify-between gap-4 border-b border-ink/12 px-8 py-6">
-        <h1 className="truncate text-2xl font-semibold">{title}</h1>
-        {aside && <span className="shrink-0 text-sm">{aside}</span>}
-      </header>
-    )}
-    <div className="mx-auto max-w-xl space-y-8 p-8">{children}</div>
-  </main>
-)
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="space-y-3">
@@ -36,47 +25,6 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
 export const Card = ({ children }: { children: React.ReactNode }) => (
   <div className="space-y-3 rounded-xl bg-panel p-4">{children}</div>
 )
-
-export function Join() {
-  const [name, setName] = useState('')
-  const [mascotName, setMascotName] = useState('')
-  const [code, setCode] = useState('')
-  const { busy, error, run } = useAction()
-  return (
-    <Page title="はじめまして">
-      <form
-        className="space-y-5"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void run(() => host.join(name, mascotName, code))
-        }}
-      >
-        <Field label="この子の名前" required maxLength={24} value={mascotName} onChange={(e) => setMascotName(e.target.value)} />
-        <Field
-          label="あなたの名前"
-          hint="友達に見えます"
-          required
-          maxLength={24}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <Field
-          label="招待コード"
-          hint="くれた人と友達になります"
-          required
-          maxLength={200}
-          autoComplete="off"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        />
-        <Problem text={error} />
-        <Button primary type="submit" disabled={busy}>
-          はじめる
-        </Button>
-      </form>
-    </Page>
-  )
-}
 
 export function Rejected() {
   const { busy, error, run } = useAction()

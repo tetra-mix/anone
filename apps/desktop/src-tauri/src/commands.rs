@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, stage, wardrobe::Wardrobe, windows};
+use crate::{App, Snapshot, newborn, stage, wardrobe::Wardrobe, windows};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -38,7 +38,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         fit_bubble,
         chat_with,
         close_window,
-        join,
+        bring,
+        dress_newborn,
+        call_newborn,
+        move_in,
         sign_out,
         create_invite,
         redeem_invite,
@@ -110,8 +113,29 @@ fn close_window(window: WebviewWindow) -> Answer {
 }
 
 #[tauri::command]
-async fn join(handle: AppHandle, app: State<'_, App>, name: &str, mascot_name: &str, code: &str) -> Answer {
-    app.join(&handle, name, mascot_name, code.trim()).await.map_err(self::code)
+async fn bring(handle: AppHandle, code: String) -> Answer {
+    newborn::bring(&handle, code.trim()).await.map_err(self::code)
+}
+
+#[tauri::command]
+fn dress_newborn(handle: AppHandle, look: Look) {
+    newborn::dress(&handle, look);
+}
+
+#[tauri::command]
+fn call_newborn(handle: AppHandle, name: &str) -> Answer {
+    // The server would refuse it only at the very end.
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("INVALID".into());
+    }
+    newborn::call(&handle, name);
+    Ok(())
+}
+
+#[tauri::command]
+async fn move_in(handle: AppHandle, name: String) -> Answer {
+    newborn::move_in(&handle, name.trim()).await.map_err(code)
 }
 
 #[tauri::command]

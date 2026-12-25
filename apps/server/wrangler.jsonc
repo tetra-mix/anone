@@ -10,6 +10,7 @@
     ]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Home", "Mascot"] }],
+  "ratelimits": [{ "name": "CODE_TRIES", "namespace_id": "1", "simple": { "limit": 20, "period": 60 } }],
   // Bodies and names never go to the logs. See src/index.ts for what does.
   "observability": { "enabled": true }
 }

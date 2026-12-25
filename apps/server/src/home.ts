@@ -1,7 +1,8 @@
-import type { Event, Friend, Invite, Look, Memory, ReceiveMode, SendTurn, State, Turn, Visit } from '@anone/contracts'
+import type { Event, Friend, Invite, Look, Memory, Nature, ReceiveMode, SendTurn, State, Turn, Visit } from '@anone/contracts'
 import { PROTOCOL } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf, mascotOf } from './env.ts'
+import { newborn } from './growth.ts'
 import { ScriptedResponder } from './responder.ts'
 import { type Result, fail, ok } from './result.ts'
 import { digest, homeIdOf, makeCode } from './secret.ts'
@@ -52,7 +53,17 @@ export class Home extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
 
+  /** Whether this home may be moved into with this token, or was already. */
+  async vacancy(token: string): Promise<'free' | 'begun' | 'mine' | 'taken'> {
+    if (!this.me()) return 'free'
+    if (this.ctx.storage.kv.get('token') !== (await digest(token))) return 'taken'
+    return this.ctx.storage.kv.get('settled') ? 'mine' : 'begun'
+  }
+
   async init(me: Person, token: string) {
+    const hash = await digest(token)
+    // The same person asks twice at once.
+    if (this.me()) return
     this.sql.exec(`
       create table friends (user_id text primary key, data text not null);
       create table invites (digest text primary key, created_at integer not null, used integer not null default 0);
@@ -66,12 +77,19 @@ export class Home extends DurableObject<Env> {
       create table farewells (peer_id text primary key, mascot_id text not null, tries integer not null, due_at integer not null);
     `)
     this.ctx.storage.kv.put('me', me)
-    this.ctx.storage.kv.put('token', await digest(token))
+    this.ctx.storage.kv.put('token', hash)
+  }
+
+  /** Everything is in place, so from now on nothing can undo it. */
+  settle() {
+    this.ctx.storage.kv.put('settled', true)
   }
 
   /** Undoes `init` when the invite turned out to be used. */
-  async discard() {
+  async discard(): Promise<boolean> {
+    if (this.ctx.storage.kv.get('settled')) return false
     await this.ctx.storage.deleteAll()
+    return true
   }
 
   async authenticate(token: string): Promise<{ me: Person; revision: number } | null> {
@@ -90,7 +108,7 @@ export class Home extends DurableObject<Env> {
       protocol: PROTOCOL,
       revision: this.revision(),
       serverTime: this.now(),
-      me: this.me()!,
+      me: { ...this.me()!, nature: this.ctx.storage.kv.get<Nature>('nature') ?? newborn() },
       friends: rows<Friend>('select data from friends order by user_id'),
       visits: rows<Visit>('select data from visits order by updated_at, id'),
       memories: rows<Memory>('select data from memories order by at desc limit 200'),
@@ -138,7 +156,18 @@ export class Home extends DurableObject<Env> {
     return ok({ code, expiresAt: now + INVITE_MS })
   }
 
-  /** Someone brings a code of this home. It works once. */
+  /** Whether `welcome` would take the code. */
+  async offers(code: string): Promise<boolean> {
+    if (!this.me() || this.friendCount() >= MAX_FRIENDS) return false
+    const known = this.sql.exec(
+      'select 1 from invites where digest = ? and used = 0 and created_at > ?',
+      await digest(code),
+      this.now() - INVITE_MS,
+    )
+    return known.toArray().length > 0
+  }
+
+  /** Someone brings a code of this home. It works once, and again for the one who is a friend since. */
   async welcome(code: string, guest: Person): Promise<Person | null> {
     const me = this.me()
     const hash = await digest(code)
@@ -148,8 +177,9 @@ export class Home extends DurableObject<Env> {
       hash,
       this.now() - INVITE_MS,
     )
-    if (!used.toArray().length || !this.addFriend(guest)) return null
-    return me
+    if (used.toArray().length) return this.addFriend(guest) ? me : null
+    const again = this.sql.exec('select 1 from invites where digest = ?', hash).toArray().length > 0
+    return again && this.friend(guest.userId) ? me : null
   }
 
   async redeem(code: string): Promise<Result<null>> {
@@ -266,6 +296,13 @@ export class Home extends DurableObject<Env> {
     const me = this.me()
     if (!me) return
     this.ctx.storage.kv.put('me', { ...me, look })
+    this.changed()
+  }
+
+  /** The mascot has changed a little. */
+  grown(nature: Nature) {
+    if (!this.me()) return
+    this.ctx.storage.kv.put('nature', nature)
     this.changed()
   }
 

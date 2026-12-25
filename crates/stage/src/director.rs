@@ -3,8 +3,11 @@ use crate::{
     speech::reading,
     trip::{Ground, Roams, Trip},
 };
-use anone_behavior::{Act, Activity, Around, Feeling, Heard, Room, Topic, Touch};
-use anone_core::{Entrance, Place, Scene};
+use anone_behavior::{Act, Activity, Around, Feeling, Heard, Mind, Room, Temper, Topic, Touch};
+use anone_core::{
+    Entrance, Place, Scene,
+    types::{Deed, Habit, Look},
+};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const fn ms(ms: u64) -> Duration {
@@ -31,6 +34,24 @@ const LEAVES_SOON: i64 = 3 * 60_000;
 const MISSED: Duration = Duration::from_secs(2);
 /// The longest that anything played or turned here takes.
 const MOVES: Duration = Duration::from_secs(3);
+
+/// One that freezes when it is touched turns this much later.
+const FROZEN: Duration = ms(1300);
+/// From the last stroke until a mascot looks up for more, and how long it does.
+const STROKES_END: Duration = ms(2500);
+const LOOKS_UP: Duration = Duration::from_secs(3);
+/// From when the window was last moved until a mascot looks round there.
+const PUT_DOWN: Duration = ms(800);
+/// How long a mascot goes on looking at someone who has turned to something else, or has left.
+const LINGERS: Duration = Duration::from_secs(12);
+/// A shy one turns away from someone new, looks, turns away again, and looks.
+const SHY: [(Toward, u64); 5] =
+    [(Toward::Away, 4000), (Toward::Other, 1200), (Toward::Away, 5000), (Toward::Other, 1500), (Toward::Away, 6000)];
+/// How long one that is asleep opens its eyes when it gets others. Nobody could choose them otherwise.
+const STIRS: Duration = ms(2500);
+/// From when a mascot opens its eyes for the first time until it sees where it is, and until it asks who is there.
+const WAKES: Duration = ms(1800);
+const ASKS: Duration = ms(5200);
 
 /// From when a mascot turns to someone until it speaks, and between two lines.
 const TURNS: Duration = ms(600);
@@ -85,6 +106,8 @@ pub struct Director {
     steps_out: Option<Instant>,
     held: Option<Held>,
     typed: Option<Instant>,
+    /// When the person last moved the window, until the mascots have looked round.
+    put_down: Option<Instant>,
     advanced: Option<Instant>,
     /// When something last began.
     last_beat: Option<Instant>,
@@ -93,17 +116,44 @@ pub struct Director {
 struct Member {
     mascot: uuid::Uuid,
     cue: Option<u64>,
+    /// It has not been called yet, and only sleeps.
+    asleep: bool,
+    /// The eyes that someone has given it in its sleep, and until when it opens them to show that.
+    eyes: Option<Eyes>,
+    stirs: Option<Instant>,
     has_pin: bool,
-    /// Looks at someone for a moment, whatever else it does.
-    glance: Option<(Toward, Instant)>,
+    /// Looks at someone for a moment, whatever else it does. One after the other.
+    glances: Vec<Glance>,
+    /// When it was last stroked, until it has looked up for more.
+    stroked: Option<Instant>,
     /// Since when it has turned to the other one, because they talk or play.
     engaged: Option<Instant>,
+}
+
+/// The part and the color.
+type Eyes = (Option<String>, Option<String>);
+
+fn eyes(look: &Look) -> Eyes {
+    (look.parts.get("eyes").cloned().flatten(), look.materials.get("iris").map(|iris| iris.color.clone()))
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Toward {
     Person,
+    /// At the hand that has just gone.
+    Up,
     Other,
+    Away,
+}
+
+/// Where a mascot looks, one after the other, and for how many milliseconds.
+type Ways = &'static [(Toward, u64)];
+
+#[derive(Clone, Copy)]
+struct Glance {
+    toward: Toward,
+    from: Instant,
+    until: Instant,
 }
 
 struct Line {
@@ -157,6 +207,7 @@ impl Director {
         self.still = still;
         let mut entrances = Vec::new();
         let mut changed = false;
+        let had_guest = self.guest.is_some();
         for place in BOTH {
             let actor = scene.actors.iter().find(|a| a.place == place);
             let seat = self.seat(place);
@@ -164,18 +215,31 @@ impl Director {
                 *seat = actor.map(|a| Member {
                     mascot: a.mascot_id,
                     cue: None,
+                    asleep: a.asleep,
+                    eyes: a.look.as_ref().map(eyes),
+                    stirs: None,
                     has_pin: a.pin.is_some(),
-                    glance: None,
+                    glances: Vec::new(),
+                    stroked: None,
                     engaged: None,
                 });
                 changed = true;
+            }
+            if let (Some(member), Some(actor)) = (seat.as_mut(), actor) {
+                member.asleep = actor.asleep;
+                let eyes = actor.look.as_ref().map(eyes);
+                if member.eyes != eyes {
+                    member.eyes = eyes;
+                    member.stirs = Some(now + STIRS);
+                }
             }
             if let (Some(member), Some(cue)) = (seat, actor.and_then(|a| a.cue))
                 && member.cue.replace(cue.id) != Some(cue.id)
             {
                 entrances.push((place, cue.entrance));
             }
-            self.room.set(place, actor.map(|a| a.mascot_id));
+            // One that nobody has called has no wishes yet.
+            self.room.set(place, actor.filter(|a| !a.asleep).map(|a| (a.mascot_id, &a.nature)));
         }
         if changed {
             self.stop_moving();
@@ -185,6 +249,9 @@ impl Director {
             self.line = None;
             self.held = None;
             self.farewell = false;
+        }
+        if had_guest && self.guest.is_none() && self.has(Place::Own, Habit::LookAfter) {
+            self.glance(Place::Own, Toward::Other, now, LINGERS);
         }
         self.notice_topics(scene);
 
@@ -205,6 +272,12 @@ impl Director {
             // The other one goes on with what it does, as far as that takes only one.
             self.stop_moving();
             self.beats.retain(|(_, whose, _)| *whose != place);
+        }
+
+        if let Some(place) = before.filter(|_| self.heeded.is_none())
+            && self.has(place, Habit::Linger)
+        {
+            self.glance(place, Toward::Person, now, LINGERS);
         }
 
         for (place, entrance) in entrances {
@@ -233,8 +306,10 @@ impl Director {
 
     pub fn touch(&mut self, place: Place, touch: Touch, now: Instant) {
         let was_offended = self.room.mind(place).is_some_and(|mind| mind.is_offended());
+        let is_lively = self.room.mind(place).is_some_and(|mind| mind.traits.expressiveness >= 60.0) && !self.still;
         let Some(Act::Feels(_, _, feeling)) = self.room.touch(place, touch) else { return };
         let motion = match (feeling, touch) {
+            (Feeling::Likes, Touch::Stroke) if is_lively => "PerkLittleHop",
             (Feeling::Likes, Touch::Stroke) => "EyeSmile",
             (Feeling::Likes, Touch::Grab) => "SquishAndStretch",
             (Feeling::Notices, Touch::Stroke) => "DoubleBlink",
@@ -246,12 +321,22 @@ impl Director {
                 self.held = Some(Held { place, since: now, let_go: None });
             }
         }
+        let freezes = touch == Touch::Stroke && feeling != Feeling::Dislikes && self.has(place, Habit::Freeze);
+        let is_known = self.member(place).is_some_and(|m| m.glances.iter().any(|g| g.toward == Toward::Person));
+        // It stiffens once, and not again at each stroke that follows.
+        let from = if freezes && !is_known { now + FROZEN } else { now };
         // Once is enough to show it. The longer someone goes on, the less there is to see.
-        if !was_offended {
-            self.beat(now, place, motion);
+        if !was_offended && (from == now || !self.beats.iter().any(|(_, whose, _)| *whose == place)) {
+            self.beat(from, place, motion);
         }
         if feeling != Feeling::Dislikes {
-            self.glance(place, Toward::Person, now + GLANCES);
+            let looks_up = touch == Touch::Stroke && self.has(place, Habit::LookUp);
+            if let Some(member) = self.seat(place) {
+                let known = member.glances.iter().find(|glance| glance.toward == Toward::Person).map(|g| g.from);
+                let from = known.unwrap_or(from);
+                member.glances = vec![Glance { toward: Toward::Person, from, until: now + GLANCES }];
+                member.stroked = looks_up.then_some(now);
+            }
         }
     }
 
@@ -261,10 +346,30 @@ impl Director {
         }
     }
 
-    fn glance(&mut self, place: Place, toward: Toward, until: Instant) {
+    fn has(&self, place: Place, habit: Habit) -> bool {
+        self.room.mind(place).is_some_and(|mind| mind.has(habit))
+    }
+
+    fn glance(&mut self, place: Place, toward: Toward, from: Instant, time: Duration) {
         if let Some(member) = self.seat(place) {
-            member.glance = Some((toward, until));
+            member.glances = vec![Glance { toward, from, until: from + time }];
         }
+    }
+
+    /// Looks here and there, one after the other, for so many milliseconds each.
+    fn glances(&mut self, place: Place, mut from: Instant, ways: Ways) {
+        let Some(member) = self.seat(place) else { return };
+        member.glances.clear();
+        for (toward, time) in ways {
+            let until = from + ms(*time);
+            member.glances.push(Glance { toward: *toward, from, until });
+            from = until;
+        }
+    }
+
+    /// What has happened to whom since the last call, as far as it may leave a trace.
+    pub fn deeds(&mut self) -> Vec<(uuid::Uuid, Deed)> {
+        self.room.deeds()
     }
 
     fn beat(&mut self, at: Instant, place: Place, motion: &'static str) {
@@ -298,15 +403,21 @@ impl Director {
 
     fn enter(&mut self, place: Place, entrance: Entrance, now: Instant) {
         match entrance {
+            Entrance::Born => self.wake(place, now),
             Entrance::CameHome => self.beat(now, place, "SlowNod"),
             Entrance::FirstVisit => {
                 self.room.happens(place, Topic::FirstVisit);
                 self.beat(now, place, "Peek");
                 if self.own.is_some() {
                     self.steps_out = (!self.still).then_some(now + LOOKS_OUT);
-                    if self.heeded.is_none_or(|(heeded, _)| heeded != Place::Own) {
+                    if self.has(Place::Own, Habit::ShyOfStrangers) {
+                        self.glances(Place::Own, now + LOOKS_OUT, &SHY);
+                    } else if self.heeded.is_none_or(|(heeded, _)| heeded != Place::Own) {
                         self.beat(now + LOOKS_OUT, Place::Own, "LookAround");
                     }
+                }
+                if self.has(place, Habit::ShyOfStrangers) {
+                    self.glances(place, now + LOOKS_OUT + STEPS_OUT, &SHY);
                 }
                 self.busy_until = Some(now + LOOKS_OUT + STEPS_OUT);
             }
@@ -319,8 +430,36 @@ impl Director {
         }
     }
 
+    /// It opens its eyes for the first time, does the first thing that comes to it, and asks who is there.
+    fn wake(&mut self, place: Place, now: Instant) {
+        let Some(temper) = self.room.mind(place).map(|mind| mind.traits.temper()) else { return };
+        use Toward::{Away, Person, Up};
+        // What it looks at, and what it does then.
+        let (ways, motions): (Ways, &[(u64, &'static str)]) = match temper {
+            Temper::Outgoing => (&[(Person, 20_000)], &[(0, "ComeCloser"), (1900, "PerkLittleHop")]),
+            Temper::Reserved => (&[(Person, 1500), (Away, 2200), (Person, 9000)], &[(300, "DoubleBlink")]),
+            Temper::Curious => (&[(Up, 1200), (Person, 14_000)], &[(0, "LookAround"), (2200, "CuriousTilt")]),
+            Temper::Warm => (&[(Person, 16_000)], &[(300, "EyeSmile"), (1900, "SlowNod")]),
+            Temper::Anxious => {
+                (&[(Away, 1600), (Person, 700), (Away, 1500), (Person, 5000), (Away, 2500)], &[(0, "LittleShiver")])
+            }
+            Temper::Proper => (&[(Person, 14_000)], &[(500, "TakeABow")]),
+            Temper::Sleepy => (&[(Person, 900), (Up, 2300), (Person, 9000)], &[(900, "ChinDip"), (2300, "SlowToOpen")]),
+        };
+        self.glances(place, now + WAKES, ways);
+        if !self.still {
+            self.beat(now, place, "SlowToOpen");
+            for (at, motion) in motions {
+                self.beat(now + WAKES + ms(*at), place, motion);
+            }
+        }
+        self.busy_until = Some(now + ASKS);
+        self.say(place, lines::who_is_there(temper), false, now + ASKS);
+    }
+
     /// The person moves the window. A walk or a game is over, and a talk goes on.
-    pub fn disturb(&mut self) {
+    pub fn disturb(&mut self, now: Instant) {
+        self.put_down = Some(now);
         if self.is_moving() {
             self.beats.clear();
             self.busy_until = None;
@@ -345,6 +484,7 @@ impl Director {
         self.line.take_if(|line| now >= line.until + BREATH);
         self.busy_until.take_if(|until| now >= *until);
         self.travel(now);
+        self.follow_habits(now);
         let around = Around {
             heeded: self.heeded.map(|(place, _)| place),
             is_loud: self.is_read || self.line.is_some(),
@@ -362,7 +502,7 @@ impl Director {
             let is_engaged = self.room.is_engaged(place);
             let speaks = self.line.as_ref().is_some_and(|line| line.place == place);
             if let Some(member) = self.seat(place) {
-                member.glance.take_if(|(_, until)| now >= *until);
+                member.glances.retain(|glance| now < glance.until);
                 match is_engaged {
                     true => drop(member.engaged.get_or_insert(if speaks { now } else { now + FOLLOWS })),
                     false => member.engaged = None,
@@ -380,6 +520,30 @@ impl Director {
         plays
     }
 
+    /// What comes a moment after something else.
+    fn follow_habits(&mut self, now: Instant) {
+        for place in BOTH {
+            let is_offended = self.room.mind(place).is_some_and(Mind::is_offended);
+            let Some(member) = self.seat(place) else { continue };
+            if member.stroked.take_if(|at| now >= *at + STROKES_END).is_some() && !is_offended {
+                self.glance(place, Toward::Up, now, LOOKS_UP);
+                if !self.still {
+                    self.beat(now, place, "CuriousTilt");
+                }
+            }
+        }
+        if self.held.as_ref().is_none_or(|held| held.let_go.is_some())
+            && self.put_down.take_if(|at| now >= *at + PUT_DOWN).is_some()
+            && !self.still
+        {
+            for place in BOTH {
+                if self.has(place, Habit::LookRound) && self.heeded.is_none_or(|(heeded, _)| heeded != place) {
+                    self.beat(now, place, "LookAround");
+                }
+            }
+        }
+    }
+
     fn show(&mut self, act: Act, now: Instant) {
         self.last_beat = Some(now);
         match act {
@@ -394,22 +558,22 @@ impl Director {
                 self.say(place, lines[said.min(lines.len() - 1)], said + 1 < lines.len(), now);
             }
             Act::Answers(place, heard, count) => {
-                self.glance(place, Toward::Person, now + GLANCES);
+                self.glance(place, Toward::Person, now, GLANCES);
                 self.say(place, lines::answer(heard, count), false, now);
             }
             Act::Nods(place) => {
                 if !self.room.is_engaged(place) {
-                    self.glance(place, Toward::Person, now + GLANCES);
+                    self.glance(place, Toward::Person, now, GLANCES);
                 }
                 self.gestures += 1;
                 self.beat(now + TURNS + ms(500), place, LISTENS[self.gestures % LISTENS.len()]);
             }
             Act::Invites(place) => {
-                self.glance(place, Toward::Other, now + GLANCES);
+                self.glance(place, Toward::Other, now, GLANCES);
                 self.beat(now + FOLLOWS, place, "PerkLittleHop");
             }
             Act::Declines(place) => {
-                self.glance(place, Toward::Other, now + GLANCES);
+                self.glance(place, Toward::Other, now, GLANCES);
                 self.beat(now + AGREES, place, "ThinkingDisagreeing");
             }
             Act::Hop(first) => {
@@ -477,12 +641,13 @@ impl Director {
             return Some(Toward::Person);
         }
         let engaged = member.engaged.filter(|from| *from <= now).map(|_| Toward::Other);
-        member.glance.map(|(toward, _)| toward).or(engaged)
+        member.glances.iter().find(|glance| glance.from <= now).map(|glance| glance.toward).or(engaged)
     }
 
     /// Which way a mascot looks, in degrees to the right of the picture and down.
     pub fn face(&self, place: Place) -> (f32, f32) {
-        let Some(mind) = self.room.mind(place) else { return (0.0, 0.0) };
+        // One that sleeps lets its head hang.
+        let Some(mind) = self.room.mind(place) else { return if self.dozes(place) { (6.0, 9.0) } else { (0.0, 0.0) } };
         if let Some(trip) = &self.trip {
             return (if trip.goes_right() { AHEAD } else { -AHEAD }, 0.0);
         }
@@ -492,6 +657,8 @@ impl Director {
         }
         match (self.regards(place), mind.activity()) {
             (Some(Toward::Person), _) => (0.0, 0.0),
+            (Some(Toward::Up), _) => (0.0, -12.0),
+            (Some(Toward::Away), _) => (-AWAY * inward(place), 4.0),
             (Some(Toward::Other), _) => (TALK * inward(place), 0.0),
             (None, Activity::Rest) => (12.0 * mind.side(), 4.0),
             // Never quite to the front, or it would seem to watch the person.
@@ -505,8 +672,10 @@ impl Director {
 
     /// Whether a mascot has its eyes closed.
     pub fn dozes(&self, place: Place) -> bool {
-        self.room.mind(place).is_some_and(|mind| mind.activity() == Activity::Rest && !mind.is_offended())
-            && self.regards(place).is_none()
+        let stirs = |member: &Member| member.stirs.is_some_and(|until| self.advanced.is_none_or(|now| now < until));
+        self.member(place).is_some_and(|member| member.asleep && !stirs(member))
+            || self.room.mind(place).is_some_and(|mind| mind.activity() == Activity::Rest && !mind.is_offended())
+                && self.regards(place).is_none()
     }
 
     /// How far a mascot is to the right of its place and above it, in logical pixels.
@@ -558,10 +727,12 @@ mod tests {
             place,
             name: "ミモ".into(),
             look: None,
+            nature: Default::default(),
             owner_name: None,
             leaves_at: None,
             pin: None,
             thinking: false,
+            asleep: false,
             says: None,
             cue: entrance.map(|entrance| Cue { id: 1, entrance }),
         }
@@ -806,11 +977,11 @@ mod tests {
     #[test]
     fn a_grip_on_the_window_ends_a_game_but_not_a_talk() {
         let mut play = find(|m| Play::pair(m, None), |play| play.director.busy_until.is_some());
-        play.director.disturb();
+        play.director.disturb(play.now());
         assert_eq!(play.goes_on(3000), []);
         let mut play = find(|m| Play::pair(m, None), |play| play.director.line().is_some());
         let line = play.director.line();
-        play.director.disturb();
+        play.director.disturb(play.now());
         play.step();
         assert_eq!(play.director.line(), line);
     }
@@ -849,7 +1020,118 @@ mod tests {
         assert!(!play.director.dozes(Own));
         play.heed = None;
         play.step();
+        if play.director.has(Own, Habit::Linger) {
+            assert_eq!(play.yaw(Own), 0.0, "it still looks");
+            play.goes_on(12_000);
+        }
         assert!(play.director.dozes(Own), "and dozes off again");
+    }
+
+    /// The first who has a habit, or who has not.
+    fn with(habit: Habit, has: bool, make: impl Fn(u128) -> Play) -> Play {
+        let plays = (1..200).map(|mascot| {
+            let mut play = make(mascot);
+            play.step();
+            play
+        });
+        plays.into_iter().find(|play| play.director.has(Own, habit) == has).expect("there is one")
+    }
+
+    #[test]
+    fn one_that_freezes_turns_later() {
+        for freezes in [true, false] {
+            let mut play = with(Habit::Freeze, freezes, Play::alone);
+            play.goes_on(1000);
+            play.director.touch(Own, Touch::Stroke, play.now());
+            let plays = play.goes_on(500);
+            assert_eq!((plays.is_empty(), play.yaw(Own) != 0.0), (freezes, freezes));
+            // Whoever goes on does not keep it from turning.
+            play.director.touch(Own, Touch::Stroke, play.now());
+            play.goes_on(1000);
+            assert_eq!(play.yaw(Own), 0.0);
+        }
+    }
+
+    #[test]
+    fn some_look_up_when_the_stroking_stops() {
+        for looks in [true, false] {
+            let mut play = with(Habit::LookUp, looks, Play::alone);
+            for _ in 0..3 {
+                play.director.touch(Own, Touch::Stroke, play.now());
+                play.goes_on(1500);
+                assert_eq!(play.director.face(Own), (0.0, 0.0));
+            }
+            play.goes_on(1500);
+            assert_eq!(play.director.face(Own).1 < 0.0, looks);
+        }
+    }
+
+    #[test]
+    fn some_look_round_where_they_are_put() {
+        for looks in [true, false] {
+            let mut play = with(Habit::LookRound, looks, Play::alone);
+            for _ in 0..10 {
+                play.director.disturb(play.now());
+                assert!(!play.goes_on(100).contains(&(Own, "LookAround")), "not while it is moved");
+            }
+            assert_eq!(play.goes_on(1000).contains(&(Own, "LookAround")), looks);
+        }
+    }
+
+    #[test]
+    fn some_look_after_a_guest_and_some_are_shy() {
+        for looks in [true, false] {
+            let mut play = with(Habit::LookAfter, looks, |mascot| Play::pair(mascot, None));
+            play.scene.actors.pop();
+            play.goes_on(500);
+            assert_eq!(play.yaw(Own) == TALK * inward(Own), looks);
+        }
+        let mut play = with(Habit::ShyOfStrangers, true, Play::alone);
+        play.scene.actors.push(actor(Guest, 2000, Some(Entrance::FirstVisit)));
+        assert!(!play.goes_on(2000).contains(&(Own, "LookAround")));
+        assert_eq!(play.yaw(Own), AWAY);
+        play.goes_on(3000);
+        assert_eq!(play.yaw(Own), -TALK, "it steals a glance");
+    }
+
+    #[test]
+    fn it_sleeps_until_it_is_called_and_then_asks_who_is_there() {
+        let mut firsts = std::collections::HashSet::new();
+        for mascot in 1..60 {
+            for still in [false, true] {
+                let mut play = Play::alone(mascot);
+                play.still = still;
+                play.scene.actors[0].asleep = true;
+                assert_eq!(play.goes_on(600_000), []);
+                let look = |eyes: &str| Look {
+                    version: 2,
+                    character_id: "human-v1".into(),
+                    parts: [("eyes".to_owned(), Some(eyes.to_owned()))].into(),
+                    morphs: Default::default(),
+                    materials: Default::default(),
+                };
+                play.scene.actors[0].look = Some(look("eyes-big@1"));
+                play.goes_on(100);
+                assert!(!play.director.dozes(Own), "it shows its new eyes");
+                play.goes_on(3000);
+                assert!(play.director.dozes(Own) && play.heard.is_empty());
+                assert_eq!(play.x, 1000.0);
+
+                play.scene.actors[0].asleep = false;
+                play.scene.actors[0].cue = Some(Cue { id: 1, entrance: Entrance::Born });
+                let plays = play.goes_on(5000);
+                assert!(!play.director.dozes(Own));
+                assert_eq!(plays.is_empty(), still, "{plays:?}");
+                assert!(play.heard.is_empty(), "it needs a moment");
+                play.goes_on(3000);
+                assert!(play.heard[0].1.ends_with(['？', '！']) && play.heard[0].1.contains("だれ"));
+                // It is registered then, and nothing begins anew.
+                play.scene.actors[0].cue = None;
+                assert!(!play.goes_on(1000).contains(&(Own, "SlowToOpen")));
+                firsts.insert(play.heard[0].1);
+            }
+        }
+        assert!(firsts.len() >= 6, "{firsts:?}");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::{
     window::Window,
 };
 use anone_behavior::Heard;
-use anone_core::Scene;
+use anone_core::{Scene, types::Deed};
 use std::{
     path::PathBuf,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -143,6 +143,15 @@ impl Stage {
         self.moved = None;
         self.home = self.place;
         Some(self.home)
+    }
+
+    /// What has happened to whom since the last call, as far as it may leave a trace. Whether someone was moved is up to
+    /// whoever asks [`Self::moved`].
+    pub fn deeds(&mut self) -> Vec<(Uuid, Deed)> {
+        #[cfg(feature = "ambit")]
+        return self.artist.deeds();
+        #[cfg(not(feature = "ambit"))]
+        Vec::new()
     }
 
     /// The person says something to everyone here. Without Ambit nobody is there to hear it.
