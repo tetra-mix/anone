@@ -63,7 +63,6 @@ pub(super) struct Eyed {
 impl Director {
     pub fn touch(&mut self, place: Place, touch: Touch, now: Instant) {
         let was_offended = self.room.mind(place).is_some_and(|mind| mind.is_offended());
-        let is_lively = self.room.mind(place).is_some_and(|mind| mind.traits.expressiveness >= 60.0) && !self.still;
         let Some(Act::Feels(_, _, feeling)) = self.room.touch(place, touch) else { return };
         if touch == Touch::Grab {
             self.grab(place, now);
@@ -74,11 +73,10 @@ impl Director {
             return;
         }
         let is_first = petted.is_none();
-        let motion = match feeling {
-            Feeling::Likes if is_lively => "PerkLittleHop",
-            Feeling::Likes => "EyeSmile",
-            Feeling::Notices => "DoubleBlink",
-            Feeling::Dislikes => "LittleShiver",
+        let reaction = match feeling {
+            Feeling::Likes => Reaction::Enjoy,
+            Feeling::Notices => Reaction::Notice,
+            Feeling::Dislikes => Reaction::Dislike,
         };
         let is_disliked = feeling == Feeling::Dislikes;
         let freezes = !is_disliked && self.has(place, Habit::Freeze);
@@ -87,7 +85,7 @@ impl Director {
         let from = if freezes && !is_known { now + FROZEN } else { now };
         // Once is enough to show it. After that it has its eyes closed, or its back turned.
         if (is_first || is_disliked) && !was_offended && !self.beats.iter().any(|(_, whose, _)| *whose == place) {
-            self.beat(from, place, motion);
+            self.react(from, place, reaction);
         }
         if let Some(member) = self.seat(place).as_mut().filter(|_| !is_disliked) {
             let known = member.glances.iter().find(|glance| glance.toward == Toward::Person).map(|g| g.from);
@@ -125,7 +123,7 @@ impl Director {
         }
         self.glance(place, Toward::Person, lands, GLIMPSE);
         if is_startled && !self.still {
-            self.beat(lands + BREATHES - LANDS, place, "SquishAndStretch");
+            self.react(lands + BREATHES - LANDS, place, Reaction::Relax);
         }
     }
 
@@ -194,7 +192,7 @@ impl Director {
                 self.glance(place, Toward::Up, now, LOOKS_UP);
                 if !self.still {
                     let asks = is_fond || self.has(place, Habit::LookUp);
-                    self.beat(now + ms(500), place, if asks { "PerkLittleHop" } else { "CuriousTilt" });
+                    self.react(now + ms(500), place, if asks { Reaction::Ask } else { Reaction::Wonder });
                 }
             }
         }
@@ -409,9 +407,35 @@ mod tests {
             }
             play.director.let_go(play.now());
             let plays = play.goes_on(2500);
-            assert!(plays.contains(&(Own, "SquishAndStretch")), "it takes a breath");
+            assert!(plays.contains(&(Own, "Relax")), "it takes a breath");
             assert_eq!((play.director.shift(Own, play.now()).1, play.yaw(Own)), (0.0, 0.0));
         }
+    }
+
+    #[test]
+    fn the_first_stroke_says_what_it_feels_and_how_openly_it_shows_that() {
+        let mut felt = Vec::new();
+        for mascot in 1..200 {
+            let mut play = Play::alone(mascot);
+            play.step();
+            let mind = play.director.room.mind(Own).unwrap();
+            let (openly, freezes) = (mind.traits.expressiveness / 100.0, mind.has(Habit::Freeze));
+            let mut twin = Play::alone(mascot);
+            twin.step();
+            let Some(Act::Feels(_, _, feeling)) = twin.director.room.touch(Own, Touch::Stroke) else {
+                panic!("{mascot}")
+            };
+            let reaction = match feeling {
+                Feeling::Likes => Reaction::Enjoy,
+                Feeling::Notices => Reaction::Notice,
+                Feeling::Dislikes => Reaction::Dislike,
+            };
+            play.director.touch(Own, Touch::Stroke, play.now());
+            let late = if freezes && feeling != Feeling::Dislikes { FROZEN } else { Duration::ZERO };
+            assert_eq!(play.director.beats, [(play.now() + late, Own, Gesture::Reacts(reaction, openly))]);
+            felt.push(feeling);
+        }
+        assert!(felt.contains(&Feeling::Likes) && felt.contains(&Feeling::Notices));
     }
 
     #[test]
@@ -475,16 +499,18 @@ mod tests {
             play.strokes(4000);
             play.step();
             assert_eq!(play.director.face(Own).1, -12.0);
-            assert_eq!(play.goes_on(1000), [(Own, if is_fond { "PerkLittleHop" } else { "CuriousTilt" })]);
+            assert_eq!(play.goes_on(1000), [(Own, if is_fond { "Ask" } else { "Wonder" })]);
         }
     }
 
     #[test]
     fn one_that_does_not_like_it_turns_away_at_some_point() {
         let mut play = one_that(|mind| mind.traits.touch_affinity < 30.0);
+        let mut shows = Vec::new();
         while !play.director.room.mind(Own).unwrap().is_offended() {
-            play.strokes(1500);
+            shows.extend(play.strokes(1500));
         }
+        assert!(shows.contains(&(Own, "Dislike")) && !shows.contains(&(Own, "Enjoy")), "{shows:?}");
         play.strokes(500);
         assert_eq!((play.yaw(Own), play.signs()), (AWAY, Some(Sign::Anger)), "away from the middle");
         assert!(play.director.body(Own).lids() < 0.3);

@@ -10,6 +10,9 @@ mod cast;
 #[cfg(any(test, feature = "ambit"))]
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod director;
+#[cfg(any(test, feature = "ambit"))]
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod gesture;
 mod input;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod ledge;

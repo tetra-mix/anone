@@ -1,6 +1,6 @@
 #![cfg(ambit)]
 
-use ambit::{DEV_CATALOG, Error, Rect, Renderer, Surface};
+use ambit::{DEV_CATALOG, Error, Reaction, Rect, Renderer, Surface};
 use std::{path::Path, time::Duration};
 
 const SIDE: usize = 200;
@@ -42,6 +42,11 @@ fn draws_who_is_there() {
     stage.load(1, "test-round").unwrap();
     stage.frame(&[(1, LEFT)], still).unwrap();
     assert_ne!(stage.read().unwrap(), alone);
+
+    // It has no eyes to close.
+    assert!(matches!(stage.react(1, Reaction::Notice, 1.0), Err(Error::Unsupported(_))));
+    stage.react(1, Reaction::Relax, 1.0).unwrap();
+    assert!(matches!(stage.react(1, Reaction::Relax, 1.1), Err(Error::Refused(_))));
 
     stage.equip(1, "glasses").unwrap();
     stage.take_off(1, "eyewear").unwrap();

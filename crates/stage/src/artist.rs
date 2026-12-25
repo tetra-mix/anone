@@ -1,4 +1,7 @@
-use crate::{SIZE, Wishes, cast::Cast, director::Director, input::Felt, marks::Mark, trip::Ground, window::Window};
+use crate::{
+    SIZE, Wishes, cast::Cast, director::Director, gesture::Gesture, input::Felt, marks::Mark, trip::Ground,
+    window::Window,
+};
 use ambit::{Error, Rect, Renderer};
 use anone_behavior::Heard;
 use anone_core::{Place, Scene};
@@ -251,7 +254,7 @@ impl Picture {
         window: &Window,
         scene: &Scene,
         director: &Director,
-        plays: Vec<(Place, &'static str)>,
+        plays: Vec<(Place, Gesture)>,
         now: Instant,
     ) -> Result<Option<Duration>, Error> {
         if self.scene.as_ref() != Some(scene) {
@@ -265,8 +268,8 @@ impl Picture {
             return Ok(None);
         }
 
-        for (place, motion) in plays {
-            self.cast.play(place, motion, now);
+        for (place, gesture) in plays {
+            self.cast.play(place, gesture, now);
         }
         for actor in &scene.actors {
             self.cast.pose(actor.place, director.face(actor.place), director.dozes(actor.place))?;
