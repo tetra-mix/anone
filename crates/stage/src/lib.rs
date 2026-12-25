@@ -3,6 +3,8 @@
 
 #[cfg(feature = "ambit")]
 mod artist;
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod body;
 #[cfg(feature = "ambit")]
 mod cast;
 #[cfg(any(test, feature = "ambit"))]
@@ -11,6 +13,8 @@ mod director;
 mod input;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod lines;
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod marks;
 mod overlay;
 mod speech;
 mod stage;

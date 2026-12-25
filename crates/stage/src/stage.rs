@@ -2,6 +2,7 @@
 use crate::trip::Ground;
 use crate::{
     Event, Frame, SIZE,
+    marks::Mark,
     overlay::{Painter, Words},
     speech::Speech,
     trip::Roams,
@@ -114,6 +115,7 @@ struct Left {
 struct Painted {
     scene: Scene,
     words: Option<Words>,
+    marks: Vec<Mark>,
     asked: bool,
     scale: f64,
     bodies: bool,
@@ -354,6 +356,7 @@ impl Stage {
             min: logical((home - far).max(area.x)),
             max: logical((home + far).min(end)),
             home: logical(home),
+            ends: (logical(area.x), logical(end)),
             side: logical(if frame.x - area.x < end - frame.x { area.x } else { end }.clamp(home - far, home + far)),
         })
     }
@@ -383,12 +386,13 @@ impl Stage {
         let painted = |scale| Painted {
             scene: Scene { cushion: self.scene.cushion.clone(), ..Scene::default() },
             words: None,
+            marks: Vec::new(),
             asked: is_asked(asked),
             scale,
             bodies: false,
         };
         let paint = |window: &Window, painted: &Painted| {
-            window.set_overlay(self.painter.paint(&painted.scene, None, painted.asked, painted.scale, false));
+            window.set_overlay(self.painter.paint(&painted.scene, None, &[], painted.asked, painted.scale, false));
         };
         let now = Instant::now();
         let Some(left) = &mut self.cushion else {
@@ -441,6 +445,10 @@ impl Stage {
                 ..self.scene.clone()
             },
             words: self.words(),
+            #[cfg(feature = "ambit")]
+            marks: self.artist.marks(),
+            #[cfg(not(feature = "ambit"))]
+            marks: Vec::new(),
             asked: is_asked(asked),
             scale: self.window.scale(),
             #[cfg(feature = "ambit")]
@@ -452,6 +460,7 @@ impl Stage {
             self.window.set_overlay(self.painter.paint(
                 &wanted.scene,
                 wanted.words.as_ref(),
+                &wanted.marks,
                 wanted.asked,
                 wanted.scale,
                 wanted.bodies,

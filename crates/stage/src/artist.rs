@@ -1,4 +1,4 @@
-use crate::{SIZE, Wishes, cast::Cast, director::Director, input::Felt, trip::Ground, window::Window};
+use crate::{SIZE, Wishes, cast::Cast, director::Director, input::Felt, marks::Mark, trip::Ground, window::Window};
 use ambit::{Error, Rect, Renderer};
 use anone_behavior::Heard;
 use anone_core::{Place, Scene};
@@ -9,6 +9,8 @@ use std::{
 
 const IDLE: Duration = Duration::from_millis(66);
 const LIVELY: Duration = Duration::from_millis(33);
+/// While a body swings, falls or trembles, which is over soon.
+const QUICK: Duration = Duration::from_millis(18);
 const SHORTEST: Duration = Duration::from_millis(16);
 /// How long the rate stays up after something has changed.
 const LIVELY_FOR: Duration = Duration::from_secs(3);
@@ -87,6 +89,11 @@ impl Artist {
         self.director.line().filter(|_| !self.has_given_up())
     }
 
+    /// The signs beside the mascots.
+    pub fn marks(&self) -> Vec<Mark> {
+        if self.has_given_up() { Vec::new() } else { self.director.marks(Instant::now()) }
+    }
+
     /// Where the window is to go, in logical pixels from the left.
     pub fn x(&self) -> Option<f64> {
         self.director.x(Instant::now())
@@ -116,7 +123,10 @@ impl Artist {
         director.set_seen(is_seen, now);
         director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
         director.set_typed(wishes.typed);
+        window.attend();
         let (input, pointer) = (window.input(), window.pointer().filter(|_| is_seen));
+        let (frame, units) = (window.frame(), window.units());
+        director.set_window((frame.x / units, frame.y / units));
         input.hold(now);
         if let Some((x, y)) = pointer {
             input.hover(x, y, now);
@@ -131,6 +141,9 @@ impl Artist {
                 Felt::LetGo => director.let_go(now),
             }
         }
+        let strokes = input.strokes(now).filter(|_| pointer.is_some());
+        let stroked = strokes.and_then(|mascot| scene.actors.iter().find(|actor| actor.mascot_id == mascot));
+        director.set_pointer(pointer, stroked.map(|actor| actor.place));
         // The simple drawings do not walk.
         let ground = ground.filter(|_| !has_given_up);
         director.set_ground(wishes.roams, ground, pointer.is_some_and(|(x, y)| input.is_near(x, y)));
@@ -203,6 +216,7 @@ impl Picture {
         }
         for actor in &scene.actors {
             self.cast.pose(actor.place, director.face(actor.place), director.dozes(actor.place))?;
+            self.cast.bend(actor.place, &director.body(actor.place), director.is_at_ease(actor.place))?;
         }
 
         let scale = window.scale();
@@ -221,6 +235,10 @@ impl Picture {
             Err(error) => return Err(error),
         }
         self.drawn = Some(now);
-        Ok(Some(if now < self.lively_until || director.is_busy(now) { LIVELY } else { IDLE }))
+        Ok(Some(match () {
+            () if director.gives_way() => QUICK,
+            () if now < self.lively_until || director.is_busy(now) => LIVELY,
+            () => IDLE,
+        }))
     }
 }

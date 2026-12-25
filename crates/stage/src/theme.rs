@@ -9,6 +9,7 @@ pub struct Theme {
     pub own: String,
     pub guest: String,
     pub gift: String,
+    pub cross: String,
 }
 
 impl Theme {
@@ -25,6 +26,7 @@ impl Theme {
             own: color("own"),
             guest: color("guest"),
             gift: color("gift"),
+            cross: color("cross"),
         }
     }
 }

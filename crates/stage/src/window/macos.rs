@@ -331,6 +331,9 @@ mod picture {
             Some(self.pointer_at())
         }
 
+        /// The system tells of all that the pointer does.
+        pub fn attend(&self) {}
+
         /// How long the keyboard and the mouse have been at rest. This is one number that any app may ask for: it needs no
         /// permission, unlike what is typed.
         pub fn idle(&self) -> Option<Duration> {

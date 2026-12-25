@@ -70,6 +70,9 @@ impl Window {
         let on = input.clone();
         window.connect_motion_notify_event(move |window, event| {
             let (x, y) = event.position();
+            if on.drags() && !event.state().contains(gdk::ModifierType::BUTTON1_MASK) {
+                on.release(Instant::now());
+            }
             if let Some((ahead_x, ahead_y)) = on.moved(x, y) {
                 let (x, y) = event.root();
                 window.begin_move_drag(1, (x - ahead_x) as i32, (y - ahead_y) as i32, event.time());
@@ -192,6 +195,16 @@ impl Window {
         let (_, x, y) = pointer?.position();
         let frame = self.frame();
         Some((f64::from(x) - frame.x, f64::from(y) - frame.y))
+    }
+
+    /// While the window manager moves the window, it keeps to itself when the button comes up.
+    pub fn attend(&self) {
+        let display = self.0.window.display();
+        let pointer = display.default_seat().and_then(|seat| seat.pointer());
+        let Some((pointer, root)) = pointer.zip(display.default_screen().root_window()) else { return };
+        if self.0.input.drags() && !root.device_position(&pointer).3.contains(gdk::ModifierType::BUTTON1_MASK) {
+            self.0.input.release(Instant::now());
+        }
     }
 
     /// How long the keyboard and the mouse have been at rest. Under Wayland the system does not tell: what X11 says there

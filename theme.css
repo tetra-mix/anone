@@ -16,4 +16,6 @@
   --color-guest: #ff9e86;
   /* Pins, and what waits for an answer. */
   --color-gift: #ffcb5c;
+  /* The sign beside a mascot that has had enough. */
+  --color-cross: #f0525c;
 }

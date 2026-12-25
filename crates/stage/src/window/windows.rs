@@ -246,6 +246,9 @@ impl Window {
         Some((f64::from(at.x - from.x) / scale, f64::from(at.y - from.y) / scale))
     }
 
+    /// The system tells of all that the pointer does.
+    pub fn attend(&self) {}
+
     /// How long the keyboard and the mouse have been at rest.
     pub fn idle(&self) -> Option<Duration> {
         let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };

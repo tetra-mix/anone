@@ -1,0 +1,281 @@
+//! What a mascot does for itself, so that it is alive also when nothing happens.
+
+use super::*;
+
+/// From one small turn of the eyes to the next, and how much longer it is while the person works.
+const GAZES: (f32, f32) = (10.0, 30.0);
+const HUSHED: f32 = 2.0;
+
+/// How one that sits down to rest falls asleep: until when, how far its lids are closed, how low its head hangs, and which way
+/// it looks. In the middle it starts up.
+const NODS: [(u64, f64, f32, f32); 6] = [
+    (1500, 0.5, 4.0, 0.0),
+    (3600, 0.95, 13.0, 0.0),
+    (4300, 0.0, -5.0, 0.0),
+    (5200, 0.0, 0.0, 18.0),
+    (6000, 0.1, 0.0, -14.0),
+    (7600, 0.6, 6.0, 0.0),
+];
+const STARTS_UP: std::ops::Range<Duration> = ms(3600)..ms(4300);
+/// Out of 100 times.
+const NODS_OFF: f32 = 60.0;
+const HUMS: f32 = 25.0;
+const WONDERS: f32 = 30.0;
+const BUMPS: f32 = 50.0;
+
+/// How far a mascot goes behind the edge of the screen, how far it still does when the pointer comes for it, and how long.
+const HIDES: f64 = 62.0;
+const PEEKS: f64 = 22.0;
+const HIDES_FOR: (f32, f32) = (40.0, 90.0);
+/// In minutes: until the first time, and from one to the next.
+const HIDES_FIRST: (f32, f32) = (20.0, 60.0);
+const HIDES_AGAIN: (f32, f32) = (90.0, 200.0);
+/// This near to the edge is at the edge, in logical pixels.
+const AT_EDGE: f64 = 2.0;
+
+/// How the eyes wander off from where a mascot looks, in degrees.
+#[derive(Default)]
+pub(super) struct Gaze {
+    pub at: (f32, f32),
+    next: Option<Instant>,
+    /// So many steps are left of the way of a fly.
+    follows: u32,
+}
+
+/// Behind the edge of the screen.
+#[derive(Default)]
+pub(super) struct Hiding {
+    until: Option<Instant>,
+    next: Option<Instant>,
+    /// Logical pixels to the right.
+    pub out: f64,
+}
+
+fn between(dice: &mut Dice, (from, to): (f32, f32)) -> f32 {
+    from + dice.up_to(to - from)
+}
+
+impl Director {
+    pub(super) fn pass_time(&mut self, now: Instant) {
+        let is_hushed = self.hushed;
+        for place in BOTH {
+            let is_free = self.regards(place).is_none();
+            let Some(member) = self.seat(place) else { continue };
+            member.nods.take_if(|from| !is_free || now >= *from + ms(NODS[NODS.len() - 1].0));
+            let (gaze, dice) = (&mut member.gaze, &mut member.dice);
+            let pause =
+                |dice: &mut Dice| Duration::from_secs_f32(between(dice, GAZES) * if is_hushed { HUSHED } else { 1.0 });
+            let next = *gaze.next.get_or_insert_with(|| now + pause(dice));
+            if now < next {
+                continue;
+            }
+            if gaze.follows == 0 && !is_hushed && dice.up_to(10.0) < 3.0 {
+                gaze.follows = 4 + dice.up_to(4.0) as u32;
+            }
+            if gaze.follows > 0 {
+                gaze.follows -= 1;
+                let near = |dice: &mut Dice, at: f32, far: f32, most: f32| {
+                    (at + between(dice, (-far, far))).clamp(-most, most)
+                };
+                gaze.at = (near(dice, gaze.at.0, 14.0, 20.0), near(dice, gaze.at.1, 7.0, 9.0));
+                gaze.next = Some(now + Duration::from_secs_f32(between(dice, (0.3, 0.7))));
+            } else {
+                gaze.at = (between(dice, (-13.0, 13.0)), between(dice, (-5.0, 5.0)));
+                gaze.next = Some(now + pause(dice));
+            }
+        }
+        self.hide(now);
+    }
+
+    /// What it shows when it begins something.
+    pub(super) fn turns_to(&mut self, place: Place, activity: Activity, now: Instant) {
+        if self.hushed || self.unseen {
+            return;
+        }
+        let Some(member) = self.seat(place) else { return };
+        let chance = member.dice.up_to(100.0);
+        match activity {
+            Activity::Rest if chance < NODS_OFF => member.nods = Some(now),
+            Activity::Daydream if chance < HUMS => self.sign(place, Sign::Note, now + ms(1200), ms(4400)),
+            Activity::Watch if chance < WONDERS => self.sign(place, Sign::Question, now + TURNS, ms(1800)),
+            _ => {}
+        }
+    }
+
+    /// Where it is while it nods off.
+    fn nodding(&self, place: Place) -> Option<(u64, f64, f32, f32)> {
+        let time = self.advanced?.checked_duration_since(self.member(place)?.nods?)?;
+        NODS.into_iter().find(|(until, ..)| time < ms(*until))
+    }
+
+    pub(super) fn is_nodding(&self, place: Place) -> bool {
+        self.nodding(place).is_some()
+    }
+
+    pub(super) fn face_alone(&self, place: Place) -> Option<(f32, f32)> {
+        if let Some((_, _, down, side)) = self.nodding(place).filter(|_| self.regards(place).is_none()) {
+            return Some((side, down));
+        }
+        let hides = place == Place::Own && self.hiding.until.is_some() && self.regards(place).is_none();
+        hides.then_some((-24.0, 0.0))
+    }
+
+    pub(super) fn pose_alone(&self, place: Place, now: Instant) -> Pose {
+        let mut pose = Pose::default();
+        if let Some((_, lids, ..)) = self.nodding(place) {
+            pose.lids = lids;
+            let since = self.member(place).and_then(|member| member.nods).unwrap_or(now);
+            pose.surprise = if STARTS_UP.contains(&(now - since)) { 0.7 } else { 0.0 };
+        }
+        if place == Place::Own && self.hiding.until.is_some() {
+            pose.lean = -12.0;
+        }
+        pose
+    }
+
+    pub(super) fn sign_alone(&self, place: Place, now: Instant) -> Option<Sign> {
+        let since = self.member(place)?.nods?;
+        STARTS_UP.contains(&now.saturating_duration_since(since)).then_some(Sign::Alert)
+    }
+
+    /// It has come so far that it runs into the edge of the screen.
+    pub(super) fn arrive(&mut self, right: bool, x: f64, now: Instant) {
+        // The guest is at the left of the window, and the own one at its right.
+        let place = if right { Place::Own } else { Place::Guest };
+        let at_edge = self.ground.is_some_and(|ground| {
+            let end = if right { ground.ends.1 } else { ground.ends.0 };
+            (x - end).abs() <= AT_EDGE
+        });
+        if !at_edge || self.hushed || self.unseen || self.still {
+            return;
+        }
+        let Some(member) = self.seat(place).as_mut().filter(|member| !member.asleep) else { return };
+        if member.dice.up_to(100.0) >= BUMPS {
+            return;
+        }
+        member.body.bumps(right);
+        self.sign(place, Sign::Alert, now, ms(700));
+        // Has someone seen that?
+        self.glance(place, Toward::Person, now + ms(900), ms(1800));
+    }
+
+    /// Goes behind the edge of the screen a few times in a day, and looks out.
+    fn hide(&mut self, now: Instant) {
+        let is_edge = self.ground.is_some_and(|ground| (ground.x - ground.ends.1).abs() <= AT_EDGE);
+        let can = is_edge
+            && self.guest.is_none()
+            && !self.still
+            && !self.hushed
+            && !self.unseen
+            && self.roams.pause().is_some()
+            && self.is_free(Place::Own)
+            && self.line.is_none()
+            && !self.is_nodding(Place::Own)
+            && self.room.mind(Place::Own).is_some_and(|mind| mind.activity() != Activity::Rest);
+        let is_known = self.regards(Place::Own).is_some();
+        let is_near = self.near;
+        let hiding = &mut self.hiding;
+        if hiding.until.take_if(|until| now >= *until || !can && !is_near).is_some() {
+            self.last_beat = Some(now);
+        }
+        if let Some(member) = &mut self.own {
+            let minutes = |dice: &mut Dice, span| Duration::from_secs_f32(60.0 * between(dice, span));
+            let next = *hiding.next.get_or_insert_with(|| now + minutes(&mut member.dice, HIDES_FIRST));
+            if can && !is_known && now >= next {
+                hiding.next = Some(now + minutes(&mut member.dice, HIDES_AGAIN));
+                hiding.until = Some(now + Duration::from_secs_f32(between(&mut member.dice, HIDES_FOR)));
+                self.last_beat = Some(now);
+            }
+        }
+        let to = match hiding.until {
+            Some(_) if is_near => PEEKS,
+            Some(_) => HIDES,
+            None => 0.0,
+        };
+        let part = (-self.passed.as_secs_f64() / 0.4).exp();
+        hiding.out = to + (hiding.out - to) * part;
+        if (hiding.out - to).abs() < 0.3 {
+            hiding.out = to;
+        } else {
+            self.last_beat = Some(now);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        super::tests::{Play, find},
+        *,
+    };
+    use Place::Own;
+
+    #[test]
+    fn its_eyes_wander_and_less_while_the_person_works() {
+        let turns = |hushed| {
+            let mut turns = 0;
+            for mascot in 1..20 {
+                let mut play = Play::alone(mascot);
+                play.director.hushed = hushed;
+                let mut last = (0.0, 0.0);
+                for _ in 0..6000 {
+                    play.step();
+                    let gaze = play.director.member(Own).unwrap().gaze.at;
+                    assert!(gaze.0.abs() <= 20.0 && gaze.1.abs() <= 9.0);
+                    turns += usize::from(std::mem::replace(&mut last, gaze) != gaze);
+                }
+            }
+            turns / 19
+        };
+        let (free, hushed) = (turns(false), turns(true));
+        assert!((20..80).contains(&free) && (5..15).contains(&hushed), "{free} and {hushed} in five minutes");
+    }
+
+    #[test]
+    fn some_nod_off_and_start_up_once() {
+        let mut play = find(Play::alone, |play| play.director.is_nodding(Own));
+        assert!(!play.director.dozes(Own));
+        play.goes_on(3000);
+        assert!(play.director.body(Own).lids() > 0.8 && play.director.face(Own).1 > 10.0, "its head hangs");
+        play.goes_on(800);
+        assert!(play.director.body(Own).lids() < 0.3 && play.director.face(Own).1 < 0.0, "it starts up");
+        assert_eq!(play.director.marks(play.now())[0].sign, Sign::Alert);
+        play.goes_on(8000);
+        assert!(play.director.dozes(Own));
+        assert_eq!(play.director.marks(play.now())[0].sign, Sign::Sleep);
+    }
+
+    #[test]
+    fn it_hides_at_the_edge_of_the_screen_a_few_times_in_a_day() {
+        for mascot in 1..6 {
+            let mut play = Play::alone(mascot);
+            play.frame = ms(200);
+            let (mut times, mut is_out) = (0, false);
+            for _ in 0..8 * 3600 * 5 {
+                play.step();
+                let hides = play.director.hiding.until.is_some();
+                times += usize::from(hides && !is_out);
+                is_out = hides;
+                assert!(!hides || play.x == 1000.0);
+            }
+            assert!((1..=6).contains(&times), "{times}");
+        }
+        let mut play = find(Play::alone, |play| play.director.hiding.out == HIDES);
+        assert!(play.director.face(Own).0 < 0.0, "it looks out");
+        // It comes for the pointer, so that it can be touched.
+        play.near = true;
+        play.goes_on(3000);
+        assert_eq!(play.director.hiding.out, PEEKS);
+        play.near = false;
+        play.director.set_hushed(true, play.now());
+        play.goes_on(3000);
+        assert_eq!(play.director.hiding.out, 0.0);
+    }
+
+    #[test]
+    fn it_runs_into_the_edge_of_the_screen() {
+        find(Play::alone, |play| {
+            play.x == 1000.0 && play.director.member(Own).is_some_and(|m| m.sign.is_some_and(|s| s.sign == Sign::Alert))
+        });
+    }
+}
