@@ -1,4 +1,4 @@
-use crate::{SIZE, Wishes, cast::Cast, director::Director, input::Felt, trip::Ground, window::Window};
+use crate::{SIZE, Wishes, cast::Cast, director::Director, input::Felt, marks::Mark, trip::Ground, window::Window};
 use ambit::{Error, Rect, Renderer};
 use anone_behavior::Heard;
 use anone_core::{Place, Scene};
@@ -9,6 +9,8 @@ use std::{
 
 const IDLE: Duration = Duration::from_millis(66);
 const LIVELY: Duration = Duration::from_millis(33);
+/// While a body swings, falls or trembles, which is over soon.
+const QUICK: Duration = Duration::from_millis(18);
 const SHORTEST: Duration = Duration::from_millis(16);
 /// How long the rate stays up after something has changed.
 const LIVELY_FOR: Duration = Duration::from_secs(3);
@@ -44,6 +46,8 @@ struct Picture {
     /// What the cast was last given.
     scene: Option<Scene>,
     drawn: Option<Instant>,
+    /// When it was ready, which takes a while without a GPU.
+    done: Instant,
     lively_until: Instant,
 }
 
@@ -97,6 +101,51 @@ impl Artist {
         self.director.line().filter(|_| !self.has_given_up())
     }
 
+    /// Whether the person holds someone.
+    pub fn is_held(&self) -> bool {
+        self.director.is_held()
+    }
+
+    /// Whether someone was let go since the last call.
+    pub fn was_let_go(&mut self) -> bool {
+        self.director.was_let_go()
+    }
+
+    /// Whether the own mascot would like to be on something higher, since the last call.
+    pub fn wants_up(&mut self, now: Instant) -> bool {
+        self.director.wants_up(now)
+    }
+
+    /// There is nothing up there, so it goes for a walk.
+    pub fn stays_down(&mut self) {
+        self.director.stays_down(Instant::now());
+    }
+
+    /// Whether nobody has anything to do with anyone.
+    pub fn is_free(&self) -> bool {
+        self.director.is_idle()
+    }
+
+    /// They fall, or leap to the right or the left, which `leaps` says.
+    pub fn is_in_the_air(&mut self, falls: bool, leaps: Option<Option<bool>>) {
+        self.director.takes_off(falls, leaps, Instant::now());
+    }
+
+    /// They are on the ground again, so fast in logical pixels in a second.
+    pub fn lands(&mut self, speed: f64, was_fall: bool) {
+        self.director.lands(speed, was_fall, Instant::now());
+    }
+
+    /// What they stand on has moved so far.
+    pub fn rides(&mut self, went: (f64, f64)) {
+        self.director.rides(went, Instant::now());
+    }
+
+    /// The signs beside the mascots.
+    pub fn marks(&self) -> Vec<Mark> {
+        if self.has_given_up() { Vec::new() } else { self.director.marks(Instant::now()) }
+    }
+
     /// Where the window is to go, in logical pixels from the left.
     pub fn x(&self) -> Option<f64> {
         self.director.x(Instant::now())
@@ -126,7 +175,10 @@ impl Artist {
         director.set_seen(is_seen, now);
         director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
         director.set_typed(wishes.typed);
+        window.attend();
         let (input, pointer) = (window.input(), window.pointer().filter(|_| is_seen));
+        let (frame, units) = (window.frame(), window.units());
+        director.set_window((frame.x / units, frame.y / units));
         input.hold(now);
         if let Some((x, y)) = pointer {
             input.hover(x, y, now);
@@ -141,6 +193,9 @@ impl Artist {
                 Felt::LetGo => director.let_go(now),
             }
         }
+        let strokes = input.strokes(now).filter(|_| pointer.is_some());
+        let stroked = strokes.and_then(|mascot| scene.actors.iter().find(|actor| actor.mascot_id == mascot));
+        director.set_pointer(pointer, stroked.map(|actor| actor.place));
         // The simple drawings do not walk.
         let ground = ground.filter(|_| !has_given_up);
         director.set_ground(wishes.roams, ground, pointer.is_some_and(|(x, y)| input.is_near(x, y)));
@@ -180,12 +235,14 @@ impl Artist {
 impl Picture {
     fn new(window: &Window, catalog: &std::path::Path, now: Instant) -> Result<Self, Error> {
         let cast = Cast::new(Renderer::new(window.surface()?, catalog)?);
-        Ok(Self { cast, scene: None, drawn: None, lively_until: now })
+        Ok(Self { cast, scene: None, drawn: None, done: now, lively_until: now })
     }
 
     /// How long the last picture is still good for.
     fn wait(&self, scene: &Scene, now: Instant) -> Option<Duration> {
-        let until = self.drawn? + SHORTEST;
+        self.drawn?;
+        // The system needs time to show it.
+        let until = self.done + SHORTEST;
         (self.scene.as_ref() == Some(scene)).then(|| until.checked_duration_since(now)).flatten()
     }
 
@@ -213,6 +270,7 @@ impl Picture {
         }
         for actor in &scene.actors {
             self.cast.pose(actor.place, director.face(actor.place), director.dozes(actor.place))?;
+            self.cast.bend(actor.place, &director.body(actor.place), director.is_at_ease(actor.place))?;
         }
 
         let scale = window.scale();
@@ -231,6 +289,11 @@ impl Picture {
             Err(error) => return Err(error),
         }
         self.drawn = Some(now);
-        Ok(Some(if now < self.lively_until || director.is_busy(now) { LIVELY } else { IDLE }))
+        self.done = Instant::now();
+        Ok(Some(match () {
+            () if director.gives_way() => QUICK,
+            () if now < self.lively_until || director.is_busy(now) => LIVELY,
+            () => IDLE,
+        }))
     }
 }

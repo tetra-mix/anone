@@ -305,6 +305,18 @@ impl Room {
         Some(Act::Feels(place, touch, feeling))
     }
 
+    /// It was stroked for so long that it falls asleep.
+    pub fn lull(&mut self, place: Place) {
+        if let Some(mind) = self.mind_mut(place) {
+            mind.is_lulled();
+        }
+    }
+
+    /// Whether a mascot looks at the pointer that has come near, or that is still there. Ask once for each.
+    pub fn notices(&mut self, place: Place, is_new: bool) -> bool {
+        self.mind_mut(place).is_some_and(|mind| mind.notices(is_new))
+    }
+
     fn leaves_trace(&mut self, place: Place, deed: Deed) {
         let mascot = self.seat(place).as_ref().map(|(mascot, _)| *mascot);
         self.deeds.extend(mascot.map(|mascot| (mascot, deed)));

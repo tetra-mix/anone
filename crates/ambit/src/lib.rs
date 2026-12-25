@@ -163,6 +163,20 @@ impl Renderer {
         check(unsafe { ffi::anr_face(self.context, actor, generation, yaw, pitch) })
     }
 
+    /// Tilts an actor about its middle, in degrees and clockwise (up to 45), and stretches its height (0.7 to 1.15). It is
+    /// there at once and stays, on top of whatever it plays, but not under reduced motion.
+    pub fn bend(&mut self, actor: u64, roll: f64, stretch: f64) -> Result {
+        let generation = self.generation(actor)?;
+        check(unsafe { ffi::anr_bend(self.context, actor, generation, roll, stretch) })
+    }
+
+    /// Holds an expression that the character names, or `eyelids`, from 0 to 1. None lets go of it.
+    pub fn express(&mut self, actor: u64, expression: &str, weight: Option<f64>) -> Result {
+        let generation = self.generation(actor)?;
+        let weight = weight.unwrap_or(-1.0);
+        check(unsafe { ffi::anr_express(self.context, actor, generation, expression.into(), weight) })
+    }
+
     /// Gives an actor the whole look of `preset`, the JSON of an appearance of version 2. What the preset leaves out is as
     /// it was after [`Self::load`]. When something in it is not in the catalog, nothing changes. This reads files.
     pub fn dress(&mut self, actor: u64, preset: &str) -> Result {
@@ -177,6 +191,11 @@ impl Renderer {
 
     pub fn take_off(&mut self, actor: u64, slot: &str) -> Result {
         self.apply(actor, ffi::REMOVE, "", slot)
+    }
+
+    /// Whether it does something of its own while nothing is played.
+    pub fn set_gestures(&mut self, actor: u64, gestures: bool) -> Result {
+        self.apply(actor, ffi::GESTURES, if gestures { "on" } else { "off" }, "")
     }
 
     pub fn set_reduced_motion(&mut self, actor: u64, reduced: bool) -> Result {
