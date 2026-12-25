@@ -71,6 +71,29 @@ ANONE_PROFILE=ren pnpm dev:desktop:second --features ambit
 pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tauri.ambit.conf.json
 ```
 
+## サーバーを公開する
+
+Cloudflare Workers の `anone` に出します。`wrangler login` を済ませた PC で実行します。アカウントが複数あるときは、`CLOUDFLARE_ACCOUNT_ID` で選びます。
+
+```sh
+pnpm check && pnpm test:e2e
+pnpm --filter @anone/server run deploy
+pnpm --filter @anone/server exec wrangler secret put SIGNUP_CODE    # 初回だけ。長い乱数にする
+```
+
+`SIGNUP_CODE` を知っている人は、招待なしで始められます。本番には `PACE` を入れません。
+
+公開先にはみんなのデータがあります。次の二つを守ります。
+
+- 保存の形を変えるときは、前の形のデータを読み替える処理も一緒に出す。
+- 通信の型を、前のアプリが読めない形に変えるときは、`PROTOCOL` を TypeScript と Rust の両方で上げる。前のアプリには「アプリを更新してください」と出る。
+
+配るアプリは、つなぐ先を入れて固めます。入れないと `http://localhost:8787` につながります。
+
+```sh
+ANONE_SERVER_URL=<公開した URL> pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tauri.ambit.conf.json
+```
+
 ## 確認
 
 ```sh

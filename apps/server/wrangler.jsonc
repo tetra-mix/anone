@@ -10,7 +10,8 @@
     ]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Home", "Mascot"] }],
-  "ratelimits": [{ "name": "CODE_TRIES", "namespace_id": "1", "simple": { "limit": 20, "period": 60 } }],
+  // The ID counts for the whole Cloudflare account. Another Worker with the same one would share the count.
+  "ratelimits": [{ "name": "CODE_TRIES", "namespace_id": "26122501", "simple": { "limit": 20, "period": 60 } }],
   // Bodies and names never go to the logs. See src/index.ts for what does.
   "observability": { "enabled": true }
 }
