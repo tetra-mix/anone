@@ -53,6 +53,16 @@ impl Drives {
     }
 }
 
+/// Something to have to do with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Thing {
+    /// Only for two.
+    Ball,
+    Book,
+    Computer,
+    Magnifier,
+}
+
 /// What a mascot is up to. It goes back to it after someone has spoken to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activity {
@@ -64,6 +74,8 @@ pub enum Activity {
     Wander,
     /// Is just there with the other one.
     Beside,
+    /// Reads, types, or looks at something through a glass. That is as quiet as a rest.
+    With(Thing),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,6 +124,16 @@ pub(crate) struct Chances {
     pub bond: Bond,
     /// The person is at work, so it keeps to itself.
     pub hushed: bool,
+    /// Steps since the two last talked, and since one of them last asked the other to play.
+    pub silent: u32,
+    pub unplayed: u32,
+}
+
+impl Chances {
+    /// How much less it is for a rest.
+    fn keeps_awake(self) -> f32 {
+        if self.together && !self.hushed { AWAKE } else { 0.0 }
+    }
 }
 
 /// How much better than going on something has to be.
@@ -124,8 +146,23 @@ const AVERSE: f32 = 38.0;
 /// How much of its interest in the pointer goes each time that it looks at it, and comes back in a minute.
 const BORES: f32 = 25.0;
 const RECOVERS: f32 = 3.0;
-/// How much more it is for a rest while the person works.
-const HUSHED: f32 = 15.0;
+/// How much more it is for a rest, and for a book, while the person works.
+const HUSHED: f32 = 5.0;
+const READS: f32 = 10.0;
+/// How much less it is for a rest while it has a friend beside it.
+const AWAKE: f32 = 25.0;
+/// How much less it is for the next thing when it has only just put one away.
+const HAD_ONE: f32 = 12.0;
+const PUT_AWAY: Duration = Duration::from_secs(150);
+/// After this long it is more for one with each minute, up to so much.
+const MISSED: Duration = Duration::from_secs(40 * 60);
+const MOST_MISSED: f32 = 7.0;
+/// How much more it is for a talk with each minute without one, at most.
+const SILENCE: f32 = 8.0;
+const MOST_SILENCE: f32 = 16.0;
+/// How much less it is for a game when they have just had one, or one of them did not want to.
+const HAS_PLAYED: f32 = 9.0;
+const PLAYED: Duration = Duration::from_secs(120);
 /// How long one that is slow to wake goes on dreaming.
 const WAKES: Duration = Duration::from_secs(120);
 /// How long something that has happened is worth talking about.
@@ -145,6 +182,8 @@ pub struct Mind {
     review_in: u32,
     offended: u32,
     since_walk: u32,
+    /// Since it last had a [`Thing`].
+    since_thing: u32,
     /// It walks because it is about to go to rest.
     sleepy: bool,
     topic: Option<(Topic, u32)>,
@@ -166,13 +205,14 @@ impl Mind {
             review_in: 0,
             offended: 0,
             since_walk: 0,
+            since_thing: steps(PUT_AWAY),
             sleepy: false,
             topic: None,
             bored: 0.0,
             dice: Dice::new(mascot, 1),
         };
         mind.begin(Activity::Daydream);
-        mind.review_later();
+        mind.review_later(false);
         mind
     }
 
@@ -204,16 +244,18 @@ impl Mind {
     pub(crate) fn live(&mut self, together: bool) {
         self.age += 1;
         self.since_walk += 1;
+        self.since_thing =
+            if matches!(self.activity, Activity::With(_)) { 0 } else { self.since_thing.saturating_add(1) };
         self.review_in = self.review_in.saturating_sub(1);
         self.offended = self.offended.saturating_sub(1);
         self.topic = self.topic.and_then(|(topic, left)| Some((topic, left.checked_sub(1)?)));
-        let (energy, curiosity) = match self.activity {
+        let (energy, curiosity): (f32, f32) = match self.activity {
             Activity::Rest => (2.5, 1.0),
-            Activity::Watch => (-0.8, -2.5),
+            Activity::Watch | Activity::With(_) => (-0.8, -2.5),
             _ => (-0.8, 1.0),
         };
-        // Alone it hardly misses anyone. With a friend beside it, it soon has something to say.
-        let company = if together { 2.0 } else { 0.1 };
+        // Alone it hardly misses anyone. With a friend beside it, it has something to say all the time, and does not tire of it.
+        let (energy, company) = if together { (energy.max(-0.4), 9.0) } else { (energy, 0.1) };
         Drives::add(&mut self.drives.energy, energy / PER_MINUTE);
         Drives::add(&mut self.drives.curiosity, curiosity / PER_MINUTE);
         Drives::add(&mut self.drives.company, company / PER_MINUTE);
@@ -226,9 +268,10 @@ impl Mind {
         if self.review_in > 0 || self.activity == Activity::Wander {
             return None;
         }
-        self.review_later();
-        let mut best = (None, self.keeps_on() + WORTH_IT);
-        for (wish, score) in self.wishes(chances) {
+        self.review_later(chances.together);
+        let mut best = (None, self.keeps_on(chances) + WORTH_IT);
+        let thing = self.picks_a_thing(chances.hushed);
+        for (wish, score) in self.wishes(chances, thing) {
             let score = score + self.dice.up_to(6.0);
             if score >= best.1 && wish != Wish::Begin(self.activity) {
                 best = (Some(wish), score);
@@ -238,9 +281,9 @@ impl Mind {
     }
 
     /// How much it is taken by what it does. That wears off, and sooner for the careless.
-    fn keeps_on(&self) -> f32 {
+    fn keeps_on(&self, chances: Chances) -> f32 {
         match self.activity {
-            Activity::Rest => 130.0 - self.drives.energy,
+            Activity::Rest => 130.0 - self.drives.energy - chances.keeps_awake(),
             _ => {
                 let wears = 3.5 - 0.02 * self.traits.conscientiousness;
                 (60.0 - wears * self.age as f32 / PER_MINUTE).max(30.0)
@@ -248,45 +291,82 @@ impl Mind {
         }
     }
 
-    fn wishes(&self, chances: Chances) -> Vec<(Wish, f32)> {
+    /// What it would take up now. A glass is moved about, so not while the person works.
+    fn picks_a_thing(&mut self, is_hushed: bool) -> Thing {
+        let Traits { curiosity, sociability, conscientiousness, openness, .. } = self.traits;
+        let things = [
+            (Thing::Book, 20.0 + 0.6 * conscientiousness + 0.4 * (100.0 - sociability)),
+            (Thing::Computer, 30.0 + 0.6 * openness),
+            (Thing::Magnifier, if is_hushed { 0.0 } else { curiosity }),
+        ];
+        things[self.picks(&things.map(|(_, weight)| weight))].0
+    }
+
+    /// The number of one of them, by how much each weighs.
+    pub(crate) fn picks(&mut self, weights: &[f32]) -> usize {
+        let mut left = self.dice.up_to(weights.iter().sum());
+        for (i, weight) in weights.iter().enumerate() {
+            if left < *weight {
+                return i;
+            }
+            left -= weight;
+        }
+        0
+    }
+
+    fn wishes(&self, chances: Chances, thing: Thing) -> Vec<(Wish, f32)> {
         let Drives { energy, curiosity, company, space } = self.drives;
         let Traits { curiosity: curious, sociability, .. } = self.traits;
-        let calm = if chances.hushed { HUSHED } else { 0.0 };
+        let (calm, reads) = if chances.hushed { (HUSHED, READS) } else { (0.0, 0.0) };
+        let sits = if chances.together { 32.0 } else { 31.0 };
+        let misses = if self.since_thing < steps(PUT_AWAY) {
+            -HAD_ONE
+        } else {
+            let since = self.since_thing.saturating_sub(steps(MISSED));
+            (since as f32 / PER_MINUTE).min(MOST_MISSED)
+        };
         // To be beside the other one, to talk to it, and to play with it.
         let (near, chatty, playful) = match chances.bond {
-            Bond::Close => (15.0, 8.0, 6.0),
+            Bond::Close => (15.0, 12.0, 6.0),
             Bond::Plain | Bond::MadeUp => (0.0, 0.0, 0.0),
-            Bond::Distant => (-20.0, -12.0, -15.0),
+            Bond::Distant => (-12.0, -12.0, -15.0),
         };
         let mut wishes = vec![
-            (Wish::Begin(Activity::Rest), 100.0 - energy + calm),
-            (Wish::Begin(Activity::Daydream), 46.0),
+            (Wish::Begin(Activity::Rest), 100.0 - energy + calm - chances.keeps_awake()),
+            (Wish::Begin(Activity::Daydream), if chances.together { 42.0 } else { 46.0 }),
             (Wish::Begin(Activity::Watch), 22.0 + 0.4 * curiosity + 0.1 * curious),
+            (Wish::Begin(Activity::With(thing)), sits + 0.3 * curiosity + 0.05 * curious + reads + misses),
         ];
         if let Some(pause) = chances.wander.filter(|pause| self.since_walk >= steps(*pause)) {
             let often = if pause < Duration::from_secs(120) { 10.0 } else { 0.0 };
             let back = if chances.away { 15.0 } else { 0.0 };
-            wishes.push((Wish::Begin(Activity::Wander), 12.0 + 0.4 * curiosity + 0.2 * energy + often + back));
+            wishes.push((Wish::Begin(Activity::Wander), 15.0 + 0.4 * curiosity + 0.2 * energy + often + back));
         }
         if chances.together {
-            wishes.push((Wish::Begin(Activity::Beside), 24.0 + 0.3 * company + 0.2 * sociability + near));
+            wishes.push((Wish::Begin(Activity::Beside), 27.0 + 0.3 * company + 0.2 * sociability + near));
         }
         if chances.speak {
+            // The longer nobody has said anything, the more there is to say.
+            let silence = (SILENCE * chances.silent as f32 / PER_MINUTE).min(MOST_SILENCE);
             let topic = if self.topic.is_some() { 26.0 } else { 0.0 };
             wishes.push((
                 Wish::Speak,
-                0.45 * company + 0.35 * sociability + 0.2 * curiosity - 0.4 * space - 2.0 + topic + chatty,
+                0.45 * company + 0.35 * sociability + 0.2 * curiosity - 0.4 * space + topic + chatty + silence,
             ));
         }
         if chances.play {
-            wishes.push((Wish::Play, 0.35 * energy + 0.3 * curiosity + 0.2 * sociability - 0.4 * space + playful));
+            let had_one = if chances.unplayed < steps(PLAYED) { HAS_PLAYED } else { 0.0 };
+            wishes.push((
+                Wish::Play,
+                16.0 - had_one + 0.35 * energy + 0.3 * curiosity + 0.2 * sociability - 0.4 * space + playful,
+            ));
         }
         wishes
     }
 
-    /// After half a minute to a minute and a half.
-    fn review_later(&mut self) {
-        self.review_in = 6 + self.dice.up_to(13.0) as u32;
+    /// After half a minute to a minute and a half, and sooner when there is someone to have to do with.
+    fn review_later(&mut self, together: bool) {
+        self.review_in = if together { 3 + self.dice.up_to(5.0) as u32 } else { 6 + self.dice.up_to(13.0) as u32 };
     }
 
     /// Begins what it wishes, in its own way. Says what that is.
@@ -394,7 +474,7 @@ impl Mind {
     /// Someone has stroked it for so long that it falls asleep.
     pub(crate) fn is_lulled(&mut self) {
         self.begin(Activity::Rest);
-        self.review_later();
+        self.review_later(false);
     }
 
     /// Whether it looks at a pointer that comes near, or that is still there. It is up to its mood, and wears off.
@@ -419,6 +499,11 @@ impl Mind {
         Drives::add(&mut self.drives.curiosity, -10.0);
     }
 
+    pub(crate) fn has_played(&mut self) {
+        Drives::add(&mut self.drives.energy, -1.5);
+        Drives::add(&mut self.drives.curiosity, -6.0);
+    }
+
     /// `chance` is out of 100, and more for one that takes things to heart.
     pub(crate) fn picks_a_quarrel(&mut self, chance: f32) -> bool {
         self.dice.up_to(100.0) < chance * (0.5 + self.traits.neuroticism / 100.0)
@@ -436,7 +521,11 @@ impl Mind {
         self.since_walk >= steps(pause)
     }
 
+    /// Nobody sleeps on when a friend comes.
     pub(crate) fn meets_someone(&mut self) {
+        if self.activity == Activity::Rest {
+            self.begin(Activity::Watch);
+        }
         Drives::add(&mut self.drives.curiosity, 15.0);
     }
 

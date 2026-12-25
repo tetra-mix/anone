@@ -58,7 +58,7 @@ impl Day {
                     self.around.is_away = !self.around.is_away;
                     self.moving_until = self.at + seconds(5);
                 }
-                Act::Hop(_) | Act::Chase(_) => self.moving_until = self.at + seconds(8),
+                Act::Plays(..) => self.moving_until = self.at + seconds(8),
                 Act::Says(_, _, said) => {
                     self.around.has_answer = said < 1;
                     self.loud_until = self.at + seconds(3);
@@ -121,20 +121,22 @@ fn a_day_alone_has_a_bit_of_everything() {
 }
 
 #[test]
-fn two_talk_and_play_now_and_then_and_never_have_to() {
+fn two_talk_and_play_all_the_time_with_a_breath_between() {
     let mut talks = 0;
     let mut plays = 0;
     for mascot in 1..=MANY {
         let mut day = Day::pair(mascot);
         day.until(seconds(30 * 60));
         let openings = day.openings();
-        assert!(openings.windows(2).all(|two| two[1] - two[0] >= seconds(60)), "{openings:?}");
-        assert!(day.count(|act| matches!(act, Act::Says(_, _, 4..))) == 0);
+        assert!(openings.windows(2).all(|two| two[1] - two[0] >= seconds(10)), "{openings:?}");
+        assert!(day.count(|act| matches!(act, Act::Says(_, _, 6..))) == 0);
+        let rests = day.count(|act| matches!(act, Act::Begins(_, Activity::Rest)));
+        assert!(rests <= 4, "mascot {mascot} rests {rests} times");
         talks += openings.len();
-        plays += day.count(|act| matches!(act, Act::Hop(_) | Act::Chase(_)));
+        plays += day.count(|act| matches!(act, Act::Plays(..)));
     }
     let (talks, plays) = (talks as f64 / MANY as f64, plays as f64 / MANY as f64);
-    assert!((2.0..8.0).contains(&talks) && (0.5..5.0).contains(&plays), "talks {talks}, plays {plays}");
+    assert!((18.0..32.0).contains(&talks) && (5.0..12.0).contains(&plays), "talks {talks}, plays {plays}");
 }
 
 #[test]
@@ -243,9 +245,7 @@ fn with_reduced_motion_nobody_walks_or_plays() {
         for mut day in [Day::alone(mascot), Day::pair(mascot)] {
             day.around.is_still = true;
             day.until(seconds(3600));
-            let moves = |act: &Act| {
-                matches!(act, Act::Begins(_, Activity::Wander) | Act::Invites(_) | Act::Hop(_) | Act::Chase(_))
-            };
+            let moves = |act: &Act| matches!(act, Act::Begins(_, Activity::Wander) | Act::Invites(..) | Act::Plays(..));
             assert_eq!(day.count(moves), 0);
         }
     }
@@ -382,9 +382,9 @@ fn friends_are_together_more_than_those_who_do_not_get_along() {
                 beside += usize::from(day.room.mind(Own).unwrap().activity() == Activity::Beside);
             }
             talks += day.openings().len();
-            plays += day.count(|act| matches!(act, Act::Hop(_) | Act::Chase(_)));
+            plays += day.count(|act| matches!(act, Act::Plays(..)));
         }
-        [beside, talks, plays]
+        [beside, talks + plays, plays]
     };
     let [close, plain, distant] = [Bond::Close, Bond::Plain, Bond::Distant].map(together);
     for i in 0..3 {
@@ -406,10 +406,12 @@ fn a_quarrel_is_rare_and_ends_the_talking_for_this_visit() {
             continue;
         };
         quarrels += 1;
+        // It may just have begun.
+        day.until(seconds(3620));
         assert!(day.room.is_cross());
         let after = day.acts.iter().filter(|(when, _)| *when > at + seconds(15)).map(|(_, act)| act);
         let is_together =
-            |act: &&Act| matches!(act, Act::Says(..) | Act::Invites(_) | Act::Begins(_, Activity::Beside));
+            |act: &&Act| matches!(act, Act::Says(..) | Act::Invites(..) | Act::Begins(_, Activity::Beside));
         let after: Vec<_> = after.filter(is_together).collect();
         assert!(after.is_empty(), "{at:?} {after:?}");
         let deeds = day.room.deeds();
@@ -438,26 +440,35 @@ fn a_guest_sees_once_that_someone_sleeps_or_works() {
 #[test]
 #[ignore = "prints numbers for the documents"]
 fn numbers() {
-    let mut shares = [0usize; 3];
-    let (mut walks, mut talks, mut plays) = (0, 0, 0);
+    let mut shares = [0usize; 4];
+    let mut paired = [0usize; 4];
+    let (mut walks, mut talks, mut lines, mut plays) = (0, 0, 0, 0);
+    let kind = |day: &Day| match day.room.mind(Own).unwrap().activity() {
+        Activity::Rest => 0,
+        Activity::Daydream => 1,
+        Activity::With(_) => 2,
+        _ => 3,
+    };
     for mascot in 1..=MANY {
         let mut day = Day::alone(mascot);
         for _ in 0..8 * 3600 {
             day.step();
-            shares[match day.room.mind(Own).unwrap().activity() {
-                Activity::Rest => 0,
-                Activity::Daydream => 1,
-                _ => 2,
-            }] += 1;
+            shares[kind(&day)] += 1;
         }
         walks += day.count(|act| matches!(act, Act::Begins(_, Activity::Wander)));
         let mut pair = Day::pair(mascot);
-        pair.until(seconds(1800));
+        for _ in 0..1800 {
+            pair.step();
+            paired[kind(&pair)] += 1;
+        }
+        lines += pair.count(|act| matches!(act, Act::Says(..)));
         talks += pair.openings().len();
-        plays += pair.count(|act| matches!(act, Act::Hop(_) | Act::Chase(_)));
+        plays += pair.count(|act| matches!(act, Act::Plays(..)));
     }
     let many = MANY as f64;
-    println!("rest, dream, else {:?}", shares.map(|s| s as f64 / many / 28_800.0));
+    println!("rest, dream, things, else {:?}", shares.map(|s| s as f64 / many / 28_800.0));
+    println!("and with a friend {:?}", paired.map(|s| s as f64 / many / 1800.0));
+    println!("lines {}", lines as f64 / many);
     println!(
         "walks in 8 h {}, talks {} and plays {} in 30 min",
         walks as f64 / many,

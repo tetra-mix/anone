@@ -27,7 +27,7 @@ const FOND: f32 = 62.0;
 const GLAD: f32 = 42.0;
 
 /// The middle of a head, in logical pixels of the window.
-fn head(place: Place) -> (f64, f64) {
+pub(super) fn head(place: Place) -> (f64, f64) {
     let (left, right) = box_of(place);
     ((left + right) / 2.0, HEAD)
 }
