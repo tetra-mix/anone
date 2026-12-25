@@ -1,5 +1,5 @@
 use anone_core::{Engine, Error, Scene, types::*};
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
@@ -34,6 +34,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         snapshot,
         scene,
+        native,
         set_hits,
         drag,
         show_menu,
@@ -84,6 +85,11 @@ fn snapshot(app: State<App>) -> Snapshot {
 #[tauri::command]
 fn scene(shared: State<Shared>) -> Scene {
     shared.scene.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn native(shared: State<Shared>) -> bool {
+    shared.native.load(Ordering::Relaxed)
 }
 
 #[tauri::command]

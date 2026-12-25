@@ -37,6 +37,8 @@ export type Rect = [x: number, y: number, width: number, height: number]
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   scene: () => invoke<Scene>('scene'),
+  /** Whether Ambit draws the mascots, behind this window's web view. */
+  native: () => invoke<boolean>('native'),
   setHits: (hits: Rect[]) => invoke<void>('set_hits', { hits }),
   drag: () => invoke<void>('drag'),
   showMenu: () => invoke<void>('show_menu'),

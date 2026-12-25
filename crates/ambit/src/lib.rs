@@ -1,0 +1,192 @@
+//! Characters of Ambit, drawn natively. Everything belongs to one thread, on macOS the main thread, which the types see to:
+//! none of them can be sent. There can be one [`Renderer`] at a time.
+
+mod ffi;
+
+use std::{collections::HashMap, fmt, path::Path, ptr, time::Duration};
+
+/// The catalog in vendor/ambit, for running the app from its sources.
+pub const DEV_CATALOG: &str = env!("AMBIT_CATALOG");
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// The motion cannot start now. Try again later.
+    Blocked,
+    /// The system has no buffer to draw to right now. Try again with the next frame.
+    NoTarget,
+    /// Drop the renderer and make a new one.
+    Gpu(String),
+    /// Something was asked that cannot be done.
+    Refused(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Blocked => f.write_str("the motion cannot start now"),
+            Self::NoTarget => f.write_str("there is nothing to draw to right now"),
+            Self::Gpu(why) | Self::Refused(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T = ()> = std::result::Result<T, Error>;
+
+fn check(status: i32) -> Result {
+    match status {
+        ffi::OK => Ok(()),
+        ffi::BLOCKED => Err(Error::Blocked),
+        ffi::NO_TARGET => Err(Error::NoTarget),
+        ffi::GPU_ERROR => Err(Error::Gpu(last_error())),
+        _ => Err(Error::Refused(last_error())),
+    }
+}
+
+fn last_error() -> String {
+    let mut size = 0;
+    unsafe { ffi::anr_get_error(ptr::null_mut(), 0, &mut size) };
+    let mut text = vec![0u8; size];
+    unsafe { ffi::anr_get_error(text.as_mut_ptr().cast(), size, &mut size) };
+    text.pop();
+    String::from_utf8_lossy(&text).into_owned()
+}
+
+/// In physical pixels, from the top left of the surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// What is drawn to. Sizes are physical pixels.
+pub struct Surface {
+    raw: *mut ffi::Surface,
+    size: (i32, i32),
+}
+
+impl Surface {
+    /// No window. The picture is read with [`Renderer::read`].
+    pub fn offscreen(width: i32, height: i32) -> Result<Self> {
+        let mut raw = ptr::null_mut();
+        check(unsafe { ffi::anr_surface_offscreen(width, height, &mut raw) })?;
+        Ok(Self { raw, size: (width, height) })
+    }
+
+    /// # Safety
+    /// `layer` must point to a CAMetalLayer, and this must be the main thread. The surface keeps the layer alive.
+    #[cfg(target_os = "macos")]
+    pub unsafe fn metal(layer: *mut std::ffi::c_void, width: i32, height: i32) -> Result<Self> {
+        let mut raw = ptr::null_mut();
+        check(unsafe { ffi::anr_surface_metal(layer, width, height, &mut raw) })?;
+        Ok(Self { raw, size: (width, height) })
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe { ffi::anr_surface_destroy(&mut self.raw) };
+    }
+}
+
+pub struct Renderer {
+    context: *mut ffi::Context,
+    // After the context, which has to go first. See `drop`.
+    surface: Surface,
+    /// The generation of each actor on show.
+    actors: HashMap<u64, u64>,
+    loads: u64,
+}
+
+impl Renderer {
+    pub fn new(surface: Surface, catalog: &Path) -> Result<Self> {
+        let version = unsafe { ffi::anr_version() };
+        if version != ffi::VERSION {
+            return Err(Error::Refused(format!("this is version {version} of the interface")));
+        }
+        let catalog = catalog.to_str().ok_or_else(|| Error::Refused("the path of the catalog is not UTF-8".into()))?;
+        let mut context = ptr::null_mut();
+        check(unsafe { ffi::anr_create(surface.raw, catalog.into(), &mut context) })?;
+        Ok(Self { context, surface, actors: HashMap::new(), loads: 0 })
+    }
+
+    pub fn resize(&mut self, width: i32, height: i32) -> Result {
+        if self.surface.size != (width, height) {
+            check(unsafe { ffi::anr_surface_resize(self.surface.raw, width, height) })?;
+            self.surface.size = (width, height);
+        }
+        Ok(())
+    }
+
+    /// Shows `character` as `actor`, a number the caller picks. It starts anew, also when the actor was there before.
+    pub fn load(&mut self, actor: u64, character: &str) -> Result {
+        self.loads += 1;
+        check(unsafe { ffi::anr_load(self.context, actor, self.loads, character.into()) })?;
+        self.actors.insert(actor, self.loads);
+        Ok(())
+    }
+
+    pub fn unload(&mut self, actor: u64) {
+        if let Some(generation) = self.actors.remove(&actor) {
+            unsafe { ffi::anr_unload(self.context, actor, generation) };
+        }
+    }
+
+    pub fn set_activity(&mut self, actor: u64, activity: &str) -> Result {
+        self.apply(actor, ffi::ACTIVITY, activity, "")
+    }
+
+    pub fn play(&mut self, actor: u64, motion: &str) -> Result {
+        self.apply(actor, ffi::PLAY, motion, "")
+    }
+
+    /// Puts on an accessory of the catalog, in the slot that it names itself.
+    pub fn equip(&mut self, actor: u64, accessory: &str) -> Result {
+        self.apply(actor, ffi::EQUIP, accessory, "")
+    }
+
+    pub fn take_off(&mut self, actor: u64, slot: &str) -> Result {
+        self.apply(actor, ffi::REMOVE, "", slot)
+    }
+
+    pub fn set_reduced_motion(&mut self, actor: u64, reduced: bool) -> Result {
+        self.apply(actor, ffi::REDUCED_MOTION, if reduced { "on" } else { "off" }, "")
+    }
+
+    fn apply(&mut self, actor: u64, kind: u32, key: &str, slot: &str) -> Result {
+        let generation = self.generation(actor)?;
+        check(unsafe { ffi::anr_apply(self.context, actor, generation, kind, key.into(), slot.into()) })
+    }
+
+    fn generation(&self, actor: u64) -> Result<u64> {
+        self.actors.get(&actor).copied().ok_or_else(|| Error::Refused(format!("there is no actor {actor}")))
+    }
+
+    /// Moves the placed actors on by `step` and draws them, the last one in front.
+    pub fn frame(&mut self, placements: &[(u64, Rect)], step: Duration) -> Result {
+        let placements = placements
+            .iter()
+            .map(|&(actor, Rect { x, y, width: w, height: h })| {
+                Ok(ffi::Placement { actor, generation: self.generation(actor)?, x, y, w, h })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        check(unsafe { ffi::anr_frame(self.context, placements.as_ptr(), placements.len(), step.as_secs_f64()) })
+    }
+
+    /// The last picture of an offscreen surface: RGBA with premultiplied alpha, top row first.
+    pub fn read(&self) -> Result<Vec<u8>> {
+        let (width, height) = self.surface.size;
+        let mut picture = vec![0; width as usize * height as usize * 4];
+        check(unsafe { ffi::anr_surface_read(self.surface.raw, picture.as_mut_ptr(), picture.len()) })?;
+        Ok(picture)
+    }
+}
+
+impl Drop for Renderer {
+    fn drop(&mut self) {
+        unsafe { ffi::anr_destroy(&mut self.context) };
+    }
+}
