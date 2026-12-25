@@ -1,7 +1,8 @@
-import type { Deeds, Habit, Nature } from '@anone/contracts'
+import type { Deeds, Fondness, Habit, Nature } from '@anone/contracts'
 
 export type Shift = keyof Nature['shifts']
-export type Kind = keyof Deeds | 'outings'
+/** `care` is what its owner alone did for it. */
+export type Kind = 'strokes' | 'bothers' | 'plays' | 'talks' | 'moves' | 'outings' | 'care'
 type Counts = Record<Kind, number>
 
 /** From 4 in the morning in Japan, so that an evening does not end at midnight. */
@@ -11,7 +12,7 @@ export const dayOf = (now: number) => Math.floor((now + DAY_STARTS_MS) / DAY_MS)
 export const startOf = (day: number) => day * DAY_MS - DAY_STARTS_MS
 
 /** How often something has to happen for the day to count. */
-const ENOUGH: Counts = { strokes: 3, bothers: 4, plays: 1, talks: 3, moves: 1, outings: 1 }
+const ENOUGH: Counts = { strokes: 3, bothers: 4, plays: 1, talks: 3, moves: 1, outings: 1, care: 3 }
 /** It has to be so on this many of the last days, not counting those on which nobody saw the mascot. */
 const DAYS = 3
 const OF_DAYS = 4
@@ -30,6 +31,7 @@ const TRACES: Record<Kind, { shifts: Partial<Record<Shift, 1 | -1>>; habit?: Hab
   talks: { shifts: {}, habit: 'linger' },
   moves: { shifts: {}, habit: 'look_round' },
   outings: { shifts: { openness: 1 } },
+  care: { shifts: {} },
 }
 const KINDS = Object.keys(TRACES) as Kind[]
 
@@ -46,13 +48,24 @@ export interface Diary {
   stays: { epoch: number; userId: string; deeds: Deeds }[]
 }
 
-const nothing = (): Deeds => ({ strokes: 0, bothers: 0, plays: 0, talks: 0, moves: 0 })
+export const nothing = (): Deeds => ({
+  strokes: 0,
+  bothers: 0,
+  plays: 0,
+  chats: 0,
+  quarrels: 0,
+  talks: 0,
+  moves: 0,
+  naps: 0,
+  busy: 0,
+})
+const uneventful = (): Counts => ({ strokes: 0, bothers: 0, plays: 0, talks: 0, moves: 0, outings: 0, care: 0 })
 export const emptyDiary = (): Diary => ({ days: [], stays: [] })
 
 const onDay = (diary: Diary, day: number): Diary =>
   diary.days.at(-1)?.day === day
     ? diary
-    : { ...diary, days: [...diary.days, { day, counts: { ...nothing(), outings: 0 }, done: false }].slice(-OF_DAYS - 1) }
+    : { ...diary, days: [...diary.days, { day, counts: uneventful(), done: false }].slice(-OF_DAYS - 1) }
 
 const count = (diary: Diary, day: number, more: Partial<Counts>): Diary => {
   const { days, stays } = onDay(diary, day)
@@ -71,7 +84,7 @@ export const begin = (diary: Diary, day: number, epoch: number, userId: string):
 export const goOut = (diary: Diary, day: number): Diary => count(diary, day, { outings: 1 })
 
 /** `deeds` is all since the lease began, so the same again adds nothing. null: that lease was not theirs, or is long over. */
-export function hear(diary: Diary, day: number, epoch: number, userId: string, deeds: Deeds): Diary | null {
+export function hear(diary: Diary, day: number, epoch: number, userId: string, deeds: Deeds, isOwner: boolean): Diary | null {
   const stay = diary.stays.find((s) => s.epoch === epoch && s.userId === userId)
   if (!stay) return null
   const more = nothing()
@@ -80,7 +93,8 @@ export function hear(diary: Diary, day: number, epoch: number, userId: string, d
     all[kind] = Math.max(stay.deeds[kind], deeds[kind])
     more[kind] = all[kind] - stay.deeds[kind]
   }
-  const { days } = count(diary, day, more)
+  const care = isOwner ? more.strokes + more.talks : 0
+  const { days } = count(diary, day, { ...more, care })
   return { days, stays: diary.stays.map((s) => (s === stay ? { ...s, deeds: all } : s)) }
 }
 
@@ -98,6 +112,14 @@ export function grow(diary: Diary, nature: Nature, today: number): { diary: Diar
     return { ...day, done: true }
   })
   return { diary: { ...diary, days }, nature: next }
+}
+
+/** Who has had time for it lately is close to it, and that comes back as fast as it went. Days without the PC do not count. */
+export function fondnessOf(diary: Diary): Fondness {
+  const last = diary.days.slice(-OF_DAYS)
+  const cared = last.filter((d) => d.counts.care >= ENOUGH.care).length
+  if (cared >= DAYS) return 'close'
+  return last.length === OF_DAYS && cared === 0 ? 'apart' : 'plain'
 }
 
 function changed(nature: Nature, kinds: Kind[]): Nature {

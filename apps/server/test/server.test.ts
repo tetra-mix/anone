@@ -2,7 +2,9 @@ import type { Deeds, Invite, State, Visit } from '@anone/contracts'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, test, vi } from 'vitest'
 import { homeOf, mascotOf } from '../src/env.ts'
-import type { Diary } from '../src/growth.ts'
+import type { Ties } from '../src/bond.ts'
+import { type Diary, newborn, nothing } from '../src/growth.ts'
+import { traitsOf } from '../src/traits.ts'
 import { Person, arrive, call, dismiss, join, newId, newToken, pass, setOut } from './person.ts'
 
 describe('joining', () => {
@@ -154,7 +156,7 @@ test('a mascot looks the same on a visit, and only its owner dresses it', async 
 
 describe('growing', () => {
   const DAY = 24 * 3_600_000
-  const deeds = (over: Partial<Deeds>) => ({ strokes: 0, bothers: 0, plays: 0, talks: 0, moves: 0, ...over })
+  const deeds = (over: Partial<Deeds>) => ({ ...nothing(), ...over })
   const tell = (who: Person, mascot: string, epoch: number, over: Partial<Deeds>) =>
     who.call('PUT', `/v1/mascots/${mascot}/lived`, { epoch, deeds: deeds(over) })
 
@@ -191,13 +193,14 @@ describe('growing', () => {
   })
 })
 
+const HOUR = 3_600_000
+
 describe('going out', () => {
   const wish = (who: Person) =>
     runInDurableObject(mascotOf(env, who.mascot), async (mascot, ctx) => {
       const alarm = await ctx.storage.getAlarm()
       return { at: ctx.storage.kv.get<{ wish: number }>('plans')!.wish - mascot.now(), alarm: alarm! - mascot.now() }
     })
-  const HOUR = 3_600_000
 
   test('it goes by itself, and soon for the first time', async () => {
     const aki = await Person.join('アキ')
@@ -379,6 +382,71 @@ describe('leases', () => {
       hosts.map((host) => runInDurableObject(homeOf(env, host.id), (_, ctx) => ctx.storage.kv.get('room'))),
     )
     expect(rooms.filter(Boolean)).toHaveLength(1)
+  })
+})
+
+describe('what stays of a visit', () => {
+  const nobodyKnows = (who: Person) =>
+    runInDurableObject(mascotOf(env, who.mascot), (_, ctx) => ctx.storage.kv.get<Ties[]>('ties') ?? [])
+  /** Someone who tells everything, or nothing. */
+  const born = (who: Person, extraversion: number, conscientiousness: number) =>
+    runInDurableObject(mascotOf(env, who.mascot), (mascot) => {
+      mascot.traits = () => ({ ...traitsOf(who.mascot, newborn()), extraversion, conscientiousness })
+      mascot.dice = () => 0.5
+    })
+  const visits = async (aki: Person, ren: Person, over: Partial<Deeds>) => {
+    const { visit, lease } = await arrive(aki, ren)
+    await ren.ok('PUT', `/v1/mascots/${aki.mascot}/lived`, { epoch: lease.epoch, deeds: { ...nothing(), ...over } })
+    return visit
+  }
+  const leaves = async (aki: Person, ren: Person, visit: Visit) => {
+    await dismiss(ren, visit)
+    await pass(aki.mascot, 21_000)
+  }
+
+  test('both mascots remember, and it tells at home', async () => {
+    const { aki, ren } = await Person.pair()
+    await born(aki, 100, 0)
+    const visit = await visits(aki, ren, { plays: 1, chats: 1, strokes: 2 })
+    expect((await ren.visit(visit.id))?.bond).toMatch(/close|plain|distant/)
+    expect((await aki.visit(visit.id))?.bond).toBeNull()
+    await ren.ok('PUT', `/v1/mascots/${aki.mascot}/visits/${visit.id}/reply`, { note: 'また来てね' })
+    expect(await aki.refused('PUT', `/v1/mascots/${aki.mascot}/visits/${visit.id}/reply`, { note: 'x' })).toBe('CONFLICT')
+    expect(await aki.visit(visit.id)).toMatchObject({ reply: null })
+    expect((await aki.state()).tales).toEqual([])
+    await leaves(aki, ren, visit)
+
+    expect(await nobodyKnows(aki)).toMatchObject([{ mascotId: ren.mascot, ownerId: ren.id, grown: 4 }])
+    expect(await nobodyKnows(ren)).toMatchObject([{ mascotId: aki.mascot, ownerId: aki.id, grown: 4 }])
+    const { tales } = await aki.state()
+    expect(tales.map((t) => t.kind).slice(0, 3)).toEqual(['message', 'played', 'petted'])
+    expect(tales[0]).toMatchObject({ text: 'また来てね', hostName: 'レン', asked: false })
+    expect((await ren.state()).tales).toEqual([])
+    await aki.ok('DELETE', `/v1/tales/${visit.id}/message`)
+    expect((await aki.state()).tales.map((t) => t.kind)).not.toContain('message')
+
+    await ren.ok('DELETE', `/v1/friends/${aki.id}`)
+    expect([await nobodyKnows(aki), await nobodyKnows(ren), (await aki.state()).tales]).toEqual([[], [], []])
+  })
+
+  test('after a quarrel neither goes to the other for some days, and then they make up', async () => {
+    const { aki, ren } = await Person.pair()
+    await leaves(aki, ren, await visits(aki, ren, { chats: 2, quarrels: 1 }))
+    await pass(aki.mascot, 2 * HOUR)
+    expect(await setOut(aki)).toBeUndefined()
+    await aki.connect()
+    expect(await setOut(ren)).toBeUndefined()
+    await pass(aki.mascot, 3 * 24 * HOUR)
+    expect((await ren.visit((await setOut(aki))!.id))?.bond).toBe('made_up')
+  })
+
+  test('it says when nobody was home', async () => {
+    const { aki, ren } = await Person.pair()
+    await born(aki, 100, 0)
+    await aki.connect()
+    await arrive(ren, aki, 60)
+    await leaves(aki, ren, await visits(aki, ren, {}))
+    expect((await aki.state()).tales.map((t) => t.kind)).toContain('host_out')
   })
 })
 

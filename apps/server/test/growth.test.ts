@@ -1,8 +1,8 @@
 import type { Deeds, Nature } from '@anone/contracts'
 import { describe, expect, test } from 'vitest'
-import { type Diary, begin, dayOf, emptyDiary, grow, hear, newborn } from '../src/growth.ts'
+import { type Diary, begin, dayOf, emptyDiary, fondnessOf, grow, hear, newborn, nothing } from '../src/growth.ts'
 
-const none: Deeds = { strokes: 0, bothers: 0, plays: 0, talks: 0, moves: 0 }
+const none = nothing()
 
 /** Days of a mascot, each with what happens in it. null: nobody opened the app. */
 function live(days: (Partial<Deeds> | null)[], nature = newborn()): Nature {
@@ -10,7 +10,7 @@ function live(days: (Partial<Deeds> | null)[], nature = newborn()): Nature {
   days.forEach((deeds, day) => {
     if (!deeds) return
     ;({ diary, nature } = grow(begin(diary, day, day, 'aki'), nature, day))
-    diary = hear(diary, day, day, 'aki', { ...none, ...deeds })!
+    diary = hear(diary, day, day, 'aki', { ...none, ...deeds }, true)!
   })
   return grow(diary, nature, days.length).nature
 }
@@ -50,7 +50,7 @@ describe('growing', () => {
 
   test('a day that is over is looked at once', () => {
     let diary = emptyDiary()
-    for (const day of [0, 1, 2]) diary = hear(begin(diary, day, day, 'aki'), day, day, 'aki', { ...none, ...petted })!
+    for (const day of [0, 1, 2]) diary = hear(begin(diary, day, day, 'aki'), day, day, 'aki', { ...none, ...petted }, true)!
     const first = grow(diary, newborn(), 3)
     expect(first.nature.shifts.agreeableness).toBe(2)
     expect(grow(first.diary, first.nature, 4).nature).toBe(first.nature)
@@ -63,4 +63,21 @@ test('a day begins at four in the morning in Japan', () => {
   expect(at('03:59')).toBe(at('00:00'))
   expect(at('04:00')).toBe(at('03:59') + 1)
   expect(at('23:59')).toBe(at('04:00'))
+})
+
+test('it is close to an owner who has time for it, and that comes back', () => {
+  const after = (cares: number[]) => {
+    let diary = emptyDiary()
+    cares.forEach((strokes, day) => {
+      diary = hear(begin(diary, day, day, 'aki'), day, day, 'aki', { ...none, strokes }, true)!
+    })
+    return fondnessOf(diary)
+  }
+  expect(after([0])).toBe('plain')
+  expect(after([5, 5, 5])).toBe('close')
+  expect(after([0, 0, 0, 0])).toBe('apart')
+  expect(after([0, 0, 0, 0, 5])).toBe('plain')
+  expect(after([0, 0, 0, 0, 5, 5, 5])).toBe('close')
+  const byHost = hear(begin(emptyDiary(), 0, 0, 'ren'), 0, 0, 'ren', { ...none, strokes: 50 }, false)!
+  expect(byHost.days[0]!.counts).toMatchObject({ strokes: 50, care: 0 })
 })

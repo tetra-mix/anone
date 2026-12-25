@@ -291,16 +291,20 @@ fn tick(app: &AppHandle) -> Option<Duration> {
             windows::place_bubble(app);
         }
         let mut deeds = stage.deeds();
+        let told = stage.told();
         if let Some(position) = stage.moved() {
             save(app, |saved| saved.place = Some(position));
             deeds.extend(scene.actors.iter().map(|actor| (actor.mascot_id, Deed::Move)));
         }
-        if !deeds.is_empty()
+        if !(deeds.is_empty() && told.is_empty())
             && let Some(engine) = app.state::<App>().engine()
         {
             tauri::async_runtime::spawn(async move {
                 for (mascot, deed) in deeds {
                     engine.lived(mascot, deed).await;
+                }
+                for (visit, kind) in told {
+                    engine.told(visit, kind).await;
                 }
             });
         }
@@ -365,6 +369,9 @@ mod tests {
             nature: Default::default(),
             owner_name: None,
             leaves_at: None,
+            bond: Default::default(),
+            fondness: Default::default(),
+            loose: false,
             pin: None,
             thinking: false,
             asleep: false,

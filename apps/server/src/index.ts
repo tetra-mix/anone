@@ -165,6 +165,7 @@ app.patch('/v1/memories/:id', async (c) => {
 })
 
 app.post('/v1/turns', async (c) => c.json(unwrap(await myHome(c).say(await read(c, contracts.sendTurn))), 202))
+app.put('/v1/turns/:id/secret', async (c) => c.json(unwrap(await myHome(c).setSecret(param(c, 'id')))))
 app.get('/v1/mascots/:mascot/turns', async (c) => c.json({ turns: await myHome(c).turns(param(c, 'mascot')) }))
 app.delete('/v1/mascots/:mascot/turns', async (c) => {
   await myHome(c).clearTurns(param(c, 'mascot'))
@@ -184,6 +185,14 @@ app.post('/v1/mascots/:mascot/visits/:visit/actions', async (c) => {
 app.put('/v1/mascots/:mascot/visits/:visit/pin', async (c) => {
   const { pin } = await read(c, contracts.givePin)
   return c.json(unwrap(await mascot(c).give(c.var.me.userId, param(c, 'visit'), pin)))
+})
+app.put('/v1/mascots/:mascot/visits/:visit/reply', async (c) => {
+  const { note } = await read(c, contracts.setReply)
+  return c.json(unwrap(await mascot(c).reply(c.var.me.userId, param(c, 'visit'), note)))
+})
+app.delete('/v1/tales/:visit/:kind', async (c) => {
+  await myHome(c).told(param(c, 'visit'), contracts.taleKind.parse(c.req.param('kind')))
+  return c.json(null)
 })
 app.put('/v1/mascots/:mascot/lived', async (c) => {
   const { epoch, deeds } = await read(c, contracts.lived)

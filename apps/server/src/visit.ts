@@ -1,4 +1,4 @@
-import type { CloseReason, Look, Nature, Pin, Visit } from '@anone/contracts'
+import type { Bond, CloseReason, Look, Nature, Pin, Visit } from '@anone/contracts'
 
 const MINUTE = 60_000
 
@@ -14,8 +14,14 @@ export const CALL_AGAIN_MS = 10 * MINUTE
 export type Party = 'owner' | 'host'
 
 /** The visit as the mascot's home base knows it. `pin` is there from the moment the host picks it. */
-export type Trip = Visit & {
+export type Trip = Omit<Visit, 'loose'> & {
   deadline: number
+  bond: Bond
+  /** The mascot that lives there. */
+  hostMascotId: string
+  hostMascotName: string
+  /** With which leases the host showed it. */
+  epochs: number[]
   /** How long it means to stay. */
   stayMs: number
   hostReady: boolean
@@ -31,6 +37,7 @@ export type Input =
   /** The owner would like to have it back. It has made up its mind already, and when it comes, that takes `inMs`. */
   | { type: 'call'; by: Party; answer: 'coming' | 'staying'; inMs: number }
   | { type: 'give'; by: Party; pin: Pin }
+  | { type: 'reply'; by: Party; note: string }
   | { type: 'unfriend' }
   | { type: 'change'; to: { look?: Look; nature?: Nature } }
   | { type: 'tick' }
@@ -84,6 +91,9 @@ function decide(trip: Trip, input: Input, { now }: World): Trip | null {
       if (input.by !== 'host') return null
       if (trip.state === 'returning' || trip.state === 'closed') return trip
       return trip.state === 'active' ? goHome(trip, 'dismissed') : null
+    case 'reply':
+      if (input.by !== 'host') return null
+      return trip.state === 'active' ? { ...trip, reply: input.note } : null
     case 'give':
       if (input.by !== 'host') return null
       if (trip.pin) return trip.pin === input.pin ? trip : null
@@ -127,12 +137,16 @@ export function nextTick(trip: Trip, leaseUntil: number): number | null {
 }
 
 /** What one of the two may know. */
-export function viewFor(party: Party, trip: Trip): Visit {
-  const { stayMs: _, hostReady: __, sourceHidden: ___, startedAt: ____, calledAt: _____, endedAt: ______, ...visit } = trip
-  if (party === 'host') return { ...visit, called: null }
+export function viewFor(party: Party, trip: Trip, loose: boolean): Visit {
+  const { stayMs, hostReady, sourceHidden, startedAt, calledAt, endedAt, hostMascotId, hostMascotName, epochs, ...visit } =
+    trip
+  if (party === 'host') return { ...visit, loose, called: null }
   return {
     ...visit,
+    loose,
     deadline: null,
+    bond: null,
+    reply: null,
     pin: trip.state === 'closed' ? visit.pin : null,
     reason: visit.reason === 'dismissed' ? 'went_home' : visit.reason,
   }

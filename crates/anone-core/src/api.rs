@@ -104,6 +104,17 @@ impl Api {
         self.call(Method::PUT, &format!("/v1/mascots/{mascot}/visits/{visit}/pin"), json!({ "pin": pin })).await
     }
 
+    /// Gives a guest something to say at home.
+    pub async fn set_reply(&self, mascot: Uuid, visit: Uuid, note: &str) -> Result<Visit, Error> {
+        self.call(Method::PUT, &format!("/v1/mascots/{mascot}/visits/{visit}/reply"), json!({ "note": note })).await
+    }
+
+    /// The own mascot has told this, and need not tell it again.
+    pub async fn told(&self, visit: Uuid, kind: TaleKind) -> Result<(), Error> {
+        let kind = serde_json::to_value(kind).expect("it is a word");
+        self.call(Method::DELETE, &format!("/v1/tales/{visit}/{}", kind.as_str().unwrap_or_default()), ()).await
+    }
+
     pub async fn claim(&self, mascot: Uuid) -> Result<Lease, Error> {
         self.call(Method::POST, &format!("/v1/mascots/{mascot}/lease/claim"), ()).await
     }
@@ -123,6 +134,11 @@ impl Api {
 
     pub async fn say(&self, turn: &SendTurn) -> Result<Turn, Error> {
         self.call(Method::POST, "/v1/turns", turn).await
+    }
+
+    /// Nobody else is to hear of the conversation that this is part of.
+    pub async fn keep_secret(&self, turn: Uuid) -> Result<(), Error> {
+        self.call(Method::PUT, &format!("/v1/turns/{turn}/secret"), ()).await
     }
 
     pub async fn turns(&self, mascot: Uuid) -> Result<Vec<Turn>, Error> {

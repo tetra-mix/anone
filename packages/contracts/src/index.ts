@@ -10,6 +10,10 @@ export const pin = z.enum(PINS)
 /** `ask`: this person has not been told yet that mascots come without asking, so none comes. */
 export const receiveMode = z.enum(['ask', 'auto', 'deny'])
 export const visitState = z.enum(['preparing', 'active', 'returning', 'closed'])
+/** How two mascots get along, as far as it is to be seen. `made_up`: they had a quarrel, and this is the first time since. */
+export const bond = z.enum(['close', 'plain', 'distant', 'made_up'])
+/** How attached a mascot is to its owner. It has no words for that, and nobody is told. */
+export const fondness = z.enum(['close', 'plain', 'apart'])
 export const visitAction = z.enum(['ready', 'hidden', 'call', 'dismiss'])
 export const closeReason = z.enum([
   'prepare_failed',
@@ -79,6 +83,12 @@ export const visit = z.object({
   note: z.string().nullable(),
   /** The end of the preparation or of the stay, in Unix milliseconds. Only the host is told. */
   deadline: z.number().int().nullable(),
+  /** It may tell others what it hears. The person can see that before they say anything. */
+  loose: z.boolean(),
+  /** With the mascot that lives there. Only the host is told. */
+  bond: bond.nullable(),
+  /** What the host has given it to say at home. The owner hears it from the mascot. */
+  reply: z.string().nullable(),
   /** What the mascot said to its owner, who called it. The host is not told. */
   called: z.enum(['coming', 'staying']).nullable(),
   reason: closeReason.nullable(),
@@ -96,6 +106,33 @@ export const friend = z.object({
   receive: receiveMode,
   /** What my mascot tells this friend when it is there the next time. */
   note: z.string().nullable(),
+})
+
+/** What can be told of a visit. Each of them has really happened, and nothing else is ever told. */
+export const taleKind = z.enum([
+  'played',
+  'petted',
+  'pin',
+  'quarrelled',
+  'made_up',
+  'host_slept',
+  'host_out',
+  'busy',
+  'late',
+  'message',
+])
+/** Something that the own mascot has to tell. What it keeps to itself is not here. */
+export const tale = z.object({
+  visitId: id,
+  kind: taleKind,
+  hostName: z.string(),
+  hostMascotName: z.string(),
+  /** The words of the host, for a `message`. */
+  text: z.string().nullable(),
+  /** It waits to be asked. */
+  asked: z.boolean(),
+  /** From when on it tells that, in Unix milliseconds. */
+  at: z.number().int(),
 })
 
 export const memory = z.object({
@@ -121,14 +158,19 @@ export const state = z.object({
     mascotName: z.string(),
     look: look.nullable(),
     nature,
+    fondness,
+    loose: z.boolean(),
     /** Until when no mascot comes to visit, in Unix milliseconds. Nobody else is told. */
     restUntil: z.number().int().nullable(),
   }),
   friends: z.array(friend),
   visits: z.array(visit),
   memories: z.array(memory),
+  tales: z.array(tale),
 })
 
+/** A conversation goes on until nothing was said for this long. What is to be kept secret counts for all of it. */
+export const CONVERSATION_MS = 30 * 60_000
 export const turn = z.object({
   id,
   mascotId: id,
@@ -136,6 +178,8 @@ export const turn = z.object({
   /** What there is of the answer so far. */
   answer: z.string(),
   status: z.enum(['pending', 'done', 'failed']),
+  /** The mascot tells nobody. Once it is so, it stays so. */
+  secret: z.boolean(),
   at: z.number().int(),
 })
 export const turns = z.object({ turns: z.array(turn) })
@@ -162,6 +206,7 @@ export const redeemInvite = z.object({ code })
 export const updateFriend = z.object({ receive: receiveMode.exclude(['ask']) })
 export const setNote = z.object({ note: note.nullable() })
 export const setRest = z.object({ on: z.boolean() })
+export const setReply = z.object({ note })
 export const actOnVisit = z.object({ action: visitAction })
 export const setLook = z.object({ look })
 export const givePin = z.object({ pin })
@@ -169,7 +214,20 @@ export const updateMemory = z.object({ worn: z.boolean() })
 export const sendTurn = z.object({ id, mascotId: id, epoch: z.number().int(), text: text(2000) })
 const times = z.number().int().min(0).max(100_000)
 /** How often something has happened to a mascot since the lease with this epoch began. Nothing of when, or of what was said. */
-export const deeds = z.strictObject({ strokes: times, bothers: times, plays: times, talks: times, moves: times })
+export const deeds = z.strictObject({
+  strokes: times,
+  bothers: times,
+  /** With the other mascot. */
+  plays: times,
+  chats: times,
+  quarrels: times,
+  /** What the person at the PC said to it. */
+  talks: times,
+  moves: times,
+  /** Only for a guest, and only whether it was so: the mascot that lives there slept, and the person had work to do. */
+  naps: times,
+  busy: times,
+})
 export const lived = z.object({ epoch: z.number().int(), deeds })
 export const holdLease = z.object({ epoch: z.number().int() })
 export const lease = z.object({
@@ -195,6 +253,10 @@ export const apiError = z.object({ code: errorCode, retryable: z.boolean(), requ
 export type Look = z.infer<typeof look>
 export type Habit = z.infer<typeof habit>
 export type Nature = z.infer<typeof nature>
+export type Bond = z.infer<typeof bond>
+export type Fondness = z.infer<typeof fondness>
+export type TaleKind = z.infer<typeof taleKind>
+export type Tale = z.infer<typeof tale>
 export type Deeds = z.infer<typeof deeds>
 export type Pin = z.infer<typeof pin>
 export type ReceiveMode = z.infer<typeof receiveMode>

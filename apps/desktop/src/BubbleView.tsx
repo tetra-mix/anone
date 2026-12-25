@@ -1,7 +1,7 @@
 import { PINS, type Visit } from '@anone/contracts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Snapshot, host, useAction, useHost } from './host.ts'
-import { PIN_NAMES, PinIcon, useEscape } from './ui.tsx'
+import { PIN_NAMES, PinIcon, useEscape, whoHears } from './ui.tsx'
 
 /** Where the mascot is from here. */
 export interface Tail {
@@ -28,7 +28,7 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
   const state = snapshot?.state
   const visit = state?.visits.find((v) => v.mascotId === mascotId && v.hostId === state.me.userId && v.state === 'active')
   const name = mascotId === state?.me.mascotId ? state?.me.mascotName : visit?.mascotName
-  const here = Boolean(mascotId && name && snapshot?.here.includes(mascotId))
+  const here = Boolean(state && mascotId && name && snapshot?.here.includes(mascotId))
   // Who else is here. When that one leaves, what was meant for both does not go to one alone.
   const guest = state?.visits.find((v) => v.hostId === state.me.userId && v.state === 'active' && snapshot?.here.includes(v.mascotId))
   const both = here && state && guest && snapshot?.here.includes(state.me.mascotId) ? guest : null
@@ -43,7 +43,7 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
             <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online} />
           )}
           {here && !(both && toAll) && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
-          {here && !(both && toAll) && <Once id={mascotId}>{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</Once>}
+          {here && state && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
           <p className="sr-only" aria-live="polite">
             {snapshot.turns[mascotId]?.findLast((turn) => turn.status !== 'pending')?.answer}
           </p>

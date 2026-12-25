@@ -6,9 +6,12 @@ use crate::{
 use anone_behavior::{Act, Activity, Around, Feeling, Heard, Mind, Room, Temper, Topic, Touch};
 use anone_core::{
     Entrance, Place, Scene,
-    types::{Deed, Habit, Look},
+    types::{Deed, Fondness, Habit, Look, Tale, TaleKind},
 };
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{
+    borrow::Cow,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
@@ -26,6 +29,8 @@ const AWAY: f32 = 40.0;
 const HEEDS: Duration = Duration::from_secs(20);
 /// And after it was touched, or has answered something that was said to everyone.
 const GLANCES: Duration = Duration::from_secs(5);
+/// And when it only looks up for a moment.
+const GLIMPSE: Duration = Duration::from_secs(3);
 /// The other one turns a little later.
 const FOLLOWS: Duration = ms(400);
 /// When a guest begins to think of going home, in milliseconds before that.
@@ -72,6 +77,23 @@ const HIDDEN: f64 = 84.0;
 const LOOKS_OUT: Duration = ms(600);
 const STEPS_OUT: Duration = ms(700);
 
+/// How far each of two who like each other sits from its place, towards the other one, and the others away from it.
+const NEARER: f64 = 14.0;
+/// Logical pixels in a second, when that changes.
+const SHUFFLES: f64 = 20.0;
+
+/// From when it has come home, or the app has started, until it begins to tell.
+const SETTLES: Duration = Duration::from_secs(8);
+/// Between two things that it tells by itself, and that it is asked for.
+const TELLS_ON: Duration = Duration::from_secs(60);
+const TELLS_MORE: Duration = Duration::from_secs(6);
+/// From when the person turns to it until it tells what it has kept for them.
+const RECALLS: Duration = ms(1200);
+/// From when a guest is here for the first time until it says what it is like, if it has to.
+const OWNS_UP: Duration = Duration::from_secs(12);
+/// How often one that is attached to the person looks at them, at most.
+const GLIMPSES: Duration = Duration::from_secs(4 * 60);
+
 /// How long they stretch once the person has time.
 const STRETCHES: Duration = ms(2500);
 
@@ -103,6 +125,8 @@ pub struct Director {
     /// The guest has said that it leaves soon.
     farewell: bool,
     line: Option<Line>,
+    /// The line before that has one that answers it.
+    has_answer: bool,
     /// Until when an arrival or a game takes.
     busy_until: Option<Instant>,
     trip: Option<Trip>,
@@ -121,6 +145,21 @@ pub struct Director {
     /// When the person last moved the window, until the mascots have looked round.
     put_down: Option<Instant>,
     advanced: Option<Instant>,
+    /// Since the picture before.
+    passed: Duration,
+    /// How near to each other they are right now, in logical pixels from their places.
+    nearer: f64,
+    /// When a new guest with a loose tongue says that it has one.
+    owns_up: Option<Instant>,
+    /// What there is to tell, and when it may go on with that.
+    tales: Vec<Tale>,
+    tells_at: Option<Instant>,
+    /// What was told since the last call of [`Self::told`].
+    told: Vec<(uuid::Uuid, TaleKind)>,
+    /// What it has told, or has begun to: whoever keeps the tales hears it a little later.
+    known: Vec<(uuid::Uuid, TaleKind)>,
+    fondness: Fondness,
+    glimpses_at: Option<Instant>,
     /// When something last began.
     last_beat: Option<Instant>,
 }
@@ -170,7 +209,7 @@ struct Glance {
 
 struct Line {
     place: Place,
-    text: &'static str,
+    text: Cow<'static, str>,
     from: Instant,
     until: Instant,
     has_answer: bool,
@@ -226,6 +265,8 @@ impl Director {
         let mut entrances = Vec::new();
         let mut changed = false;
         let had_guest = self.guest.is_some();
+        let own = scene.actors.iter().find(|a| a.place == Place::Own);
+        let own_changed = self.own.as_ref().map(|m| m.mascot) != own.map(|a| a.mascot_id);
         for place in BOTH {
             let actor = scene.actors.iter().find(|a| a.place == place);
             let seat = self.seat(place);
@@ -267,6 +308,7 @@ impl Director {
             self.line = None;
             self.held = None;
             self.farewell = false;
+            self.owns_up = None;
         }
         if changed && self.own.is_some() && self.guest.is_some() && !self.hushed {
             // The guest may have gone for a walk when it was alone here.
@@ -274,6 +316,17 @@ impl Director {
         }
         if had_guest && self.guest.is_none() && self.has(Place::Own, Habit::LookAfter) {
             self.glance(Place::Own, Toward::Other, now, LINGERS);
+        }
+        let guest = scene.actors.iter().find(|a| a.place == Place::Guest);
+        self.fondness = own.map_or(Fondness::Plain, |own| own.fondness);
+        self.room.set_ties(guest.map_or_else(Default::default, |guest| guest.bond), self.fondness);
+        self.tales.clone_from(&scene.tales);
+        if entrances.contains(&(Place::Guest, Entrance::FirstVisit)) {
+            self.owns_up = guest.filter(|guest| guest.loose).map(|_| now + OWNS_UP);
+        }
+        if own_changed {
+            self.tells_at = self.own.is_some().then_some(now + SETTLES);
+            self.glimpses_at = Some(now + GLIMPSES);
         }
         self.notice_topics(scene, now);
 
@@ -294,6 +347,12 @@ impl Director {
             // The other one goes on with what it does, as far as that takes only one.
             self.stop_moving();
             self.beats.retain(|(_, whose, _)| *whose != place);
+            if place == Place::Own {
+                self.tells_at = Some(now + RECALLS);
+            } else if let Some(at) = &mut self.owns_up {
+                // The person is about to say something to it.
+                *at = now;
+            }
         }
 
         if let Some(place) = before.filter(|_| self.heeded.is_none())
@@ -445,7 +504,7 @@ impl Director {
         } else if self.own.is_some() {
             self.room.happens(Place::Guest, Topic::LeavesSoon);
         } else if !self.hushed {
-            self.say(Place::Guest, lines::LEAVES, false, now);
+            self.say(Place::Guest, lines::LEAVES.into(), false, now);
         }
     }
 
@@ -456,7 +515,7 @@ impl Director {
         self.glance(Place::Guest, Toward::Other, now + ms(4500), LINGERS);
         self.busy_until = Some(now + ms(4500));
         if !self.hushed {
-            self.say(Place::Guest, lines::NOBODY_HOME, false, now + ms(3000));
+            self.say(Place::Guest, lines::NOBODY_HOME.into(), false, now + ms(3000));
         }
     }
 
@@ -464,7 +523,8 @@ impl Director {
         match entrance {
             Entrance::FirstVisit | Entrance::VisitAgain if self.own.is_none() => self.miss_the_host(now),
             Entrance::Born => self.wake(place, now),
-            Entrance::CameHome if self.guest.is_some() => {
+            Entrance::CameHome | Entrance::BringsPin if self.guest.is_some() => {
+                self.room.comes_home(place);
                 self.room.happens(place, Topic::CameBack);
                 self.beat(now, place, "PerkLittleHop");
                 self.beat(now + FOLLOWS, Place::Guest, "Wave");
@@ -472,12 +532,31 @@ impl Director {
                 self.glance(Place::Guest, Toward::Other, now + FOLLOWS, GLANCES);
                 self.busy_until = Some(now + ms(2700));
             }
-            Entrance::CameHome => self.beat(now, place, "SlowNod"),
+            Entrance::CameHome | Entrance::BringsPin => {
+                self.room.comes_home(place);
+                let is_glad = entrance == Entrance::BringsPin && !self.still;
+                let first = if is_glad { "PerkLittleHop" } else { "SlowNod" };
+                match self.fondness {
+                    // Straight to the person.
+                    Fondness::Close => {
+                        self.glance(place, Toward::Person, now, HEEDS);
+                        if !self.still {
+                            self.beat(now, place, "ComeCloser");
+                            self.beat(now + ms(1900), place, if is_glad { first } else { "EyeSmile" });
+                        }
+                    }
+                    Fondness::Plain => {
+                        self.glance(place, Toward::Person, now, GLANCES);
+                        self.beat(now, place, first);
+                    }
+                    Fondness::Apart => self.beat(now, place, first),
+                }
+            }
             Entrance::SetsOut => {
                 self.stop_moving();
                 self.busy_until = Some(now + GOES);
                 if self.room.says_goodbye(place) && !self.hushed {
-                    self.say(place, lines::GOODBYE, false, now);
+                    self.say(place, lines::GOODBYE.into(), false, now);
                 } else {
                     self.glance(place, Toward::Away, now, GOES);
                 }
@@ -529,7 +608,7 @@ impl Director {
             }
         }
         self.busy_until = Some(now + ASKS);
-        self.say(place, lines::who_is_there(temper), false, now + ASKS);
+        self.say(place, lines::who_is_there(temper).into(), false, now + ASKS);
     }
 
     /// The person moves the window. A walk or a game is over, and a talk goes on.
@@ -551,22 +630,30 @@ impl Director {
 
     /// Moves on to `now`, and says who is to play what.
     pub fn advance(&mut self, now: Instant) -> Vec<(Place, &'static str)> {
-        if self.advanced.replace(now).is_some_and(|before| now - before > MISSED) {
+        let before = self.advanced.replace(now);
+        self.passed = before.map_or(Duration::ZERO, |before| now - before);
+        if self.passed > MISSED {
             self.beats.clear();
             self.line = None;
             self.busy_until = None;
             self.stop_moving();
             self.trip = None;
         }
-        self.line.take_if(|line| now >= line.until + BREATH);
+        if let Some(line) = self.line.take_if(|line| now >= line.until + BREATH) {
+            self.has_answer = line.has_answer;
+        }
         self.busy_until.take_if(|until| now >= *until);
         self.travel(now);
         self.follow_habits(now);
         self.run_errand(now);
+        self.own_up(now);
+        self.tell(now);
+        self.glimpse(now);
+        self.shuffle(now);
         let around = Around {
             heeded: self.heeded.map(|(place, _)| place),
             is_loud: self.is_read || self.line.is_some(),
-            has_answer: self.line.as_ref().is_some_and(|line| line.has_answer),
+            has_answer: self.has_answer,
             is_moving: self.is_moving(),
             is_typing: self.typed.is_some_and(|at| now < at + TYPES),
             roams: self.roams.pause().filter(|_| self.plan(now).is_some()),
@@ -616,6 +703,92 @@ impl Director {
         }
     }
 
+    /// A guest with a loose tongue says so itself, before anyone has told it anything.
+    fn own_up(&mut self, now: Instant) {
+        let is_spoken_to = self.heeded.is_some_and(|(place, _)| place == Place::Guest);
+        let waits = self.line.is_some() || self.is_read || self.is_moving() || self.hushed && !is_spoken_to;
+        if waits || self.owns_up.take_if(|at| now >= *at).is_none() {
+            return;
+        }
+        self.glance(Place::Guest, Toward::Person, now, GLANCES);
+        self.say(Place::Guest, lines::LOOSE_TONGUE.into(), false, now);
+    }
+
+    /// The own mascot tells the person something of where it was, if it has a mind to and they have time.
+    fn tell(&mut self, now: Instant) {
+        let is_asked = self.heeded.is_some_and(|(place, _)| place == Place::Own);
+        if self.tells_at.is_none_or(|at| now < at)
+            || self.line.is_some()
+            || self.is_read
+            || self.is_moving()
+            || self.typed.is_some_and(|at| now < at + TYPES)
+            || self.room.is_engaged(Place::Own)
+            || !is_asked && (self.hushed || self.heeded.is_some())
+        {
+            return;
+        }
+        let Some(mind) = self.room.mind(Place::Own) else { return };
+        if mind.is_offended() || !is_asked && mind.activity() == Activity::Rest {
+            return;
+        }
+        let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let is_due = |tale: &&Tale| {
+            // One that waits to be asked has nothing against telling the rest at once.
+            let is_time = if tale.asked { is_asked } else { tale.at <= clock };
+            is_time && !self.known.contains(&(tale.visit_id, tale.kind))
+        };
+        let Some(tale) = self.tales.iter().filter(is_due).min_by_key(|tale| tale.at) else { return };
+        let (told, line) = ((tale.visit_id, tale.kind), lines::tale(tale));
+        self.known.push(told);
+        // A message is only told when the person turns to it. Until then they know that there is one.
+        if told.1 != TaleKind::Message {
+            self.told.push(told);
+        }
+        self.glance(Place::Own, Toward::Person, now, GLANCES);
+        self.say(Place::Own, line.into(), false, now);
+        self.tells_at = Some(now + if is_asked { TELLS_MORE } else { TELLS_ON });
+    }
+
+    /// What the own mascot has told since the last call.
+    pub fn told(&mut self) -> Vec<(uuid::Uuid, TaleKind)> {
+        std::mem::take(&mut self.told)
+    }
+
+    /// One that is attached to the person looks at them now and then, and that is all.
+    fn glimpse(&mut self, now: Instant) {
+        if self.glimpses_at.take_if(|at| now >= *at).is_none() {
+            return;
+        }
+        self.glimpses_at = Some(now + GLIMPSES + Duration::from_secs(40) * (self.gestures % 5) as u32);
+        let is_free = self.fondness == Fondness::Close
+            && !self.hushed
+            && self.heeded.is_none()
+            && !self.is_moving()
+            && !self.room.is_engaged(Place::Own)
+            && self.room.mind(Place::Own).is_some_and(|mind| !mind.is_offended() && mind.activity() != Activity::Rest);
+        if is_free {
+            self.glance(Place::Own, Toward::Person, now, GLIMPSE);
+            if !self.still {
+                self.beat(now + FOLLOWS, Place::Own, "EyeSmile");
+            }
+        }
+    }
+
+    /// Two who like each other sit closer, and those who do not sit at both ends.
+    fn shuffle(&mut self, now: Instant) {
+        let wanted = match self.room.is_close() {
+            Some(true) => NEARER,
+            Some(false) => -NEARER,
+            None => 0.0,
+        };
+        let most = SHUFFLES * self.passed.as_secs_f64();
+        let step = (wanted - self.nearer).clamp(-most, most);
+        if step != 0.0 {
+            self.nearer += step;
+            self.last_beat = Some(now);
+        }
+    }
+
     fn walkers(&self) -> &'static [Place] {
         match (&self.own, &self.guest) {
             (Some(_), Some(_)) => &BOTH,
@@ -656,14 +829,14 @@ impl Director {
             Act::Begins(place, Activity::Daydream) if !self.still => self.beat(now + TURNS, place, "DriftUp"),
             // It is told by where it looks, or by its eyes. A touch is shown when it happens.
             Act::Begins(..) | Act::Feels(..) => {}
-            Act::Mutters(place, about) => self.say(place, lines::mutter(about), false, now),
+            Act::Mutters(place, about) => self.say(place, lines::mutter(about).into(), false, now),
             Act::Says(place, subject, said) => {
                 let lines = lines::of(subject);
-                self.say(place, lines[said.min(lines.len() - 1)], said + 1 < lines.len(), now);
+                self.say(place, lines[said.min(lines.len() - 1)].into(), said + 1 < lines.len(), now);
             }
             Act::Answers(place, heard, count) => {
                 self.glance(place, Toward::Person, now, GLANCES);
-                self.say(place, lines::answer(heard, count), false, now);
+                self.say(place, lines::answer(heard, count).into(), false, now);
             }
             Act::Nods(place) => {
                 if !self.room.is_engaged(place) {
@@ -692,20 +865,21 @@ impl Director {
         }
     }
 
-    fn say(&mut self, place: Place, text: &'static str, has_answer: bool, now: Instant) {
+    fn say(&mut self, place: Place, text: Cow<'static, str>, has_answer: bool, now: Instant) {
         let from = now + TURNS;
-        self.line = Some(Line { place, text, from, until: from + reading(text), has_answer });
+        let until = from + reading(&text);
+        self.line = Some(Line { place, text, from, until, has_answer });
         if !self.still {
             self.gestures += 1;
             self.beat(from, place, SPEAKS[self.gestures % SPEAKS.len()]);
         }
     }
 
-    /// What a mascot says to the other one, to itself, or to a person who spoke to everyone.
-    pub fn line(&self) -> Option<(Place, &'static str)> {
+    /// What a mascot says to the other one, to itself, to a person who spoke to everyone, or when it has something to tell.
+    pub fn line(&self) -> Option<(Place, Cow<'static, str>)> {
         let now = self.advanced?;
         let line = self.line.as_ref().filter(|line| (line.from..line.until).contains(&now))?;
-        Some((line.place, line.text))
+        Some((line.place, line.text.clone()))
     }
 
     fn plan(&self, now: Instant) -> Option<Trip> {
@@ -759,6 +933,9 @@ impl Director {
         if mind.is_offended() && !is_heeded {
             return (-AWAY * inward(place), 6.0);
         }
+        if self.room.is_cross() && self.regards(place) != Some(Toward::Person) {
+            return (-AWAY * inward(place), 2.0);
+        }
         match (self.regards(place), mind.activity()) {
             (Some(Toward::Person), _) => (0.0, 0.0),
             (Some(Toward::Up), _) => (0.0, -12.0),
@@ -790,12 +967,13 @@ impl Director {
         let up = self.held.as_ref().filter(|held| held.place == place).map_or(0.0, |held| {
             LIFTED * (part(held.since, LIFTS) - held.let_go.map_or(0.0, |at| part(at, LIFTS))).max(0.0)
         });
+        let near = self.nearer * f64::from(inward(place));
         if let Some(trip) = &self.trip {
-            return (trip.shift(place, now), up);
+            return (near + trip.shift(place, now), up);
         }
-        let Some(from) = self.steps_out.filter(|_| place == Place::Guest) else { return (0.0, up) };
+        let Some(from) = self.steps_out.filter(|_| place == Place::Guest) else { return (near, up) };
         let done = part(from, STEPS_OUT);
-        (HIDDEN * (1.0 - done * done * (3.0 - 2.0 * done)), up)
+        (near + HIDDEN * (1.0 - done * done * (3.0 - 2.0 * done)), up)
     }
 
     /// Whether something is moving that needs more pictures than breathing does.
@@ -810,7 +988,11 @@ impl Director {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anone_core::{Actor, Cue, types::Pin};
+    use anone_behavior::Subject;
+    use anone_core::{
+        Actor, Cue,
+        types::{Bond, Pin},
+    };
     use uuid::Uuid;
 
     struct Play {
@@ -835,6 +1017,9 @@ mod tests {
             nature: Default::default(),
             owner_name: None,
             leaves_at: None,
+            bond: Default::default(),
+            fondness: Default::default(),
+            loose: false,
             pin: None,
             thinking: false,
             asleep: false,
@@ -879,9 +1064,10 @@ mod tests {
             self.director.set_ground(Roams::Often, Some(ground), self.near);
             let plays = self.director.advance(now);
             self.x = self.director.x(now).unwrap_or(self.x);
-            let line = self.director.line();
-            if line.is_some() && self.heard.last().copied() != line {
-                self.heard.extend(line);
+            if let Some((place, line)) = self.director.line()
+                && self.heard.last().is_none_or(|last| *last != (place, &*line))
+            {
+                self.heard.push((place, line.into_owned().leak()));
             }
             self.at += ms(50);
             plays
@@ -1029,6 +1215,18 @@ mod tests {
     }
 
     #[test]
+    fn what_one_says_the_other_one_answers() {
+        let mut play = find(|m| Play::pair(m, None), |play| play.heard.len() > 1 && play.heard[0].0 != play.heard[1].0);
+        play.goes_on(20_000);
+        let answers = |lines: &[(Place, &str)]| {
+            lines.windows(2).any(|two| {
+                (0..20).map(|count| lines::of(Subject::Small(count))).any(|talk| talk[..2] == [two[0].1, two[1].1])
+            })
+        };
+        assert!(answers(&play.heard), "{:?}", play.heard);
+    }
+
+    #[test]
     fn only_the_one_that_is_spoken_to_turns_to_the_person() {
         let mut play = find(|m| Play::pair(m, None), |play| play.director.line().is_some());
         let (speaker, line) = play.director.line().unwrap();
@@ -1071,7 +1269,7 @@ mod tests {
             play.director.hear(Heard { named: None, is_question: true });
             play.goes_on(1000);
             if let Some((place, line)) = play.director.line() {
-                assert!(["さあ…", "どうだろ", "なんだろね"].contains(&line));
+                assert!(["さあ…", "どうだろ", "なんだろね"].contains(&&*line));
                 assert_eq!(play.yaw(place), 0.0);
                 play.goes_on(8000);
                 both += usize::from(play.heard.len() > 1);
@@ -1334,6 +1532,147 @@ mod tests {
         (play.x, play.home) = (800.0, 800.0);
         play.goes_on(600_000);
         assert_eq!(play.x, 800.0);
+    }
+
+    fn tale(kind: TaleKind, asked: bool, at: i64) -> Tale {
+        Tale {
+            visit_id: Uuid::from_u128(9),
+            kind,
+            host_name: "アキ".into(),
+            host_mascot_name: "ミモ".into(),
+            text: None,
+            asked,
+            at,
+        }
+    }
+
+    /// Someone who has just come home with something to tell.
+    fn back(mascot: u128, tales: Vec<Tale>) -> Play {
+        let mut play = Play::new(vec![actor(Own, mascot, Some(Entrance::CameHome))]);
+        play.scene.tales = tales;
+        play
+    }
+
+    #[test]
+    fn it_tells_by_itself_or_when_it_is_asked_and_once() {
+        let mut play = back(1, vec![tale(TaleKind::Played, false, 1), tale(TaleKind::HostSlept, true, 0)]);
+        play.goes_on(5000);
+        assert_eq!(play.heard, [], "it has only just come home");
+        assert!(play.waits_for(|play| !play.heard.is_empty()));
+        assert_eq!(play.heard, [(Own, "ミモと遊んだ！")]);
+        let visit = Uuid::from_u128(9);
+        assert_eq!(play.director.told(), [(visit, TaleKind::Played)]);
+        // Nobody else has heard of it yet, and it does not tell it again.
+        play.goes_on(100_000);
+        assert_eq!(play.director.told(), []);
+        play.heard.clear();
+        play.heeds(Own);
+        play.goes_on(6000);
+        assert_eq!(play.heard, [(Own, "ミモ、寝てた")]);
+        assert_eq!(play.director.told(), [(visit, TaleKind::HostSlept)]);
+    }
+
+    #[test]
+    fn it_keeps_quiet_while_the_person_works_and_what_is_for_later() {
+        let later = tale(TaleKind::Played, false, i64::MAX);
+        let mut play = back(1, vec![later]);
+        play.goes_on(600_000);
+        play.heeds(Own);
+        play.goes_on(6000);
+        assert!(play.director.told().is_empty(), "it has not come back to its mind yet");
+
+        let mut play = back(1, vec![tale(TaleKind::Played, false, 0)]);
+        play.goes_on(100);
+        play.director.set_hushed(true, play.now());
+        play.goes_on(600_000);
+        assert_eq!(play.heard, []);
+        play.heeds(Own);
+        play.goes_on(6000);
+        assert_eq!(play.heard.len(), 1, "but it is there for them");
+    }
+
+    #[test]
+    fn a_message_is_announced_and_not_read_out() {
+        let message = Tale { text: Some("また来てね".into()), ..tale(TaleKind::Message, false, 0) };
+        let mut play = back(1, vec![message]);
+        assert!(play.waits_for(|play| !play.heard.is_empty()));
+        play.goes_on(600_000);
+        assert_eq!(play.heard.iter().filter(|(_, line)| *line == "アキから伝言だよ").count(), 1);
+        assert_eq!(play.director.told(), [], "the person has not heard it yet");
+    }
+
+    #[test]
+    fn a_new_guest_says_that_it_has_a_loose_tongue() {
+        let comes = |entrance, loose| {
+            let mut play = Play::new(vec![actor(Own, 1, None), actor(Guest, 2, Some(entrance))]);
+            play.scene.actors[1].loose = loose;
+            play
+        };
+        let says = |play: &Play| play.heard.iter().filter(|(_, line)| *line == lines::LOOSE_TONGUE).count();
+        for (entrance, loose, times) in
+            [(Entrance::FirstVisit, true, 1), (Entrance::FirstVisit, false, 0), (Entrance::VisitAgain, true, 0)]
+        {
+            let mut play = comes(entrance, loose);
+            play.goes_on(120_000);
+            assert_eq!(says(&play), times);
+        }
+        // Whoever wants to talk to it hears it at once.
+        let mut play = comes(Entrance::FirstVisit, true);
+        play.goes_on(3000);
+        play.heeds(Guest);
+        play.goes_on(1500);
+        assert_eq!(says(&play), 1);
+    }
+
+    #[test]
+    fn how_attached_it_is_shows_when_it_comes_home() {
+        let comes = |fondness| {
+            let mut play = back(1, Vec::new());
+            play.scene.actors[0].fondness = fondness;
+            let plays = play.goes_on(3000);
+            (plays, play.yaw(Own) == 0.0)
+        };
+        assert_eq!(comes(Fondness::Close), (vec![(Own, "ComeCloser"), (Own, "EyeSmile")], true));
+        assert_eq!(comes(Fondness::Plain), (vec![(Own, "SlowNod")], true));
+        assert_eq!(comes(Fondness::Apart), (vec![(Own, "SlowNod")], false));
+
+        let glimpses = |fondness| {
+            let mut play = Play::alone(1);
+            play.scene.actors[0].fondness = fondness;
+            play.goes_on(3_600_000).iter().filter(|(_, motion)| *motion == "EyeSmile").count()
+        };
+        assert!((2..15).contains(&glimpses(Fondness::Close)));
+        assert_eq!(glimpses(Fondness::Plain), 0);
+    }
+
+    #[test]
+    fn where_they_sit_tells_how_they_get_along() {
+        let gap = |bond| {
+            let mut play = Play::pair(1, None);
+            play.scene.actors[1].bond = bond;
+            play.goes_on(5000);
+            play.director.shift(Own, play.now()).0 - play.director.shift(Guest, play.now()).0
+        };
+        assert_eq!([Bond::Close, Bond::Plain, Bond::Distant].map(gap), [-2.0 * NEARER, 0.0, 2.0 * NEARER]);
+        // After a quarrel they do not even look at each other.
+        let distant = |mascot| {
+            let mut play = Play::pair(mascot, None);
+            play.scene.actors[1].bond = Bond::Distant;
+            play
+        };
+        let mut play = find(distant, |play| play.director.room.is_cross());
+        assert!(play.heard.last().is_some_and(|(_, line)| *line == "ふん"), "{:?}", play.heard);
+        play.goes_on(10_000);
+        for _ in 0..1000 {
+            play.goes_on(1000);
+            assert!(play.yaw(Own) >= 0.0 && play.yaw(Guest) <= 0.0);
+        }
+        let sorry = |mascot| {
+            let mut play = Play::pair(mascot, Some(Entrance::VisitAgain));
+            play.scene.actors[1].bond = Bond::MadeUp;
+            play
+        };
+        find(sorry, |play| play.heard.contains(&(Guest, "このまえは、ごめん")));
     }
 
     #[test]

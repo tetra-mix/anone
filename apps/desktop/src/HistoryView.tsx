@@ -1,7 +1,7 @@
-import type { Turn } from '@anone/contracts'
+import { CONVERSATION_MS, type Turn } from '@anone/contracts'
 import { useLayoutEffect, useRef } from 'react'
 import { type Snapshot, host, useAction, useHost } from './host.ts'
-import { Name, PinIcon, Problem, useEscape } from './ui.tsx'
+import { Name, PinIcon, Problem, useEscape, whoHears } from './ui.tsx'
 
 const SAID = 'w-fit max-w-[85%] rounded-xl px-3.5 py-2 break-words whitespace-pre-wrap'
 
@@ -33,7 +33,7 @@ export function History({ snapshot, mascotId }: { snapshot: Snapshot; mascotId: 
         turns={turns}
         opening={
           <>
-            <p className="text-xs">{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</p>
+            <p className="text-xs">{whoHears(visit ?? state.me)}</p>
             {visit?.note && (
               <p className={`${SAID} bg-panel`}>
                 {visit.ownerName}から「{visit.note}」
@@ -50,6 +50,23 @@ export function History({ snapshot, mascotId }: { snapshot: Snapshot; mascotId: 
         }
       />
     </main>
+  )
+}
+
+/** Whether the conversation ends here, as far as anyone knows by now. */
+const isLast = (turns: Turn[], i: number) => i + 1 === turns.length || turns[i + 1]!.at - turns[i]!.at >= CONVERSATION_MS
+
+/** For the whole conversation above it. It cannot be taken back. */
+function Secret({ turn }: { turn: Turn }) {
+  const { busy, error, run } = useAction()
+  if (turn.secret) return <p className="text-right text-xs">ないしょ</p>
+  return (
+    <>
+      <button type="button" className="ml-auto block text-xs underline" disabled={busy} onClick={() => run(() => host.keepSecret(turn.id))}>
+        ないしょにする
+      </button>
+      <Problem text={error} />
+    </>
   )
 }
 
@@ -81,7 +98,7 @@ function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) 
       }}
     >
       {opening}
-      {turns.map((turn) => (
+      {turns.map((turn, i) => (
         <div key={turn.id} className="space-y-2">
           <p className={`${SAID} ml-auto bg-ink text-paper`}>
             {turn.prompt}
@@ -92,6 +109,7 @@ function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) 
           >
             {turn.status === 'failed' ? '返事できなかった…' : turn.answer || '…'}
           </p>
+          {isLast(turns, i) && <Secret turn={turn} />}
         </div>
       ))}
     </div>

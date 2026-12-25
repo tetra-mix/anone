@@ -9,7 +9,7 @@ const nature = {
   shifts: { extraversion: 0, openness: 0, agreeableness: 0, neuroticism: 0, conscientiousness: 0 },
   habits: [],
 }
-const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null, nature, restUntil: null }
+const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null, nature, fondness: 'plain' as const, loose: false, restUntil: null }
 export const aki: Friend = { userId: id(3), name: 'アキ', mascotId: id(4), mascotName: 'ミモ', receive: 'auto', note: null }
 
 /** ミモ is with me. */
@@ -26,6 +26,9 @@ export const coming: Visit = {
   state: 'active',
   note: '紙飛行機の続き、気になってるんだって',
   deadline: now + 24 * MINUTE,
+  loose: true,
+  bond: 'close',
+  reply: null,
   called: null,
   reason: null,
   pin: null,
@@ -43,6 +46,7 @@ export const going: Visit = {
   hostName: aki.name,
   note: null,
   deadline: null,
+  bond: null,
 }
 
 export const pin: Memory = {
@@ -65,6 +69,7 @@ export const state: State = {
   friends: [aki],
   visits: [going],
   memories: [pin, { ...pin, visitId: id(21), pin: 'coffee', worn: false }],
+  tales: [],
 }
 
 const turn = (n: number, mascotId: string, prompt: string, answer: string) => ({
@@ -73,7 +78,8 @@ const turn = (n: number, mascotId: string, prompt: string, answer: string) => ({
   prompt,
   answer,
   status: 'done' as const,
-  at: now,
+  secret: n === 31,
+  at: now + (n - 31) * 60 * MINUTE,
 })
 
 export const snapshot: Snapshot = {

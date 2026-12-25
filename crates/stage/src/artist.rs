@@ -65,6 +65,11 @@ impl Artist {
         self.director.deeds()
     }
 
+    /// What the own mascot has told since the last call.
+    pub fn told(&mut self) -> Vec<(uuid::Uuid, anone_core::types::TaleKind)> {
+        self.director.told()
+    }
+
     /// The person has begun to work, or has their hands free again.
     pub fn set_hushed(&mut self, hushed: bool) {
         self.director.set_hushed(hushed, Instant::now());
@@ -76,7 +81,7 @@ impl Artist {
     }
 
     /// What a mascot says, other than an answer to the person alone.
-    pub fn line(&self) -> Option<(Place, &'static str)> {
+    pub fn line(&self) -> Option<(Place, std::borrow::Cow<'static, str>)> {
         self.director.line().filter(|_| !self.has_given_up())
     }
 

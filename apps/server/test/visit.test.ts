@@ -14,6 +14,11 @@ const trip = (over: Partial<Trip> = {}): Trip => ({
   ownerName: 'アキ',
   hostId: 'b',
   hostName: 'レン',
+  hostMascotId: 'n',
+  hostMascotName: 'ポポ',
+  bond: 'plain',
+  reply: null,
+  epochs: [],
   state: 'preparing',
   note: null,
   deadline: NOW + PREPARE_MS,
@@ -110,8 +115,8 @@ test('a visit has one pin, and the owner does not see it before the mascot is ba
   const given = step(inState.active, { type: 'give', by: 'host', pin: 'star' }, world)!
   expect(step(given, { type: 'give', by: 'host', pin: 'star' }, world)).toBe(given)
   expect(step(given, { type: 'give', by: 'host', pin: 'leaf' }, world)).toBeNull()
-  expect(viewFor('host', given).pin).toBe('star')
-  expect(viewFor('owner', given).pin).toBeNull()
-  expect(viewFor('owner', { ...given, state: 'closed' }).pin).toBe('star')
-  expect(viewFor('owner', { ...given, state: 'closed', reason: 'dismissed' }).reason).toBe('went_home')
+  expect(viewFor('host', given, false).pin).toBe('star')
+  expect(viewFor('owner', given, false).pin).toBeNull()
+  expect(viewFor('owner', { ...given, state: 'closed' }, false).pin).toBe('star')
+  expect(viewFor('owner', { ...given, state: 'closed', reason: 'dismissed' }, false).reason).toBe('went_home')
 })

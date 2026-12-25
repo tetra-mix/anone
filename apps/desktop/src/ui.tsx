@@ -53,7 +53,7 @@ export const Problem = ({ text }: { text: string | null }) =>
 export const Guests = () => (
   <ul className="list-disc space-y-1 pl-5 text-sm">
     <li>友達の子は、突然遊びに来ます</li>
-    <li>ここで見たことを、家で話す子もいます</li>
+    <li>ここで見聞きしたことを、家で話す子もいます</li>
   </ul>
 )
 
@@ -111,3 +111,7 @@ export function useEscape(action: () => void) {
     return () => window.removeEventListener('keydown', onKey)
   }, [action])
 }
+
+/** Whom the mascot tells what is said to it. To be read before anything is said. */
+export const whoHears = ({ loose, mascotName }: { loose: boolean; mascotName: string }) =>
+  loose ? `${mascotName}は口が軽いです。「ないしょ」は守ります` : `${mascotName}は、聞いたことを誰にも話しません`

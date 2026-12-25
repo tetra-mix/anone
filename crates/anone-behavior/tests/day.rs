@@ -3,7 +3,7 @@
 use anone_behavior::*;
 use anone_core::{
     Place::{self, Guest, Own},
-    types::{Habit, Nature, Shifts},
+    types::{Bond, Deed, Fondness, Habit, Nature, Shifts},
 };
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -344,6 +344,71 @@ fn some_walk_before_they_rest_and_some_are_slow_to_wake() {
         }
     }
     assert!(walkers > 0 && sleepers > 0, "{walkers} walk, {sleepers} are slow");
+}
+
+#[test]
+fn friends_are_together_more_than_those_who_do_not_get_along() {
+    let together = |bond| {
+        let (mut beside, mut talks, mut plays) = (0, 0, 0);
+        for mascot in 1..=MANY {
+            let mut day = Day::pair(mascot);
+            day.room.set_ties(bond, Fondness::Plain);
+            for _ in 0..1800 {
+                day.step();
+                beside += usize::from(day.room.mind(Own).unwrap().activity() == Activity::Beside);
+            }
+            talks += day.openings().len();
+            plays += day.count(|act| matches!(act, Act::Hop(_) | Act::Chase(_)));
+        }
+        [beside, talks, plays]
+    };
+    let [close, plain, distant] = [Bond::Close, Bond::Plain, Bond::Distant].map(together);
+    for i in 0..3 {
+        assert!(close[i] > plain[i] && plain[i] > distant[i], "{close:?} {plain:?} {distant:?}");
+    }
+    assert!(distant[1] > 0, "they still talk");
+}
+
+#[test]
+fn a_quarrel_is_rare_and_ends_the_talking_for_this_visit() {
+    let quarrel = |act: &Act| matches!(act, Act::Says(_, Subject::Topic(Topic::Quarrel { .. }), 0));
+    let mut quarrels = 0;
+    for mascot in 1..=400 {
+        let mut day = Day::pair(mascot);
+        day.room.set_ties(Bond::Distant, Fondness::Plain);
+        day.until(seconds(3600));
+        let Some(at) = day.acts.iter().find(|(_, act)| quarrel(act)).map(|(at, _)| *at) else {
+            assert!(!day.room.is_cross());
+            continue;
+        };
+        quarrels += 1;
+        assert!(day.room.is_cross());
+        let after = day.acts.iter().filter(|(when, _)| *when > at + seconds(15)).map(|(_, act)| act);
+        let is_together =
+            |act: &&Act| matches!(act, Act::Says(..) | Act::Invites(_) | Act::Begins(_, Activity::Beside));
+        let after: Vec<_> = after.filter(is_together).collect();
+        assert!(after.is_empty(), "{at:?} {after:?}");
+        let deeds = day.room.deeds();
+        assert_eq!(deeds.iter().filter(|(_, deed)| *deed == Deed::Quarrel).count(), 2, "it is one for both");
+        // The next guest has nothing to do with it.
+        day.room.set(Guest, Some((Uuid::from_u128(5), &Nature::default())));
+        assert!(!day.room.is_cross());
+    }
+    assert!((4..80).contains(&quarrels), "{quarrels} of 400 in an hour");
+}
+
+#[test]
+fn a_guest_sees_once_that_someone_sleeps_or_works() {
+    let mut day = Day::pair(1);
+    day.around.is_hushed = true;
+    day.until(seconds(4 * 60));
+    assert!(day.room.deeds().iter().all(|(_, deed)| *deed != Deed::Busy), "not for a moment");
+    day.until(seconds(3 * 3600));
+    let guest = Uuid::from_u128(104_729);
+    let mut seen: Vec<_> = day.room.deeds();
+    seen.retain(|(_, deed)| matches!(deed, Deed::Busy | Deed::Nap));
+    seen.sort_by_key(|(_, deed)| *deed == Deed::Nap);
+    assert_eq!(seen, [(guest, Deed::Busy), (guest, Deed::Nap)]);
 }
 
 #[test]

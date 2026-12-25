@@ -26,6 +26,7 @@ enum Input {
     ForgetTurns(Uuid),
     Attend(Uuid),
     Lived(Uuid, Deed),
+    Told(Uuid, TaleKind),
     Stop(oneshot::Sender<()>),
 }
 
@@ -79,6 +80,11 @@ impl Engine {
     /// The person turns to a mascot.
     pub async fn attend(&self, mascot: Uuid) {
         let _ = self.input.send(Input::Attend(mascot)).await;
+    }
+
+    /// The own mascot has told what it had to tell.
+    pub async fn told(&self, visit: Uuid, kind: TaleKind) {
+        let _ = self.input.send(Input::Told(visit, kind)).await;
     }
 
     /// Something has happened to a mascot that is here.
@@ -149,6 +155,7 @@ async fn run(
                 Some(Input::Turn(turn)) => core.turn_changed(turn),
                 Some(Input::ForgetTurns(mascot)) => core.forget_turns(mascot),
                 Some(Input::Lived(mascot, deed)) => core.lived(mascot, deed, clock::now()),
+                Some(Input::Told(visit, kind)) => core.told(visit, kind),
                 Some(Input::Attend(mascot)) => core.attend(mascot, unix_now()),
                 Some(Input::Stop(done)) => {
                     stage.show(&Scene::default());
@@ -183,6 +190,10 @@ async fn ask(api: &Api, job: Job) -> Result<Answer, Error> {
         Job::Lived { mascot, epoch, deeds } => {
             api.lived(mascot, &Lived { epoch, deeds }).await?;
             Answer::Lived
+        }
+        Job::Told { visit, kind } => {
+            api.told(visit, kind).await?;
+            Answer::Told
         }
     })
 }
