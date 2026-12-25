@@ -10,7 +10,7 @@ export function HomeView() {
   if (!snapshot) return <Page>{null}</Page>
   if (snapshot.outdated) return <Page>アプリを更新してください</Page>
   if (snapshot.rejected) return <Rejected />
-  if (!snapshot.signedIn) return <Birth newborn={snapshot.newborn} />
+  if (!snapshot.signedIn) return <Birth newborn={snapshot.newborn} unreadable={snapshot.unreadable} />
   if (!snapshot.state) return <Page>{snapshot.online ? '開いています…' : 'つながるのを待っています…'}</Page>
   return <House snapshot={snapshot} state={snapshot.state} />
 }
@@ -58,6 +58,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
       {!snapshot.saved && (
         <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
+      {snapshot.drawnSimply && <Problem text="3Dの絵を描けないので、仮の絵で出しています。" />}
       {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
       {state.friends.length > 0 && (
         <Section title="おでかけと来客">
@@ -281,19 +282,19 @@ function Words({ label, hint, saved, save, canTakeBack }: WordsProps) {
 
 export function Invites({ first }: { first: boolean }) {
   const [code, setCode] = useState('')
-  const [mine, setMine] = useState<string | null>(null)
+  const [mine, setMine] = useState<{ code: string; expiresAt: number } | null>(null)
   const make = useAction()
   const redeem = useAction()
   return (
     <Card>
       <h3 className="font-medium">{first ? '友達を呼ぼう' : '友達を増やす'}</h3>
-      {mine ? (
+      {mine && Date.now() < mine.expiresAt ? (
         <div className="space-y-1">
-          <Field label="友達に渡すコード" readOnly value={mine} onFocus={(e) => e.target.select()} />
+          <Field label="友達に渡すコード" readOnly value={mine.code} onFocus={(e) => e.target.select()} />
           <p className="text-xs">1人だけ、24時間</p>
         </div>
       ) : (
-        <Button disabled={make.busy} onClick={() => make.run(async () => setMine((await host.createInvite()).code))}>
+        <Button disabled={make.busy} onClick={() => make.run(async () => setMine(await host.createInvite()))}>
           招待コードを作る
         </Button>
       )}

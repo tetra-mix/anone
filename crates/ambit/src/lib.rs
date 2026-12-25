@@ -185,6 +185,8 @@ impl Renderer {
     /// Turns an actor, in degrees to the right of the picture (up to 45) and down (up to 15). It stays so whatever it plays.
     pub fn face(&mut self, actor: u64, yaw: f64, pitch: f64) -> Result {
         let generation = self.generation(actor)?;
+        // Ambit refuses more, and it is better to look a little less far than not to be there.
+        let (yaw, pitch) = (yaw.clamp(-45.0, 45.0), pitch.clamp(-15.0, 15.0));
         check(unsafe { ffi::anr_face(self.context, actor, generation, yaw, pitch) })
     }
 
@@ -192,6 +194,7 @@ impl Renderer {
     /// there at once and stays, on top of whatever it plays, but not under reduced motion.
     pub fn bend(&mut self, actor: u64, roll: f64, stretch: f64) -> Result {
         let generation = self.generation(actor)?;
+        let (roll, stretch) = (roll.clamp(-45.0, 45.0), stretch.clamp(0.7, 1.15));
         check(unsafe { ffi::anr_bend(self.context, actor, generation, roll, stretch) })
     }
 

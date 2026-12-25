@@ -71,6 +71,10 @@ ANONE_PROFILE=ren pnpm dev:desktop:second --features ambit
 pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tauri.ambit.conf.json
 ```
 
+### うまく動かないとき
+
+描画や保存の失敗は、ログに残ります。場所は macOS が `~/Library/Logs/dev.tetra-mix.anone/`、Windows が `%LOCALAPPDATA%\dev.tetra-mix.anone\logs\`、Linux が `~/.local/share/dev.tetra-mix.anone/logs/` です。
+
 ## サーバーを公開する
 
 Cloudflare Workers の `anone`（https://anone.ryouma1128.workers.dev）に出します。`wrangler login` を済ませた PC で実行します。アカウントが複数あるときは、`CLOUDFLARE_ACCOUNT_ID` で選びます。

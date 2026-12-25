@@ -33,6 +33,7 @@ async fn change<T>(app: &App, call: impl AsyncFnOnce(&anone_core::Api) -> Result
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         snapshot,
+        read_again,
         open_home,
         open_history,
         fit_bubble,
@@ -105,6 +106,13 @@ pub fn set_rest(handle: &AppHandle, on: bool) {
 #[tauri::command]
 fn snapshot(app: State<App>) -> Snapshot {
     app.snapshot()
+}
+
+/// Asks the system once more who has signed in here.
+#[tauri::command]
+async fn read_again(handle: AppHandle, app: State<'_, App>) -> Answer {
+    app.open(&handle).await;
+    Ok(())
 }
 
 // Building a window in a command that is not async blocks for good on Windows.

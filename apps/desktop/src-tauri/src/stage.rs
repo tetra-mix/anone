@@ -10,17 +10,17 @@ use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, atomic::Ordering},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::{
     sync::{Notify, mpsc, oneshot},
     time::sleep,
 };
 use uuid::Uuid;
 
-use crate::{App, menu, windows};
+use crate::{App, log, menu, windows};
 
 thread_local! {
     /// Only on the main thread.
@@ -240,7 +240,7 @@ fn on_event(app: &AppHandle, event: Event) {
         }
     };
     if let Err(error) = result {
-        eprintln!("{event:?} came to nothing: {error}");
+        log::note(&format!("{event:?} came to nothing: {error}"));
     }
 }
 
@@ -290,6 +290,14 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         if before.map(|around| around.window) != around.map(|around| around.window) {
             windows::place_bubble(app);
         }
+        if let Some(trouble) = stage.trouble() {
+            log::note(&trouble);
+        }
+        let has_given_up = stage.has_given_up();
+        if app.state::<App>().drawn_simply.swap(has_given_up, Ordering::Relaxed) != has_given_up {
+            log::note(if has_given_up { "the mascots are simple drawings now" } else { "the mascots are drawn again" });
+            let _ = app.emit("snapshot", app.state::<App>().snapshot());
+        }
         let mut deeds = stage.deeds();
         let told = stage.told();
         let (moods, errands) = (stage.moods(), stage.errands_done());
@@ -337,14 +345,20 @@ struct Saved {
 
 /// A file of this profile that lasts from one run of the app to the next.
 pub fn config_file(app: &AppHandle, name: &str) -> Option<PathBuf> {
-    // The profile comes from the environment, and must not lead out of the folder.
-    let profile: String = app.state::<App>().profile.chars().filter(|c| c.is_alphanumeric()).collect();
-    Some(app.path().app_config_dir().ok()?.join(format!("{name}-{profile}.json")))
+    Some(app.path().app_config_dir().ok()?.join(format!("{name}-{}.json", profile(app))))
+}
+
+/// The profile as part of the name of a file. It comes from the environment, and must not lead out of the folder.
+pub fn profile(app: &AppHandle) -> String {
+    app.state::<App>().profile.chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
 pub fn write_config(file: &Path, content: &impl Serialize) -> std::io::Result<()> {
     std::fs::create_dir_all(file.parent().expect("it is in the config folder"))?;
-    std::fs::write(file, serde_json::to_vec(content)?)
+    // Whatever happens meanwhile, one of the two is there as a whole.
+    let new = file.with_extension("new");
+    std::fs::write(&new, serde_json::to_vec(content)?)?;
+    std::fs::rename(new, file)
 }
 
 fn saved(app: &AppHandle) -> Saved {
@@ -357,7 +371,7 @@ fn save(app: &AppHandle, change: impl FnOnce(&mut Saved)) {
     let mut saved = saved(app);
     change(&mut saved);
     if let Err(error) = write_config(&file, &saved) {
-        eprintln!("the place and the settings of the window were not saved: {error}");
+        log::note(&format!("the place and the settings of the window were not saved: {error}"));
     }
 }
 

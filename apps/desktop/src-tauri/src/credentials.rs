@@ -1,38 +1,44 @@
 use anone_core::types::Account;
 use keyring::Entry;
 
+use crate::log;
+
 const SERVICE: &str = "dev.tetra-mix.anone";
 
 /// Keeps the account in the system's store. false: there is none, and it lasts until the app is closed. It is never
 /// written to a plain file.
 pub async fn save(profile: &str, account: &Account) -> bool {
     let secret = serde_json::to_string(account).expect("an account is plain data");
-    with(profile, move |entry| entry.set_password(&secret)).await.is_some()
+    with(profile, move |entry| entry.set_password(&secret)).await.is_ok()
 }
 
-pub async fn load(profile: &str) -> Option<Account> {
-    serde_json::from_str(&with(profile, |entry| entry.get_password()).await?).ok()
+/// The store has failed. There may be an account in it or not.
+pub struct Unreadable;
+
+pub async fn load(profile: &str) -> Result<Option<Account>, Unreadable> {
+    let Some(secret) = with(profile, |entry| entry.get_password()).await? else { return Ok(None) };
+    serde_json::from_str(&secret).map(Some).map_err(|_| Unreadable)
 }
 
 pub async fn forget(profile: &str) {
-    with(profile, |entry| entry.delete_credential()).await;
+    let _ = with(profile, |entry| entry.delete_credential()).await;
 }
 
-/// The store may ask the person for permission, so it gets a thread of its own.
+/// None: there is no such entry. The store may ask the person for permission, so it gets a thread of its own.
 async fn with<T: Send + 'static>(
     profile: &str,
     action: impl FnOnce(&Entry) -> keyring::Result<T> + Send + 'static,
-) -> Option<T> {
+) -> Result<Option<T>, Unreadable> {
     let profile = profile.to_owned();
     tauri::async_runtime::spawn_blocking(move || match Entry::new(SERVICE, &profile).and_then(|e| action(&e)) {
-        Ok(value) => Some(value),
-        Err(keyring::Error::NoEntry) => None,
+        Ok(value) => Ok(Some(value)),
+        Err(keyring::Error::NoEntry) => Ok(None),
         Err(error) => {
-            eprintln!("the credential store failed: {error}");
-            None
+            // Only its kind: some errors have the secret in them.
+            log::note(&format!("the credential store failed: {error}"));
+            Err(Unreadable)
         }
     })
     .await
-    .ok()
-    .flatten()
+    .unwrap_or(Err(Unreadable))
 }
