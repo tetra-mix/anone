@@ -144,6 +144,7 @@ impl Mind {
             topic: None,
             dice: Dice::new(mascot, 1),
         };
+        mind.begin(Activity::Daydream);
         mind.review_later();
         mind
     }

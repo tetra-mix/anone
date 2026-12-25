@@ -494,8 +494,8 @@ impl Director {
             (Some(Toward::Person), _) => (0.0, 0.0),
             (Some(Toward::Other), _) => (TALK * inward(place), 0.0),
             (None, Activity::Rest) => (12.0 * mind.side(), 4.0),
-            (None, Activity::Daydream) => (10.0 * mind.side(), -6.0),
             // Never quite to the front, or it would seem to watch the person.
+            (None, Activity::Daydream) => ((10.0 + 8.0 * mind.side().abs()).copysign(mind.side()), -8.0),
             (None, Activity::Watch | Activity::Wander) => {
                 ((16.0 + (WATCH - 16.0) * mind.side().abs()).copysign(mind.side()), 3.0)
             }
