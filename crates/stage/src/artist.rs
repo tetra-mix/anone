@@ -67,6 +67,16 @@ impl Artist {
         self.director.deeds()
     }
 
+    /// How they feel by now, once in a while.
+    pub fn moods(&mut self) -> Vec<(uuid::Uuid, anone_core::types::Mood)> {
+        self.director.moods()
+    }
+
+    /// Who has done what it had in mind since the last call, or could not.
+    pub fn errands_done(&mut self) -> Vec<(uuid::Uuid, anone_core::types::ErrandDone)> {
+        self.director.errands_done()
+    }
+
     /// What the own mascot has told since the last call.
     pub fn told(&mut self) -> Vec<(uuid::Uuid, anone_core::types::TaleKind)> {
         self.director.told()

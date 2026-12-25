@@ -78,6 +78,11 @@ impl Api {
         self.call(Method::PUT, &format!("/v1/friends/{friend}/note"), json!({ "note": note })).await
     }
 
+    /// Whether mascots recall earlier conversations with this person.
+    pub async fn remember(&self, on: bool) -> Result<(), Error> {
+        self.call(Method::PUT, "/v1/remembers", json!({ "on": on })).await
+    }
+
     /// Whether mascots may come today.
     pub async fn rest(&self, on: bool) -> Result<(), Error> {
         self.call(Method::PUT, "/v1/rest", json!({ "on": on })).await

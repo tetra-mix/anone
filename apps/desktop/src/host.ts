@@ -55,6 +55,7 @@ export const host = {
   setReply: (mascot: string, visit: string, note: string) => invoke<void>('set_reply', { mascot, visit, note }),
   keepSecret: (turn: string) => invoke<void>('keep_secret', { turn }),
   rest: (on: boolean) => invoke<void>('rest', { on }),
+  remember: (on: boolean) => invoke<void>('remember', { on }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
   setWorn: (visit: string, worn: boolean) => invoke<void>('set_worn', { visit, worn }),
   wardrobe: () => invoke<Wardrobe | null>('wardrobe'),
