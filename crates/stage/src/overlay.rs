@@ -30,15 +30,19 @@ pub fn box_of(place: Place) -> (f64, f64) {
     (box_left(place), box_left(place) + BOX_WIDTH)
 }
 
-/// Around everything, so that it stands out from whatever is behind the window.
-const OUTLINE: f64 = 2.0;
+/// Around a surface, for a wall behind the window that has the same color.
+const EDGE: f64 = 1.0;
+/// The corners of a surface.
+const ROUND: f64 = 12.0;
 const LABEL_HEIGHT: f64 = 22.0;
 const LABEL_TOP: f64 = SIZE.1 - LABEL_HEIGHT - 4.0;
 const MARGIN: f64 = 8.0;
+/// The room of a dot before a text.
+const DOT: f64 = 14.0;
 
 /// Where the point of a bubble is, just above the head, and how a bubble is written.
 const SPEECH_TIP: f64 = 124.0;
-const SPEECH_TAIL: f64 = 10.0;
+const SPEECH_TAIL: f64 = 8.0;
 const SPEECH_FONT: f64 = 14.0;
 const SPEECH_ROW: f64 = 21.0;
 const SPEECH_ROWS: usize = 4;
@@ -114,7 +118,7 @@ impl Painter {
     fn parse(&self, content: &str) -> Tree {
         let (width, height) = SIZE;
         let svg = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="{FONTS}" font-weight="700">{content}</svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="{FONTS}" font-weight="500">{content}</svg>"#
         );
         let resolvers = Resolvers { font: &self.fonts, ..Default::default() };
         Tree::from_str(&svg, &self.options, &resolvers).expect("all text in it is escaped")
@@ -215,14 +219,16 @@ impl<'a> Sheet<'a> {
             None => actor.name.clone(),
         };
         // The pin hangs on the name, because the mascot moves and this picture does not.
-        let room = if actor.pin.is_some() { 16.0 } else { 0.0 };
-        let (label, _) = self.label(&name, left + (BOX_WIDTH + room) / 2.0, BOX_WIDTH - room, self.color(actor.place));
+        let room = if actor.pin.is_some() { 20.0 } else { 0.0 };
+        // It hangs where the dot would be.
+        let dot = actor.pin.is_none().then(|| self.color(actor.place));
+        let (label, _) = self.label(&name, left + (BOX_WIDTH + room) / 2.0, BOX_WIDTH - room, dot);
         if let Some(pin) = actor.pin {
-            let (x, y) = (label - 6.0, LABEL_TOP + LABEL_HEIGHT / 2.0);
+            let (x, y) = (label - 8.0, LABEL_TOP + LABEL_HEIGHT / 2.0);
             let Theme { ink, gift, .. } = &self.painter.theme;
             let shape = pin_shape(pin);
             self.add(format_args!(
-                r#"<circle cx="{x}" cy="{y}" r="15" fill="{gift}" stroke="{ink}" stroke-width="{OUTLINE}"/>
+                r#"<circle cx="{x}" cy="{y}" r="14" fill="{gift}"/>
                 <g transform="translate({} {})" fill="{ink}" stroke="{gift}" stroke-width="1.5" stroke-linejoin="round">{shape}</g>"#,
                 x - 12.0,
                 y - 12.0,
@@ -254,27 +260,38 @@ impl<'a> Sheet<'a> {
         self.add(format_args!("</g>"));
     }
 
-    /// A small line of text at the bottom, around `center` but inside the window. Says where it begins and how wide it is.
-    fn label(&mut self, text: &str, center: f64, room: f64, fill: &str) -> (f64, f64) {
+    /// A small line of text at the bottom, with a dot in the color of the mascot, around `center` but inside the window. Says where it begins and how wide it is.
+    fn label(&mut self, text: &str, center: f64, room: f64, dot: Option<&str>) -> (f64, f64) {
         const FONT: f64 = 12.0;
-        const PADDING: f64 = 12.0;
-        let text = self.painter.wrap(text, FONT, room - 2.0 * PADDING, 1).concat();
-        let width = self.painter.width(&text, FONT) + 2.0 * PADDING;
+        const PADDING: f64 = 10.0;
+        let text = self.painter.wrap(text, FONT, room - DOT - 2.0 * PADDING, 1).concat();
+        let before = if dot.is_some() { DOT } else { 0.0 };
+        let width = self.painter.width(&text, FONT) + before + 2.0 * PADDING;
         let left = (center - width / 2.0).min(SIZE.0 - MARGIN - width);
-        let Theme { on_name, name_edge, .. } = &self.painter.theme;
-        self.add(format_args!(
-            r#"<rect x="{left}" y="{LABEL_TOP}" width="{width}" height="{LABEL_HEIGHT}" rx="{}" fill="{fill}" stroke="{name_edge}" stroke-width="{OUTLINE}"/>"#,
-            LABEL_HEIGHT / 2.0
-        ));
-        self.text(&text, left + width / 2.0, LABEL_TOP + 15.4, FONT, "middle", on_name);
+        self.surface(left, LABEL_TOP, width, LABEL_HEIGHT, 7.0);
+        if let Some(color) = dot {
+            self.dot(left + PADDING, LABEL_TOP + LABEL_HEIGHT / 2.0, color);
+        }
+        self.text(&text, left + PADDING + before, LABEL_TOP + 15.4, FONT, &self.painter.theme.on_write);
         (left, width)
     }
 
-    fn text(&mut self, text: &str, x: f64, y: f64, size: f64, anchor: &str, fill: &str) {
-        let text = escape(text);
+    /// What the app itself says is on this.
+    fn surface(&mut self, x: f64, y: f64, width: f64, height: f64, round: f64) {
+        let Theme { write, write_edge, .. } = &self.painter.theme;
         self.add(format_args!(
-            r#"<text x="{x}" y="{y}" font-size="{size}" text-anchor="{anchor}" fill="{fill}">{text}</text>"#
+            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{round}" fill="{write}" stroke="{write_edge}" stroke-width="{EDGE}"/>"#
         ));
+    }
+
+    /// At the left of a text.
+    fn dot(&mut self, x: f64, y: f64, color: &str) {
+        self.add(format_args!(r#"<circle cx="{}" cy="{y}" r="4" fill="{color}"/>"#, x + 4.0));
+    }
+
+    fn text(&mut self, text: &str, x: f64, y: f64, size: f64, fill: &str) {
+        let text = escape(text);
+        self.add(format_args!(r#"<text x="{x}" y="{y}" font-size="{size}" fill="{fill}">{text}</text>"#));
     }
 
     fn cushion(&mut self, cushion: &Cushion, now: i64) {
@@ -283,11 +300,11 @@ impl<'a> Sheet<'a> {
             None => "移動中".into(),
         };
         let center = box_left(Place::Own) + BOX_WIDTH / 2.0;
-        let (left, width) = self.label(&text, center, SIZE.0 - 2.0 * MARGIN, self.color(Place::Own));
+        let (left, width) = self.label(&text, center, SIZE.0 - 2.0 * MARGIN, None);
         let (x, y) = (center - 32.0, LABEL_TOP - 34.0);
         let Theme { ink, own, .. } = &self.painter.theme;
         self.add(format_args!(
-            r#"<g transform="translate({x} {y})" stroke="{ink}" stroke-width="{OUTLINE}"><path d="M2 14v5c0 14 60 14 60 0v-5" fill="{own}"/>
+            r#"<g transform="translate({x} {y})"><path d="M2 14v6c0 13 60 13 60 0v-6Z" fill="{own}"/><path d="M2 14v6c0 13 60 13 60 0v-6Z" fill="{ink}" opacity=".3"/>
             <ellipse cx="32" cy="14" rx="30" ry="10" fill="{own}"/><circle cx="32" cy="14" r="2" fill="{ink}"/></g>"#
         ));
         self.hit(x, y, 64.0, 34.0, Target::Home);
@@ -308,27 +325,14 @@ impl<'a> Sheet<'a> {
             Place::Own => (&theme.say_own, &theme.say_own_edge),
             Place::Guest => (&theme.say_guest, &theme.say_guest_edge),
         };
-        // One outline, so that no line is between the bubble and its tail.
+        let (l, r, t, b) = (left + ROUND, right - ROUND, top + ROUND, bottom - ROUND);
+        let (from, to) = (tip + 7.0, tip - 7.0);
+        // One path, so that no line is between the bubble and its tail.
         self.add(format_args!(
-            r##"<path d="M{0} {top}H{1}a16 16 0 0 1 16 16V{2}a16 16 0 0 1-16 16H{3}Q{4} {5} {tip} {SPEECH_TIP}Q{6} {5} {6} {bottom}H{0}a16 16 0 0 1-16-16V{7}a16 16 0 0 1 16-16Z" fill="{fill}" stroke="{edge}" stroke-width="{OUTLINE}"/>"##,
-            left + 16.0,
-            right - 16.0,
-            bottom - 16.0,
-            tip + 9.0,
-            tip + 5.0,
-            bottom + 6.0,
-            tip - 5.0,
-            top + 16.0,
+            r##"<path d="M{l} {top}H{r}A{ROUND} {ROUND} 0 0 1 {right} {t}V{b}A{ROUND} {ROUND} 0 0 1 {r} {bottom}H{from}L{tip} {SPEECH_TIP}L{to} {bottom}H{l}A{ROUND} {ROUND} 0 0 1 {left} {b}V{t}A{ROUND} {ROUND} 0 0 1 {l} {top}Z" fill="{fill}" stroke="{edge}" stroke-width="{EDGE}"/>"##,
         ));
         for (row, line) in lines.iter().enumerate() {
-            self.text(
-                line,
-                left + SPEECH_PADDING,
-                top + 23.0 + row as f64 * SPEECH_ROW,
-                SPEECH_FONT,
-                "start",
-                &theme.on_say,
-            );
+            self.text(line, left + SPEECH_PADDING, top + 23.0 + row as f64 * SPEECH_ROW, SPEECH_FONT, &theme.on_say);
         }
         if let Some(mascot) = answers {
             self.hit(left, top, width, height, Target::Mascot(mascot));
@@ -343,16 +347,15 @@ impl<'a> Sheet<'a> {
             Notice::WantsToCome { owner_name, mascot_name } => format!("{owner_name}の{mascot_name}が来たいって"),
             Notice::Invited { host_name } => format!("{host_name}が「おいでよ」って"),
         };
-        let lines = self.painter.wrap(&text, FONT, 300.0 - 2.0 * PADDING, 2);
+        let lines = self.painter.wrap(&text, FONT, 300.0 - DOT - 2.0 * PADDING, 2);
         let widest = lines.iter().map(|line| self.painter.width(line, FONT)).fold(0.0, f64::max);
-        let (width, height) = (widest + 2.0 * PADDING, lines.len() as f64 * ROW + 16.0);
+        let (width, height) = (widest + DOT + 2.0 * PADDING, lines.len() as f64 * ROW + 16.0);
         let (left, top) = (SIZE.0 - MARGIN - width, 54.0);
-        let Theme { ink, gift, .. } = &self.painter.theme;
-        self.add(format_args!(
-            r#"<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="18" fill="{gift}" stroke="{ink}" stroke-width="{OUTLINE}"/>"#
-        ));
+        let Theme { gift, on_write, .. } = &self.painter.theme;
+        self.surface(left, top, width, height, ROUND);
+        self.dot(left + PADDING, top + 8.0 + ROW / 2.0, gift);
         for (row, line) in lines.iter().enumerate() {
-            self.text(line, left + PADDING, top + 23.5 + row as f64 * ROW, FONT, "start", ink);
+            self.text(line, left + PADDING + DOT, top + 23.5 + row as f64 * ROW, FONT, on_write);
         }
         // It may lie on a mascot, and is in front there.
         self.hits.insert(0, Hit { x: left, y: top, width, height, target: Target::Home });

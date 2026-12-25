@@ -7,13 +7,14 @@ pub struct Theme {
     pub own: String,
     pub guest: String,
     pub gift: String,
-    pub on_name: String,
-    pub name_edge: String,
     pub say_own: String,
     pub say_own_edge: String,
     pub say_guest: String,
     pub say_guest_edge: String,
     pub on_say: String,
+    pub write: String,
+    pub write_edge: String,
+    pub on_write: String,
 }
 
 impl Theme {
@@ -28,13 +29,14 @@ impl Theme {
             own: color("own"),
             guest: color("guest"),
             gift: color("gift"),
-            on_name: color("on-name"),
-            name_edge: color("name-edge"),
             say_own: color("say-own"),
             say_own_edge: color("say-own-edge"),
             say_guest: color("say-guest"),
             say_guest_edge: color("say-guest-edge"),
             on_say: color("on-say"),
+            write: color("write"),
+            write_edge: color("write-edge"),
+            on_write: color("on-write"),
         }
     }
 }
@@ -67,9 +69,9 @@ mod tests {
         for (text, on) in [
             ("ink", "paper"),
             ("ink", "gift"),
-            ("ink", "chosen"),
-            ("on-name", "own"),
-            ("on-name", "guest"),
+            ("ink", "panel"),
+            ("ink", "own"),
+            ("ink", "guest"),
             ("on-say", "say-own"),
             ("on-say", "say-guest"),
             ("on-write", "write"),

@@ -15,18 +15,18 @@ body {
   @apply overflow-hidden font-sans text-[15px] leading-[1.55] text-ink;
 }
 :focus-visible {
-  outline: 3px solid var(--color-own);
+  outline: 2px solid var(--color-own);
   outline-offset: 2px;
 }
 
-/* The bubble the person writes in. It has the outline and the tail of those that crates/stage draws. */
+/* The bubble the person writes in. It has the shape of those that crates/stage draws. */
 .bubble {
-  --tail: 10px;
+  --tail: 8px;
   position: relative;
   padding: 10px 12px 10px 15px;
-  border: 2px solid var(--color-write-edge);
-  border-radius: 16px;
-  @apply bg-write text-[14px] font-bold text-on-write;
+  border: 1px solid var(--color-write-edge);
+  border-radius: 12px;
+  @apply bg-write text-[14px] text-on-write;
 }
 .bubble::after {
   content: '';
@@ -34,14 +34,14 @@ body {
   width: 12px;
   height: 12px;
   border: solid var(--color-write-edge);
-  border-width: 2px 2px 0 0;
+  border-width: 1px 1px 0 0;
   background: inherit;
 }
 .bubble-above {
   margin-top: var(--tail);
 }
 .bubble-above::after {
-  top: -8px;
+  top: -7px;
   left: calc(var(--at) - 8px);
   rotate: -45deg;
 }
@@ -49,7 +49,7 @@ body {
   margin-right: var(--tail);
 }
 .bubble-right::after {
-  right: -8px;
+  right: -7px;
   bottom: 16px;
   rotate: 45deg;
 }
@@ -57,7 +57,7 @@ body {
   margin-left: var(--tail);
 }
 .bubble-left::after {
-  left: -8px;
+  left: -7px;
   bottom: 16px;
   rotate: -135deg;
 }

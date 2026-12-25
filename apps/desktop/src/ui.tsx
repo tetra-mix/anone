@@ -2,11 +2,11 @@ import type { Pin } from '@anone/contracts'
 import { type ComponentProps, useEffect, useState } from 'react'
 
 export function Button({ primary, className = '', ...props }: ComponentProps<'button'> & { primary?: boolean }) {
-  const look = primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-paper text-ink hover:bg-chosen'
+  const look = primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-ink/8 hover:bg-ink/15'
   return (
     <button
       type="button"
-      className={`min-h-11 rounded-full border-2 border-ink px-5 text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-50 ${look} ${className}`}
+      className={`min-h-10 rounded-lg px-4 text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${look} ${className}`}
       {...props}
     />
   )
@@ -15,9 +15,9 @@ export function Button({ primary, className = '', ...props }: ComponentProps<'bu
 export function Field({ label, hint, ...props }: ComponentProps<'input'> & { label: string; hint?: string }) {
   return (
     <label className="block">
-      <span className="text-sm font-bold">{label}</span>
+      <span className="text-sm">{label}</span>
       <input
-        className="mt-1 block min-h-11 w-full rounded-xl border-2 border-ink bg-paper px-3"
+        className="mt-1 block min-h-11 w-full rounded-t-lg border-b border-ink bg-ink/6 px-3"
         {...props}
       />
       {hint && <span className="mt-1 block text-xs">{hint}</span>}
@@ -27,7 +27,7 @@ export function Field({ label, hint, ...props }: ComponentProps<'input'> & { lab
 
 export const Problem = ({ text }: { text: string | null }) =>
   text && (
-    <p role="alert" className="rounded-xl border-2 border-ink bg-gift px-3 py-2 text-sm font-bold">
+    <p role="alert" className="rounded-lg bg-gift px-3 py-2 text-sm font-medium">
       {text}
     </p>
   )
@@ -63,15 +63,18 @@ const PIN_SHAPES: Record<Pin, React.ReactNode> = {
 }
 
 export const PinIcon = ({ pin, size = 28 }: { pin: Pin; size?: number }) => (
-  <svg width={size} height={size} viewBox="-3 -3 30 30" strokeWidth="1.5" strokeLinejoin="round" role="img" aria-label={PIN_NAMES[pin]}>
-    <circle cx="12" cy="12" r="14" className="fill-gift stroke-ink" strokeWidth="2" />
+  <svg width={size} height={size} viewBox="-2 -2 28 28" strokeWidth="1.5" strokeLinejoin="round" role="img" aria-label={PIN_NAMES[pin]}>
+    <circle cx="12" cy="12" r="14" className="fill-gift" />
     <g className="fill-ink stroke-gift">{PIN_SHAPES[pin]}</g>
   </svg>
 )
 
 /** The name of a mascot, as it is below the mascot on the desktop. */
 export const Name = ({ guest, children }: { guest?: boolean; children: React.ReactNode }) => (
-  <span className={`rounded-full border-2 border-name-edge px-3 py-0.5 font-bold text-on-name ${guest ? 'bg-guest' : 'bg-own'}`}>{children}</span>
+  <span className="whitespace-nowrap">
+    <span className={`mr-1.5 inline-block size-2.5 rounded-full ${guest ? 'bg-guest' : 'bg-own'}`} />
+    {children}
+  </span>
 )
 
 /** The time that is left, in words. */

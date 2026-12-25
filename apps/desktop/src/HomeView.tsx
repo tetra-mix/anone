@@ -17,9 +17,9 @@ export function HomeView() {
 export const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
   <main className="h-full overflow-y-auto bg-paper">
     {title && (
-      <header className="flex items-baseline justify-between gap-4 border-b-2 border-head-edge bg-head px-8 py-5 text-on-head">
-        <h1 className="truncate text-3xl font-bold">{title}</h1>
-        {aside && <span className="shrink-0 text-sm font-bold">{aside}</span>}
+      <header className="flex items-baseline justify-between gap-4 bg-head px-8 py-6 text-on-head">
+        <h1 className="truncate text-2xl font-semibold">{title}</h1>
+        {aside && <span className="shrink-0 text-sm">{aside}</span>}
       </header>
     )}
     <div className="mx-auto max-w-xl space-y-8 p-8">{children}</div>
@@ -28,13 +28,13 @@ export const Page = ({ title, aside, children }: { title?: string; aside?: strin
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="space-y-3">
-    <h2 className="text-lg font-bold">{title}</h2>
+    <h2 className="text-sm font-semibold">{title}</h2>
     {children}
   </section>
 )
 
 export const Card = ({ children }: { children: React.ReactNode }) => (
-  <div className="space-y-3 rounded-2xl border-2 border-ink p-4">{children}</div>
+  <div className="space-y-3 rounded-xl bg-panel p-4">{children}</div>
 )
 
 export function Join() {
@@ -160,7 +160,7 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 
   return (
     <Card>
-      <p className="font-bold">
+      <p className="font-medium">
         <Name guest={!isOwner}>{who}</Name>
         {text}
         {(visit.state === 'active' || (visit.state === 'requested' && !undecided)) && <span className="ml-3 inline-block text-sm">{left}</span>}
@@ -208,7 +208,7 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
   const toggle = (next: typeof form) => setForm(form === next ? null : next)
   return (
     <Card>
-      <h3 className="font-bold">
+      <h3 className="font-medium">
         {friend.name}と <Name guest>{friend.mascotName}</Name>
       </h3>
       <div className="flex flex-wrap gap-2">
@@ -226,7 +226,7 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
         <select
           value={friend.receive}
           disabled={busy}
-          className="min-h-11 rounded-xl border-2 border-ink bg-paper px-2"
+          className="min-h-10 rounded-lg bg-ink/8 px-2"
           onChange={(e) => run(() => host.setReceive(friend.userId, e.target.value as ReceiveMode))}
         >
           {Object.entries(RECEIVE).map(([mode, label]) => (
@@ -249,7 +249,7 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
           </div>
         </div>
       ) : (
-        <button type="button" className="text-xs font-bold underline" onClick={() => setForm('leave')}>
+        <button type="button" className="text-xs underline" onClick={() => setForm('leave')}>
           友達をやめる…
         </button>
       )}
@@ -311,7 +311,7 @@ export function Invites({ first }: { first: boolean }) {
   const redeem = useAction()
   return (
     <Card>
-      <h3 className="font-bold">{first ? '友達を呼ぼう' : '友達を増やす'}</h3>
+      <h3 className="font-medium">{first ? '友達を呼ぼう' : '友達を増やす'}</h3>
       {mine ? (
         <div className="space-y-1">
           <Field label="友達に渡すコード" readOnly value={mine} onFocus={(e) => e.target.select()} />
@@ -347,7 +347,7 @@ export function PinCard({ memory }: { memory: Memory }) {
       <div className="flex items-center gap-3">
         <PinIcon pin={memory.pin} size={36} />
         <div className="flex-1">
-          <p className="font-bold">
+          <p className="font-medium">
             {memory.giverName}の{PIN_NAMES[memory.pin]}
           </p>
           <p className="text-xs">

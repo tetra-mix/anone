@@ -51,14 +51,14 @@ export function Dressing({ wardrobe, me, done }: { wardrobe: Wardrobe; me: State
   const colors = wardrobe.colors.filter((color) => (color.slot ?? FACE) === tab)
   return (
     <div className="space-y-6">
-      <div role="tablist" className="sticky top-0 z-10 -mt-3 mb-3 flex flex-wrap gap-2 bg-paper py-3">
+      <div role="tablist" className="sticky top-0 z-10 -mt-3 mb-3 flex flex-wrap gap-1 bg-paper py-3">
         {[...wardrobe.slots, { id: FACE, name: '顔' }].map(({ id, name }) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={tab === id}
-            className="min-h-9 rounded-full border-2 border-ink px-4 text-sm font-bold aria-selected:bg-ink aria-selected:text-paper"
+            className="min-h-9 rounded-lg px-3 text-sm font-medium hover:bg-ink/8 aria-selected:bg-ink aria-selected:text-paper"
             onClick={() => setTab(id)}
           >
             {name}
@@ -74,7 +74,7 @@ export function Dressing({ wardrobe, me, done }: { wardrobe: Wardrobe; me: State
               type="button"
               aria-label={color}
               aria-pressed={look.materials[id]?.color === color}
-              className="size-8 rounded-full border-2 border-ink aria-pressed:ring-4 aria-pressed:ring-own"
+              className="size-7 rounded-full inset-ring inset-ring-ink/15 ring-offset-2 ring-offset-paper aria-pressed:ring-2 aria-pressed:ring-ink"
               style={{ background: color }}
               onClick={() => setLook({ ...look, materials: { ...look.materials, [id]: { color } } })}
             />
@@ -107,7 +107,7 @@ export function Dressing({ wardrobe, me, done }: { wardrobe: Wardrobe; me: State
       </div>
 
       <Problem text={error} />
-      <div className="sticky bottom-0 -mx-8 -mb-8 flex flex-wrap gap-2 border-t-2 border-ink bg-paper px-8 py-4">
+      <div className="sticky bottom-0 -mx-8 -mb-8 flex flex-wrap gap-2 border-t border-ink/12 bg-paper px-8 py-4">
         <Button primary disabled={busy} onClick={async () => (await run(() => host.setLook(me.mascotId, look))) && done()}>
           これにする
         </Button>
@@ -131,7 +131,7 @@ const Choice = ({ name, picture, chosen, choose }: ChoiceProps) => (
   <button
     type="button"
     aria-pressed={chosen}
-    className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl border-2 border-ink/15 p-1.5 text-xs font-bold hover:border-ink aria-pressed:border-ink aria-pressed:bg-chosen"
+    className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg bg-panel p-1.5 text-xs hover:bg-ink/10 aria-pressed:bg-own"
     onClick={choose}
   >
     {picture && <img src={picture} alt="" width={72} height={72} loading="lazy" />}

@@ -16,8 +16,8 @@ import wardrobe from './made/wardrobe.json'
 import { aki, coming, given, going, pin, snapshot, state, visited } from './sample.ts'
 import './style.css'
 
-const OPTIONS = { a: 'A ソーダ', b: 'B フルーツ', c: 'C よふかし' }
-const WALLS = { light: '#e9e4da', dark: '#35424a' }
+const OPTIONS = { ink: '1 すみ', white: '2 しろ', color: '3 いろ' }
+const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
 type Wall = keyof typeof WALLS
 
 const SECTIONS = {
@@ -31,22 +31,22 @@ const SECTIONS = {
 }
 
 function Gallery() {
-  const [option, setOption] = useState<keyof typeof OPTIONS>('a')
-  const [wall, setWall] = useState<Wall>('light')
+  const [option, setOption] = useState<keyof typeof OPTIONS>('ink')
+  const [wall, setWall] = useState<Wall>('photo')
   const choose = (next: typeof option) => {
     document.documentElement.dataset.option = next
     setOption(next)
   }
   return (
     <>
-      <div className="sticky top-0 z-20 border-b-2 border-ink bg-paper">
+      <div className="sticky top-0 z-20 border-b border-ink/12 bg-paper">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-          <h1 className="text-lg font-bold max-sm:sr-only">anoneのUI部品</h1>
-          <Choose name="色の案" all={OPTIONS} now={option} choose={choose} />
+          <h1 className="font-semibold max-sm:sr-only">anoneのUI部品</h1>
+          <Choose name="見せ方の案" all={OPTIONS} now={option} choose={choose} />
         </div>
       </div>
       <main className="mx-auto max-w-6xl space-y-14 px-4 pt-6 pb-20">
-        <nav className="flex flex-wrap gap-x-5 gap-y-1 font-bold underline">
+        <nav className="flex flex-wrap gap-x-5 gap-y-1 underline">
           {Object.entries(SECTIONS).map(([id, name]) => (
             <a key={id} href={`#${id}`} className="py-1">
               {name}
@@ -58,7 +58,7 @@ function Gallery() {
           <Colors key={option} />
         </Section>
 
-        <Section id="desktop" aside={<Choose name="背景" all={{ light: '明るい背景', dark: '暗い背景' }} now={wall} choose={setWall} />}>
+        <Section id="desktop" aside={<Choose name="背景" all={{ light: '白い背景', dark: '黒い背景', photo: '写真のような背景' }} now={wall} choose={setWall} />}>
           <Grid>
             <Desk wall={wall} title="ふだん" drawing="own" own={front} />
             <Desk wall={wall} title="ピンをつけている" drawing="pin" own={front} />
@@ -219,7 +219,7 @@ const Choose = <T extends string>({ name, all, now, choose }: ChooseProps<T>) =>
 const Section = ({ id, aside, children }: { id: keyof typeof SECTIONS; aside?: React.ReactNode; children: React.ReactNode }) => (
   <section id={id} className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-2xl font-bold">{SECTIONS[id]}</h2>
+      <h2 className="text-xl font-semibold">{SECTIONS[id]}</h2>
       {aside}
     </div>
     {children}
@@ -256,7 +256,7 @@ interface DeskProps {
 /** The window of the mascots. The heads are where artist.rs puts them. */
 const Desk = ({ title, wall, drawing, own, guest }: DeskProps) => (
   <Part title={title}>
-    <svg viewBox="0 0 330 280" role="img" aria-label={title} className="block w-full rounded-xl" style={{ background: WALLS[wall] }}>
+    <svg viewBox="0 0 330 280" role="img" aria-label={title} className="block w-full rounded-xl outline outline-ink/12" style={{ background: WALLS[wall] }}>
       {guest && <image href={guest} x="0" y="96" width="166" height="166" />}
       {own && <image href={own} x="164" y="96" width="166" height="166" />}
       <g dangerouslySetInnerHTML={{ __html: drawings[drawing] }} />
@@ -274,7 +274,7 @@ interface WritingProps {
 
 const Writing = ({ title, wall, snapshot, mascotId, side }: WritingProps) => (
   <Part title={title}>
-    <div className="rounded-xl p-6" style={{ background: WALLS[wall] }}>
+    <div className="rounded-xl p-6 outline outline-ink/12" style={{ background: WALLS[wall] }}>
       <Bubble snapshot={snapshot} mascotId={mascotId} tail={{ side, at: 130 }} />
     </div>
   </Part>
@@ -282,20 +282,21 @@ const Writing = ({ title, wall, snapshot, mascotId, side }: WritingProps) => (
 
 const COLORS = {
   paper: '地',
-  ink: '文字と線',
+  ink: '文字と濃い面',
   own: '自分の子',
   guest: '友達の子',
   gift: 'ピンと知らせ',
+  panel: 'まとまり',
 }
 
 function Colors() {
   const values = getComputedStyle(document.documentElement)
   return (
-    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-6">
       {Object.entries(COLORS).map(([name, use]) => (
         <li key={name}>
-          <div className="h-20 rounded-xl border-2 border-ink" style={{ background: `var(--color-${name})` }} />
-          <p className="mt-1.5 font-bold">{use}</p>
+          <div className="h-20 rounded-xl inset-ring inset-ring-ink/15" style={{ background: `var(--color-${name})` }} />
+          <p className="mt-1.5 font-medium">{use}</p>
           <p className="text-sm">{values.getPropertyValue(`--color-${name}`)}</p>
         </li>
       ))}

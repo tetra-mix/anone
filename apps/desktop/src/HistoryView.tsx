@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { type Snapshot, host, useAction, useHost } from './host.ts'
 import { Name, PinIcon, Problem, useEscape } from './ui.tsx'
 
-const SAID = 'w-fit max-w-[85%] rounded-2xl px-4 py-2 font-bold break-words whitespace-pre-wrap'
+const SAID = 'w-fit max-w-[85%] rounded-xl px-3.5 py-2 break-words whitespace-pre-wrap'
 
 const close = () => void host.close()
 
@@ -27,7 +27,7 @@ export function History({ snapshot, mascotId }: { snapshot: Snapshot; mascotId: 
   if (!snapshot.here.includes(mascotId) || !name) return <p className="h-full bg-paper p-4">いまは留守です</p>
   return (
     <main className="flex h-full flex-col bg-paper">
-      <h1 className="border-b-2 border-head-edge bg-head px-4 py-3">
+      <h1 className="bg-head px-4 py-3 font-medium text-on-head">
         <Name guest={!isOwn}>{name}</Name>
       </h1>
       <Lines
@@ -37,12 +37,12 @@ export function History({ snapshot, mascotId }: { snapshot: Snapshot; mascotId: 
           <>
             <p className="text-xs">{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</p>
             {visit?.note && (
-              <p className={`${SAID} border-2 text-on-say ${says}`}>
+              <p className={`${SAID} border text-on-say ${says}`}>
                 {visit.ownerName}から「{visit.note}」
               </p>
             )}
             {worn && (
-              <p className="flex items-center gap-2 text-sm font-bold">
+              <p className="flex items-center gap-2 text-sm">
                 <PinIcon pin={worn.pin} />
                 {worn.giverName}にもらった
               </p>
@@ -59,7 +59,7 @@ function Clear({ mascotId }: { mascotId: string }) {
   const { busy, error, run } = useAction()
   return (
     <>
-      <button type="button" className="text-xs font-bold underline" disabled={busy} onClick={() => run(() => host.clearTurns(mascotId))}>
+      <button type="button" className="text-xs underline" disabled={busy} onClick={() => run(() => host.clearTurns(mascotId))}>
         全部消す
       </button>
       <Problem text={error} />
@@ -90,7 +90,7 @@ function Lines({ turns, says, opening }: { turns: Turn[]; says: string; opening:
           </p>
           <p
             aria-live={turn.status === 'pending' ? 'off' : 'polite'}
-            className={`${SAID} border-2 text-on-say ${says}`}
+            className={`${SAID} border text-on-say ${says}`}
           >
             {turn.status === 'failed' ? '返事できなかった…' : turn.answer || '…'}
           </p>
