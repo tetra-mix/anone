@@ -6,7 +6,7 @@ use crate::{
 use anone_behavior::{Act, Activity, Around, Feeling, Heard, Mind, Room, Temper, Topic, Touch};
 use anone_core::{
     Entrance, Place, Scene,
-    types::{Deed, Habit},
+    types::{Deed, Habit, Look},
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -47,6 +47,8 @@ const LINGERS: Duration = Duration::from_secs(12);
 /// A shy one turns away from someone new, looks, turns away again, and looks.
 const SHY: [(Toward, u64); 5] =
     [(Toward::Away, 4000), (Toward::Other, 1200), (Toward::Away, 5000), (Toward::Other, 1500), (Toward::Away, 6000)];
+/// How long one that is asleep opens its eyes when it gets others. Nobody could choose them otherwise.
+const STIRS: Duration = ms(2500);
 /// From when a mascot opens its eyes for the first time until it sees where it is, and until it asks who is there.
 const WAKES: Duration = ms(1800);
 const ASKS: Duration = ms(5200);
@@ -116,6 +118,9 @@ struct Member {
     cue: Option<u64>,
     /// It has not been called yet, and only sleeps.
     asleep: bool,
+    /// The eyes that someone has given it in its sleep, and until when it opens them to show that.
+    eyes: Option<Eyes>,
+    stirs: Option<Instant>,
     has_pin: bool,
     /// Looks at someone for a moment, whatever else it does. One after the other.
     glances: Vec<Glance>,
@@ -123,6 +128,13 @@ struct Member {
     stroked: Option<Instant>,
     /// Since when it has turned to the other one, because they talk or play.
     engaged: Option<Instant>,
+}
+
+/// The part and the color.
+type Eyes = (Option<String>, Option<String>);
+
+fn eyes(look: &Look) -> Eyes {
+    (look.parts.get("eyes").cloned().flatten(), look.materials.get("iris").map(|iris| iris.color.clone()))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -133,6 +145,9 @@ enum Toward {
     Other,
     Away,
 }
+
+/// Where a mascot looks, one after the other, and for how many milliseconds.
+type Ways = &'static [(Toward, u64)];
 
 #[derive(Clone, Copy)]
 struct Glance {
@@ -201,6 +216,8 @@ impl Director {
                     mascot: a.mascot_id,
                     cue: None,
                     asleep: a.asleep,
+                    eyes: a.look.as_ref().map(eyes),
+                    stirs: None,
                     has_pin: a.pin.is_some(),
                     glances: Vec::new(),
                     stroked: None,
@@ -210,6 +227,11 @@ impl Director {
             }
             if let (Some(member), Some(actor)) = (seat.as_mut(), actor) {
                 member.asleep = actor.asleep;
+                let eyes = actor.look.as_ref().map(eyes);
+                if member.eyes != eyes {
+                    member.eyes = eyes;
+                    member.stirs = Some(now + STIRS);
+                }
             }
             if let (Some(member), Some(cue)) = (seat, actor.and_then(|a| a.cue))
                 && member.cue.replace(cue.id) != Some(cue.id)
@@ -335,7 +357,7 @@ impl Director {
     }
 
     /// Looks here and there, one after the other, for so many milliseconds each.
-    fn glances(&mut self, place: Place, mut from: Instant, ways: &[(Toward, u64)]) {
+    fn glances(&mut self, place: Place, mut from: Instant, ways: Ways) {
         let Some(member) = self.seat(place) else { return };
         member.glances.clear();
         for (toward, time) in ways {
@@ -413,7 +435,7 @@ impl Director {
         let Some(temper) = self.room.mind(place).map(|mind| mind.traits.temper()) else { return };
         use Toward::{Away, Person, Up};
         // What it looks at, and what it does then.
-        let (ways, motions): (&[(Toward, u64)], &[(u64, &str)]) = match temper {
+        let (ways, motions): (Ways, &[(u64, &'static str)]) = match temper {
             Temper::Outgoing => (&[(Person, 20_000)], &[(0, "ComeCloser"), (1900, "PerkLittleHop")]),
             Temper::Reserved => (&[(Person, 1500), (Away, 2200), (Person, 9000)], &[(300, "DoubleBlink")]),
             Temper::Curious => (&[(Up, 1200), (Person, 14_000)], &[(0, "LookAround"), (2200, "CuriousTilt")]),
@@ -625,7 +647,7 @@ impl Director {
     /// Which way a mascot looks, in degrees to the right of the picture and down.
     pub fn face(&self, place: Place) -> (f32, f32) {
         // One that sleeps lets its head hang.
-        let Some(mind) = self.room.mind(place) else { return (6.0, 9.0) };
+        let Some(mind) = self.room.mind(place) else { return if self.dozes(place) { (6.0, 9.0) } else { (0.0, 0.0) } };
         if let Some(trip) = &self.trip {
             return (if trip.goes_right() { AHEAD } else { -AHEAD }, 0.0);
         }
@@ -650,7 +672,8 @@ impl Director {
 
     /// Whether a mascot has its eyes closed.
     pub fn dozes(&self, place: Place) -> bool {
-        self.member(place).is_some_and(|member| member.asleep)
+        let stirs = |member: &Member| member.stirs.is_some_and(|until| self.advanced.is_none_or(|now| now < until));
+        self.member(place).is_some_and(|member| member.asleep && !stirs(member))
             || self.room.mind(place).is_some_and(|mind| mind.activity() == Activity::Rest && !mind.is_offended())
                 && self.regards(place).is_none()
     }
@@ -1080,6 +1103,17 @@ mod tests {
                 play.still = still;
                 play.scene.actors[0].asleep = true;
                 assert_eq!(play.goes_on(600_000), []);
+                let look = |eyes: &str| Look {
+                    version: 2,
+                    character_id: "human-v1".into(),
+                    parts: [("eyes".to_owned(), Some(eyes.to_owned()))].into(),
+                    morphs: Default::default(),
+                    materials: Default::default(),
+                };
+                play.scene.actors[0].look = Some(look("eyes-big@1"));
+                play.goes_on(100);
+                assert!(!play.director.dozes(Own), "it shows its new eyes");
+                play.goes_on(3000);
                 assert!(play.director.dozes(Own) && play.heard.is_empty());
                 assert_eq!(play.x, 1000.0);
 

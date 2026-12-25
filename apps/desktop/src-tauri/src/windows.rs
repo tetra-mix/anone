@@ -21,9 +21,11 @@ pub fn open_home(app: &AppHandle) -> tauri::Result<()> {
         window.unminimize()?;
         return window.set_focus();
     }
+    // While a mascot is made, it is the one to look at, and not the window.
+    let (title, width) = if app.state::<App>().engine().is_some() { ("anoneの家", 620.0) } else { ("anone", 440.0) };
     let window = WebviewWindowBuilder::new(app, "home", WebviewUrl::default())
-        .title("anoneの家")
-        .inner_size(620.0, 640.0)
+        .title(title)
+        .inner_size(width, 640.0)
         .min_inner_size(420.0, 420.0)
         .center()
         .build()?;

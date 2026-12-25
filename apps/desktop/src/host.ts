@@ -8,12 +8,24 @@ export interface Snapshot {
   signedIn: boolean
   /** Whether the system keeps the sign-in after the app is closed. */
   saved: boolean
+  /** The mascot that is not registered yet. */
+  newborn: Newborn | null
   online: boolean
   rejected: boolean
   outdated: boolean
   state: State | null
   here: string[]
   turns: Record<string, Turn[]>
+}
+
+/** See newborn.rs. */
+export interface Newborn {
+  mascotId: string
+  code: string
+  look: Look | null
+  /** Empty until it is called. */
+  name: string
+  awake: boolean
 }
 
 /** What there is to choose from. See wardrobe.rs. */
@@ -31,7 +43,10 @@ export const host = {
   fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),
   chatWith: () => invoke<string | null>('chat_with'),
   close: () => invoke<void>('close_window'),
-  join: (name: string, mascotName: string, code: string) => invoke<void>('join', { name, mascotName, code }),
+  bring: (code: string) => invoke<void>('bring', { code }),
+  dressNewborn: (look: Look) => invoke<void>('dress_newborn', { look }),
+  callNewborn: (name: string) => invoke<void>('call_newborn', { name }),
+  moveIn: (name: string) => invoke<void>('move_in', { name }),
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),
   redeemInvite: (code: string) => invoke<void>('redeem_invite', { code }),
@@ -93,20 +108,20 @@ export const messageOf = (error: unknown) => MESSAGES[String(error)] ?? 'うま�
 /** Runs what a person asked for, once at a time, and keeps what went wrong. */
 export function useAction() {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [code, setCode] = useState<string | null>(null)
   const run = async (action: () => Promise<unknown>) => {
     if (busy) return false
     setBusy(true)
-    setError(null)
+    setCode(null)
     try {
       await action()
       return true
     } catch (e) {
-      setError(messageOf(e))
+      setCode(String(e))
       return false
     } finally {
       setBusy(false)
     }
   }
-  return { busy, error, run }
+  return { busy, error: code && messageOf(code), code, run }
 }

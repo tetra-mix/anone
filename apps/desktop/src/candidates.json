@@ -1,0 +1,329 @@
+[
+  {
+    "id": "mash",
+    "look": {
+      "version": 2,
+      "characterId": "human-v1",
+      "parts": {
+        "hair": "hair-mushroom@1",
+        "eyes": "eyes-oval@1",
+        "brows": "brows-soft@1",
+        "nose": null,
+        "mouth": "mouth-tiny@1",
+        "cheeks": "cheeks-round@1"
+      },
+      "morphs": {
+        "faceWidth": 0.3,
+        "faceLength": 0.2,
+        "jawWidth": 0.1,
+        "chinPoint": 0.3,
+        "cheekFull": 0.4
+      },
+      "materials": {
+        "skin": {
+          "color": "#ffe8dc"
+        },
+        "hair": {
+          "color": "#5a4238"
+        },
+        "brow": {
+          "color": "#5a4238"
+        },
+        "iris": {
+          "color": "#110f10"
+        },
+        "cheek": {
+          "color": "#ff9d97"
+        },
+        "mouth": {
+          "color": "#8a4038"
+        }
+      }
+    }
+  },
+  {
+    "id": "bob",
+    "look": {
+      "version": 2,
+      "characterId": "human-v1",
+      "parts": {
+        "hair": "hair-blunt-bob@1",
+        "eyes": "eyes-oval-lash@1",
+        "brows": "brows-straight@1",
+        "nose": "nose-dot@1",
+        "mouth": "mouth-smile@1",
+        "cheeks": "cheeks-oval@1"
+      },
+      "morphs": {
+        "faceWidth": -0.5,
+        "faceLength": 0.55,
+        "jawWidth": -0.1
+      },
+      "materials": {
+        "skin": {
+          "color": "#ffdecd"
+        },
+        "hair": {
+          "color": "#322d2e"
+        },
+        "brow": {
+          "color": "#322d2e"
+        },
+        "iris": {
+          "color": "#8a5a3c"
+        },
+        "cheek": {
+          "color": "#f58aa8"
+        },
+        "mouth": {
+          "color": "#8a4038"
+        }
+      }
+    }
+  },
+  {
+    "id": "spiky",
+    "look": {
+      "version": 2,
+      "characterId": "human-v1",
+      "parts": {
+        "hair": "hair-spiky@1",
+        "eyes": "eyes-upturned@1",
+        "brows": "brows-thick@1",
+        "nose": "nose-button@1",
+        "mouth": "mouth-fang@1",
+        "cheeks": "cheeks-bandage@1"
+      },
+      "morphs": {},
+      "materials": {
+        "skin": {
+          "color": "#f0c09c"
+        },
+        "hair": {
+          "color": "#c96a30"
+        },
+        "brow": {
+          "color": "#c96a30"
+        },
+        "iris": {
+          "color": "#d18f2e"
+        },
+        "cheek": {
+          "color": "#ffb59a"
+        },
+        "mouth": {
+          "color": "#8a4038"
+        }
+      }
+    }
+  },
+  {
+    "id": "wavy",
+    "look": {
+      "version": 2,
+      "characterId": "human-v1",
+      "parts": {
+        "hair": "hair-wavy@1",
+        "eyes": "eyes-droopy@1",
+        "brows": "brows-arch@1",
+        "nose": "nose-dot@1",
+        "mouth": "mouth-cat@1",
+        "cheeks": "cheeks-freckles@1"
+      },
+      "morphs": {
+        "jawWidth": -0.5,
+        "chinPoint": 0.7,
+        "cheekFull": 0.4,
+        "faceWidth": 0.1
+      },
+      "materials": {
+        "skin": {
+          "color": "#e0a878"
+        },
+        "hair": {
+          "color": "#7d5236"
+        },
+        "brow": {
+          "color": "#7d5236"
+        },
+        "iris": {
+          "color": "#4f9a62"
+        },
+        "cheek": {
+          "color": "#e87a7a"
+        },
+        "mouth": {
+          "color": "#8a4038"
+        }
+      }
+    }
+  },
+  {
+    "id": "buns",
+    "look": {
+      "version": 2,
+      "characterId": "human-v1",
+      "parts": {
+        "hair": "hair-buns@1",
+        "eyes": "eyes-big@1",
+        "brows": "brows-round@1",
+        "nose": null,
+        "mouth": "mouth-small-open@1",
+        "cheeks": "cheeks-large@1"
+      },
+      "morphs": {
+        "faceLength": -0.3,
+        "cheekFull": 0.8,
+        "jawWidth": 0.3,
+        "crownHeight": 0.5,
+        "earSize": -0.5,
+        "eyeSize": 0.3,
+        "eyeHeight": -0.4
+      },
+      "materials": {
+        "skin": {
+          "color": "#ffe8dc"
+        },
+        "hair": {
+          "color": "#f09db5"
+        },
+        "brow": {
+          "color": "#f09db5"
+        },
+        "iris": {
+          "color": "#8a62c9"
+        },
+        "cheek": {
+          "color": "#f58aa8"
+        },
+        "mouth": {
+          "color": "#c65a78"
+        }
+      }
+    }
+  },
+  {
+    "id": "curly",
+    "look": {
+      "version": 2,
+      "characterId": "human-v1",
+      "parts": {
+        "hair": "hair-curly@1",
+        "eyes": "eyes-round@1",
+        "brows": "brows-natural@1",
+        "nose": "nose-round@1",
+        "mouth": "mouth-smile@1",
+        "cheeks": "cheeks-small@1"
+      },
+      "morphs": {
+        "cheekFull": 1,
+        "jawWidth": 0.4,
+        "faceWidth": 0.4,
+        "faceLength": 0.2
+      },
+      "materials": {
+        "skin": {
+          "color": "#8c5a3a"
+        },
+        "hair": {
+          "color": "#322d2e"
+        },
+        "brow": {
+          "color": "#322d2e"
+        },
+        "iris": {
+          "color": "#110f10"
+        },
+        "cheek": {
+          "color": "#c96a5c"
+        },
+        "mouth": {
+          "color": "#2a2224"
+        }
+      }
+    }
+  },
+  {
+    "id": "wolf",
+    "look": {
+      "version": 2,
+      "characterId": "human-v1",
+      "parts": {
+        "hair": "hair-wolf@1",
+        "eyes": "eyes-sleepy@1",
+        "brows": "brows-thin@1",
+        "nose": "nose-line@1",
+        "mouth": "mouth-flat@1",
+        "cheeks": "cheeks-lines@1"
+      },
+      "morphs": {
+        "jawWidth": -0.6,
+        "chinPoint": 0.7,
+        "cheekFull": -0.3,
+        "faceWidth": -0.45,
+        "faceLength": 0.4
+      },
+      "materials": {
+        "skin": {
+          "color": "#f9cdb0"
+        },
+        "hair": {
+          "color": "#c5c9d1"
+        },
+        "brow": {
+          "color": "#c5c9d1"
+        },
+        "iris": {
+          "color": "#6cb8ea"
+        },
+        "cheek": {
+          "color": "#ff9d97"
+        },
+        "mouth": {
+          "color": "#8a4038"
+        }
+      }
+    }
+  },
+  {
+    "id": "braids",
+    "look": {
+      "version": 2,
+      "characterId": "human-v1",
+      "parts": {
+        "hair": "hair-braids@1",
+        "eyes": "eyes-ring@1",
+        "brows": "brows-short@1",
+        "nose": "nose-button@1",
+        "mouth": "mouth-grin@1",
+        "cheeks": "cheeks-star@1"
+      },
+      "morphs": {
+        "faceWidth": 0.9,
+        "faceLength": -0.2,
+        "crownHeight": -0.3,
+        "jawWidth": 0.3
+      },
+      "materials": {
+        "skin": {
+          "color": "#ad7349"
+        },
+        "hair": {
+          "color": "#4a78bd"
+        },
+        "brow": {
+          "color": "#4a78bd"
+        },
+        "iris": {
+          "color": "#2f9a9c"
+        },
+        "cheek": {
+          "color": "#e87a7a"
+        },
+        "mouth": {
+          "color": "#2a2224"
+        }
+      }
+    }
+  }
+]
