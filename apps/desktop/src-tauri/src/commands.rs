@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, newborn, stage, wardrobe::Wardrobe, windows};
+use crate::{App, Snapshot, menu, newborn, stage, wardrobe::Wardrobe, windows};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -46,12 +46,13 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_invite,
         redeem_invite,
         set_receive,
+        set_note,
+        rest,
         unfriend,
         set_worn,
         wardrobe,
         try_on,
         set_look,
-        request_visit,
         act,
         give_pin,
         say,
@@ -63,7 +64,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     ]
 }
 
-/// Recalls the own mascot, or sends the guest home.
+/// Tells the own mascot to come home, which it does when it likes, or sends the guest home.
 pub fn end_visit(handle: &AppHandle, mine: bool) {
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
@@ -71,11 +72,28 @@ pub fn end_visit(handle: &AppHandle, mine: bool) {
         let Some(state) = app.engine().and_then(|e| e.view().borrow().state.clone()) else { return };
         let visit =
             state.visits.iter().find(|v| v.state == VisitState::Active && (v.owner_id == state.me.user_id) == mine);
-        let action = if mine { VisitAction::Recall } else { VisitAction::Dismiss };
-        if let Some(visit) = visit
-            && change(&app, async |api| api.act(visit.mascot_id, visit.id, action).await).await.is_err()
-        {
+        let action = if mine { VisitAction::Call } else { VisitAction::Dismiss };
+        let Some(visit) = visit else { return };
+        if change(&app, async |api| api.act(visit.mascot_id, visit.id, action).await).await.is_err() {
             // The home window shows where the mascot is, and can try again.
+            let _ = windows::open_home(&handle);
+        } else if mine {
+            // What it says to that is on the cushion.
+            stage::ask_where(&handle);
+        }
+    });
+}
+
+/// No mascot comes today, or they may again.
+pub fn set_rest(handle: &AppHandle, on: bool) {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let app = handle.state::<App>();
+        if change(&app, async |api| api.rest(on).await).await.is_err() {
+            // The check is as it was, and the home window can try again.
+            if let Some(engine) = app.engine() {
+                menu::update(&handle, &engine.view().borrow());
+            }
             let _ = windows::open_home(&handle);
         }
     });
@@ -160,6 +178,16 @@ async fn set_receive(app: State<'_, App>, friend: Uuid, receive: Receive) -> Ans
 }
 
 #[tauri::command]
+async fn set_note(app: State<'_, App>, friend: Uuid, note: Option<String>) -> Answer {
+    change(&app, async |api| api.set_note(friend, note.as_deref()).await).await
+}
+
+#[tauri::command]
+async fn rest(app: State<'_, App>, on: bool) -> Answer {
+    change(&app, async |api| api.rest(on).await).await
+}
+
+#[tauri::command]
 async fn unfriend(app: State<'_, App>, friend: Uuid) -> Answer {
     change(&app, async |api| api.unfriend(friend).await).await
 }
@@ -183,12 +211,6 @@ fn try_on(handle: AppHandle, look: Option<Look>) {
 #[tauri::command]
 async fn set_look(app: State<'_, App>, mascot: Uuid, look: Look) -> Answer {
     change(&app, async |api| api.set_look(mascot, &look).await).await
-}
-
-#[tauri::command]
-async fn request_visit(app: State<'_, App>, mascot: Uuid, host: Uuid, minutes: u32, note: Option<String>) -> Answer {
-    let request = RequestVisit { id: Uuid::new_v4(), host_id: host, minutes, note };
-    change(&app, async |api| api.request_visit(mascot, &request).await).await.map(drop)
 }
 
 #[tauri::command]

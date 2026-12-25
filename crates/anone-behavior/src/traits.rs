@@ -139,6 +139,25 @@ mod tests {
         assert_eq!(tempers.len(), 7, "there is one of each");
     }
 
+    /// The server decides with the same numbers when a mascot goes out.
+    #[test]
+    fn the_server_knows_the_same_mascots() {
+        #[derive(serde::Deserialize)]
+        struct Known {
+            id: Uuid,
+            nature: Nature,
+            five: [f32; 5],
+            sociability: f32,
+        }
+        let known = include_str!("../../../packages/contracts/fixtures/traits.json");
+        for known in serde_json::from_str::<Vec<Known>>(known).unwrap() {
+            let t = Traits::of(known.id, &known.nature);
+            let five = [t.extraversion, t.openness, t.agreeableness, t.neuroticism, t.conscientiousness];
+            assert_eq!(five, known.five);
+            assert!((t.sociability - known.sociability).abs() < 0.001);
+        }
+    }
+
     #[test]
     fn every_habit_is_someones() {
         let seen: Vec<_> = many().flat_map(|mascot| habits(mascot, &Nature::default())).collect();

@@ -1,4 +1,4 @@
-use crate::types::{Look, Nature, Pin};
+use crate::types::{Called, Look, Nature, Pin};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -16,7 +16,6 @@ pub struct Scene {
     pub actors: Vec<Actor>,
     /// What stays at home while the mascot is out.
     pub cushion: Option<Cushion>,
-    pub notice: Option<Notice>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -58,7 +57,7 @@ pub struct Says {
     pub at: i64,
 }
 
-/// How the mascot got here, to be shown once. The same `id` again is the same cue.
+/// How the mascot got here, or that it is about to go. To be shown once. The same `id` again is the same cue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Cue {
     pub id: u64,
@@ -72,26 +71,17 @@ pub enum Entrance {
     FirstVisit,
     VisitAgain,
     CameHome,
+    /// It goes out in a moment.
+    SetsOut,
     /// It opens its eyes for the first time.
     Born,
 }
 
+/// Only that it is out can be seen. Where it is, one has to ask.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cushion {
     pub host_name: String,
-    /// Unix milliseconds. None while the mascot is on its way.
-    pub until: Option<i64>,
-}
-
-/// Someone wants something from the person at the PC.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
-pub enum Notice {
-    /// A friend's mascot would like to come.
-    #[serde(rename_all = "camelCase")]
-    WantsToCome { owner_name: String, mascot_name: String },
-    /// A friend would like to have the own mascot over.
-    #[serde(rename_all = "camelCase")]
-    Invited { host_name: String },
+    /// What it has answered to being called.
+    pub called: Option<Called>,
 }

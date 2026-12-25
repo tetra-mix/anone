@@ -73,6 +73,16 @@ impl Api {
         self.call(Method::PATCH, &format!("/v1/friends/{friend}"), json!({ "receive": receive })).await
     }
 
+    /// Gives the own mascot something to say to a friend.
+    pub async fn set_note(&self, friend: Uuid, note: Option<&str>) -> Result<(), Error> {
+        self.call(Method::PUT, &format!("/v1/friends/{friend}/note"), json!({ "note": note })).await
+    }
+
+    /// Whether mascots may come today.
+    pub async fn rest(&self, on: bool) -> Result<(), Error> {
+        self.call(Method::PUT, "/v1/rest", json!({ "on": on })).await
+    }
+
     pub async fn unfriend(&self, friend: Uuid) -> Result<(), Error> {
         self.call(Method::DELETE, &format!("/v1/friends/{friend}"), ()).await
     }
@@ -83,10 +93,6 @@ impl Api {
 
     pub async fn set_look(&self, mascot: Uuid, look: &Look) -> Result<(), Error> {
         self.call(Method::PUT, &format!("/v1/mascots/{mascot}/look"), json!({ "look": look })).await
-    }
-
-    pub async fn request_visit(&self, mascot: Uuid, request: &RequestVisit) -> Result<Visit, Error> {
-        self.call(Method::POST, &format!("/v1/mascots/{mascot}/visits"), request).await
     }
 
     pub async fn act(&self, mascot: Uuid, visit: Uuid, action: VisitAction) -> Result<Visit, Error> {

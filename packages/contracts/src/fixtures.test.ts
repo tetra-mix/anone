@@ -13,7 +13,6 @@ const schemas = {
   invite: contracts.invite,
   lease: contracts.lease,
   error: contracts.apiError,
-  request_visit: contracts.requestVisit,
   new_account: contracts.createAccount,
   lived: contracts.lived,
 }

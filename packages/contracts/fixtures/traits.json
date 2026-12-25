@@ -1,0 +1,254 @@
+[
+  {
+    "five": [
+      61.0,
+      40.0,
+      34.0,
+      30.0,
+      69.0
+    ],
+    "id": "9e3779b9-7f4a-7c15-f39c-c0605cedc835",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": 0,
+        "conscientiousness": 0,
+        "extraversion": 0,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 55.11970520019531
+  },
+  {
+    "five": [
+      52.0,
+      73.0,
+      55.0,
+      80.0,
+      44.0
+    ],
+    "id": "3c6ef372-fe94-f82b-e739-80c0b9db906a",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": 0,
+        "conscientiousness": 0,
+        "extraversion": 0,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 56.107337951660156
+  },
+  {
+    "five": [
+      56.0,
+      30.0,
+      15.0,
+      46.0,
+      76.0
+    ],
+    "id": "daa66d2c-7ddf-7441-dad6-412116c9589f",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": -10,
+        "conscientiousness": 0,
+        "extraversion": 15,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 54.00267791748047
+  },
+  {
+    "five": [
+      63.0,
+      47.0,
+      43.0,
+      41.0,
+      21.0
+    ],
+    "id": "78dde6e5-fd29-f057-ce73-018173b720d4",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": 0,
+        "conscientiousness": 0,
+        "extraversion": 0,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 62.351043701171875
+  },
+  {
+    "five": [
+      21.0,
+      61.0,
+      23.0,
+      62.0,
+      25.0
+    ],
+    "id": "1715609f-7c74-6c6d-c20f-c1e1d0a4e909",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": 0,
+        "conscientiousness": 0,
+        "extraversion": 0,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 21.970489501953125
+  },
+  {
+    "five": [
+      95.0,
+      47.0,
+      61.0,
+      77.0,
+      68.0
+    ],
+    "id": "b54cda58-fbbe-e883-b5ac-82422d92b13e",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": -10,
+        "conscientiousness": 0,
+        "extraversion": 15,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 100.0
+  },
+  {
+    "five": [
+      31.0,
+      63.0,
+      74.0,
+      26.0,
+      80.0
+    ],
+    "id": "53845412-7b09-6499-a949-42a28a807973",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": 0,
+        "conscientiousness": 0,
+        "extraversion": 0,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 26.17059326171875
+  },
+  {
+    "five": [
+      32.0,
+      71.0,
+      29.0,
+      80.0,
+      40.0
+    ],
+    "id": "f1bbcdcb-fa53-e0af-9ce6-0302e76e41a8",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": 0,
+        "conscientiousness": 0,
+        "extraversion": 0,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 36.14220428466797
+  },
+  {
+    "five": [
+      58.0,
+      63.0,
+      60.0,
+      56.0,
+      39.0
+    ],
+    "id": "8ff34785-799e-5cc5-9082-c363445c09dd",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": -10,
+        "conscientiousness": 0,
+        "extraversion": 15,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 57.48455810546875
+  },
+  {
+    "five": [
+      50.0,
+      67.0,
+      75.0,
+      33.0,
+      20.0
+    ],
+    "id": "2e2ac13e-f8e8-d8db-841f-83c3a149d212",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": 0,
+        "conscientiousness": 0,
+        "extraversion": 0,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 55.179935455322266
+  },
+  {
+    "five": [
+      28.0,
+      23.0,
+      43.0,
+      23.0,
+      46.0
+    ],
+    "id": "cc623af8-7833-54f1-77bc-4423fe379a47",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": 0,
+        "conscientiousness": 0,
+        "extraversion": 0,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 33.35954666137695
+  },
+  {
+    "five": [
+      40.0,
+      45.0,
+      56.0,
+      76.0,
+      35.0
+    ],
+    "id": "6a99b4b1-f77d-d107-6b59-04845b25627c",
+    "nature": {
+      "habits": [],
+      "shifts": {
+        "agreeableness": -10,
+        "conscientiousness": 0,
+        "extraversion": 15,
+        "neuroticism": 0,
+        "openness": 0
+      }
+    },
+    "sociability": 37.817161560058594
+  }
+]

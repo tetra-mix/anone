@@ -1,6 +1,6 @@
 use crate::{
     api::Error,
-    scene::{Actor, Cue, Cushion, Entrance, Notice, Place, Says, Scene},
+    scene::{Actor, Cue, Cushion, Entrance, Place, Says, Scene},
     types::*,
 };
 use serde::Serialize;
@@ -15,6 +15,8 @@ const MARGIN: Duration = Duration::from_millis(500);
 const RETRY: Duration = Duration::from_secs(3);
 /// How often the server hears what has happened to a mascot. Not more often, because it need not know when exactly.
 const TELL_EVERY: Duration = Duration::from_secs(60 * 60);
+/// How long the own mascot stays when it has made up its mind to go out, to say goodbye.
+const LEAVES: Duration = Duration::from_secs(5);
 const UNANSWERED: &str = "ごめん、返事できないみたい";
 const MAX_TURNS: usize = 50;
 
@@ -94,6 +96,8 @@ pub struct Core {
     cues_given: u64,
     /// The own mascot was out while this app ran, so its return is worth a gesture.
     was_out: bool,
+    /// The visit that the own mascot is about to set out for, and since when.
+    leaving: Option<(Uuid, Duration)>,
     tallies: Vec<Tally>,
     /// The visit whose arrival has been shown. A guest that only lost its lease for a while does not arrive again.
     greeted: Option<Uuid>,
@@ -211,8 +215,17 @@ impl Core {
             let me = &state.me;
             let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
             let stay = state.visits.iter().find(|v| v.host_id == me.user_id && is_moving(v));
+            let sets_out = trip.filter(|v| v.state == VisitState::Preparing && self.leases.contains_key(&me.mascot_id));
+            let lingers = sets_out.is_some_and(|visit| {
+                if self.leaving.is_none_or(|(id, _)| id != visit.id) {
+                    self.leaving = Some((visit.id, now));
+                    self.cues_given += 1;
+                    self.cues.insert(me.mascot_id, Cue { id: self.cues_given, entrance: Entrance::SetsOut });
+                }
+                self.leaving.is_some_and(|(_, since)| now < since + LEAVES)
+            });
             let here = [
-                trip.is_none().then_some(me.mascot_id),
+                (trip.is_none() || lingers).then_some(me.mascot_id),
                 stay.filter(|v| v.state == VisitState::Active).map(|v| v.mascot_id),
             ];
             self.leases.retain(|mascot, _| here.contains(&Some(*mascot)));
@@ -221,7 +234,7 @@ impl Core {
 
             // Each report is made after the lines above took the mascot off the screen.
             let reports = [
-                trip.filter(|v| v.state == VisitState::Preparing).map(|v| (v, VisitAction::Hidden)),
+                trip.filter(|v| v.state == VisitState::Preparing && !lingers).map(|v| (v, VisitAction::Hidden)),
                 stay.filter(|v| v.state == VisitState::Preparing).map(|v| (v, VisitAction::Ready)),
                 stay.filter(|v| v.state == VisitState::Returning).map(|v| (v, VisitAction::Hidden)),
             ];
@@ -232,6 +245,8 @@ impl Core {
             }
             for mascot in here.into_iter().flatten() {
                 match self.leases.get(&mascot) {
+                    // It is as good as gone.
+                    _ if lingers && mascot == me.mascot_id => {}
                     None => wanted.push(Job::Claim { mascot }),
                     Some(held) if held.renew_at <= now => wanted.push(Job::Renew { mascot, epoch: held.epoch }),
                     Some(_) => {}
@@ -348,7 +363,7 @@ impl Core {
         let me = state.me.user_id;
         let stayed = |v: &Visit| {
             use CloseReason::*;
-            v.state == VisitState::Closed && matches!(v.reason, Some(TimeUp | Recalled | Dismissed | HostOffline))
+            v.state == VisitState::Closed && matches!(v.reason, Some(WentHome | Dismissed | HostOffline))
         };
         let again = state.memories.iter().any(|m| m.mascot_id == mascot && m.giver_id == me)
             || state.visits.iter().any(|v| v.mascot_id == mascot && v.host_id == me && stayed(v));
@@ -420,27 +435,16 @@ impl Core {
                 &visit.look,
                 &visit.nature,
                 owner,
-                Some(visit.deadline),
+                visit.deadline,
                 pin,
             ));
         }
 
         let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
-        let cushion = trip.map(|v| Cushion {
-            host_name: v.host_name.clone(),
-            until: (v.state == VisitState::Active).then_some(v.deadline),
-        });
-        let notice = state.visits.iter().filter(|v| v.state == VisitState::Requested).find_map(|v| {
-            if v.host_id == me.user_id && !v.host_ok {
-                let (owner_name, mascot_name) = (v.owner_name.clone(), v.mascot_name.clone());
-                Some(Notice::WantsToCome { owner_name, mascot_name })
-            } else if v.owner_id == me.user_id && !v.owner_ok {
-                Some(Notice::Invited { host_name: v.host_name.clone() })
-            } else {
-                None
-            }
-        });
-        Scene { actors, cushion, notice }
+        // It is still to be seen while it says goodbye.
+        let trip = trip.filter(|_| !self.leases.contains_key(&me.mascot_id));
+        let cushion = trip.map(|v| Cushion { host_name: v.host_name.clone(), called: v.called });
+        Scene { actors, cushion }
     }
 
     /// The stay to end when the app closes.
@@ -451,7 +455,7 @@ impl Core {
 }
 
 fn is_moving(visit: &Visit) -> bool {
-    !matches!(visit.state, VisitState::Requested | VisitState::Closed)
+    visit.state != VisitState::Closed
 }
 
 #[cfg(test)]
@@ -591,6 +595,7 @@ mod tests {
             mascot_name: "ミモ".into(),
             look: away.visits[0].look.clone(),
             nature: away.visits[0].nature.clone(),
+            rest_until: None,
         };
         let mut core = Core::default();
         run(&mut core, &away, at(0));
@@ -604,6 +609,29 @@ mod tests {
         assert_eq!(scene.cushion, None);
         assert_eq!(scene.actors[0].cue.map(|c| c.entrance), Some(Entrance::CameHome));
         assert_eq!(scene.actors[0].pin, Some(Pin::Star));
+    }
+
+    #[test]
+    fn it_says_goodbye_before_it_goes() {
+        let mut home = state();
+        home.visits.clear();
+        let mut core = Core::default();
+        run(&mut core, &home, at(0));
+        let mut leaves = state();
+        leaves.revision += 1;
+        leaves.visits.truncate(1);
+        let visit = &mut leaves.visits[0];
+        std::mem::swap(&mut visit.owner_id, &mut visit.host_id);
+        (visit.mascot_id, visit.state) = (home.me.mascot_id, VisitState::Preparing);
+        core.saw_revision(leaves.revision);
+        assert_eq!(run(&mut core, &leaves, at(18)), [Job::State]);
+        assert_eq!(core.scene().actors[0].cue.map(|c| c.entrance), Some(Entrance::SetsOut));
+        // Its lease would have to be renewed now, but it is as good as gone.
+        assert_eq!((run(&mut core, &leaves, at(22)), core.scene().cushion), (Vec::new(), None));
+        let jobs = core.poll(at(23));
+        assert!(matches!(jobs[..], [Job::Report { action: VisitAction::Hidden, .. }]), "{jobs:?}");
+        assert_eq!(places(&core), []);
+        assert!(core.scene().cushion.is_some());
     }
 
     #[test]

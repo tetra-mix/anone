@@ -1,12 +1,20 @@
-import type { Deeds, Lease, Look, Nature, Pin, RequestVisit, Visit, VisitAction } from '@anone/contracts'
+import type { Deeds, Lease, Look, Nature, Pin, Visit, VisitAction } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf } from './env.ts'
-import { type Diary, begin, dayOf, emptyDiary, goOut, grow, hear, newborn } from './growth.ts'
+import { type Diary, begin, dayOf, emptyDiary, goOut, grow, hear, newborn, startOf } from './growth.ts'
+import { MAX_OUTINGS_PER_DAY, SAME_HOME_MS, answerCall, soonMs, stayFor, waitMs } from './outing.ts'
 import { type Result, fail, ok } from './result.ts'
-import { type Input, LEASE_MS, type Party, RENEW_MS, type Trip, WAIT_MS, nextTick, step, viewFor } from './visit.ts'
+import { traitsOf } from './traits.ts'
+import { type Input, LEASE_MS, PREPARE_MS, type Party, RENEW_MS, type Trip, nextTick, step, viewFor } from './visit.ts'
 
-const MAX_WAITING = 5
-const MAX_REQUESTS_PER_HOUR = 20
+/** From when nobody could have it over until it tries again. */
+const RETRY_MS = 15 * 60_000
+const NO_FRIENDS_MS = 6 * 3_600_000
+/** It stays for a while with a person who has just come, or has just talked to it. */
+const AFTER_HELLO_MS = 20 * 60_000
+const AFTER_TALK_MS = 5 * 60_000
+/** A lease that begins this long after the last one is by someone who has just come. */
+const AWAY_MS = 5 * 60_000
 const KEEP_CLOSED_MS = 30 * 24 * 3_600_000
 
 interface Self {
@@ -16,6 +24,14 @@ interface Self {
   nature: Nature
   ownerId: string
   ownerName: string
+}
+
+interface Plans {
+  /** When it wants to go out. */
+  wish: number
+  /** Since when someone at home has it before their eyes, and when they last said something to it. */
+  seen: number
+  spoken: number
 }
 
 interface Held {
@@ -28,9 +44,13 @@ export class Mascot extends DurableObject<Env> {
   private readonly sql = this.ctx.storage.sql
   /** Tests replace it. */
   now = () => Date.now()
+  dice = () => Math.random()
+  private setsOut = false
+  /** For trying it out: how many times faster the days go by. */
+  private readonly pace = Number(this.env.PACE ?? 1)
 
   /** false: this ID is someone else's mascot already. */
-  init(born: Omit<Self, 'nature'>): boolean {
+  async init(born: Omit<Self, 'nature'>): Promise<boolean> {
     const self = this.self()
     if (self) return self.ownerId === born.ownerId
     this.sql.exec(`
@@ -38,7 +58,10 @@ export class Mascot extends DurableObject<Env> {
       create index if not exists open_trips on trips(created_at) where state <> 'closed';
       create table if not exists notices (trip_id text, party text, tries integer not null, due_at integer not null, primary key(trip_id, party));
     `)
-    this.ctx.storage.kv.put<Self>('self', { ...born, nature: newborn() })
+    const nature = newborn()
+    this.ctx.storage.kv.put<Self>('self', { ...born, nature })
+    this.plan({ wish: this.now() + waitMs(traitsOf(born.mascotId, nature), this.dice) / this.pace })
+    await this.schedule()
     return true
   }
 
@@ -47,63 +70,14 @@ export class Mascot extends DurableObject<Env> {
     if (this.self()?.ownerId === userId) await this.ctx.storage.deleteAll()
   }
 
-  async request(userId: string, input: RequestVisit): Promise<Result<Visit>> {
-    const self = this.self()
-    if (!self) return fail('NOT_FOUND')
-    const known = this.trip(input.id)
-    if (known) return this.partyOf(known, userId) ? this.view(userId, known) : fail('NOT_FOUND')
-    const startedBy: Party = userId === self.ownerId ? 'owner' : 'host'
-    if (input.hostId === self.ownerId || (startedBy === 'host' && input.hostId !== userId)) return fail('INVALID')
-
-    const host = await homeOf(this.env, input.hostId).describeTo(self.ownerId)
-    // Someone who is no friend learns nothing about the mascot.
-    if (!host) return fail(startedBy === 'owner' ? 'UNAVAILABLE' : 'NOT_FOUND')
-    if (startedBy === 'owner' && host.receive === 'deny') return fail('UNAVAILABLE')
-
-    const now = this.now()
-    if (this.trip(input.id)) return this.request(userId, input)
-    const waiting = this.open().filter((t) => t.state === 'requested')
-    if (waiting.some((t) => t.hostId === input.hostId)) return fail('CONFLICT')
-    const { recent } = this.sql
-      .exec<{ recent: number }>('select count(*) recent from trips where created_at > ?', now - 3_600_000)
-      .one()
-    if (waiting.length >= MAX_WAITING || recent >= MAX_REQUESTS_PER_HOUR) return fail('TOO_MANY')
-
-    const trip: Trip = {
-      id: input.id,
-      mascotId: self.mascotId,
-      mascotName: self.mascotName,
-      // It may have changed while the host's home answered.
-      look: this.self()?.look ?? null,
-      nature: this.self()?.nature ?? self.nature,
-      ownerId: self.ownerId,
-      ownerName: self.ownerName,
-      hostId: input.hostId,
-      hostName: host.name,
-      startedBy,
-      state: 'requested',
-      ownerOk: startedBy === 'owner',
-      hostOk: startedBy === 'host' || host.receive === 'auto',
-      minutes: input.minutes,
-      // Only the owner can give the mascot something to say.
-      note: startedBy === 'owner' ? input.note : null,
-      deadline: now + WAIT_MS,
-      reason: null,
-      pin: null,
-      version: 1,
-      hostReady: false,
-      sourceHidden: false,
-      startedAt: null,
-    }
-    this.sql.exec('insert into trips values (?, ?, ?, ?)', trip.id, trip.state, now, JSON.stringify(trip))
-    this.notify(trip)
-    await this.setOut()
-    await this.deliver()
-    return this.view(userId, this.trip(trip.id) ?? trip)
-  }
-
   async act(userId: string, visitId: string, action: VisitAction): Promise<Result<Visit>> {
-    return this.change(userId, visitId, (by) => ({ type: action, by }))
+    if (action !== 'call') return this.change(userId, visitId, (by) => ({ type: action, by }))
+    const self = this.self()
+    const trip = self && this.trip(visitId)
+    if (!trip) return fail('NOT_FOUND')
+    const stayed = (this.now() - (trip.startedAt ?? this.now())) * this.pace
+    const answer = answerCall(traitsOf(self.mascotId, self.nature), stayed, this.dice)
+    return this.change(userId, visitId, (by) => ({ type: 'call', by, ...answer, inMs: answer.inMs / this.pace }))
   }
 
   async give(userId: string, visitId: string, pin: Pin): Promise<Result<Visit>> {
@@ -121,11 +95,12 @@ export class Mascot extends DurableObject<Env> {
     return ok(null)
   }
 
-  /** The host is there, or has room again. */
-  async hostIsBack() {
-    if (!this.self()) return
-    await this.setOut()
-    await this.deliver()
+  /** It has a new friend, and soon wants to see where they live. */
+  async befriended() {
+    if (!this.self() || this.away()) return
+    const { wish } = this.plans()
+    this.plan({ wish: Math.min(wish, this.now() + soonMs(this.dice) / this.pace) })
+    await this.schedule()
   }
 
   async unfriend(peerId: string) {
@@ -172,7 +147,9 @@ export class Mascot extends DurableObject<Env> {
     if (!this.self()) return fail('NOT_FOUND')
     this.tick()
     if (!this.isWith(userId)) return fail('NOT_HERE')
-    const epoch = this.held().epoch + 1
+    const before = this.held()
+    if (!this.away() && before.until + AWAY_MS < this.now()) this.plan({ seen: this.now() })
+    const epoch = before.epoch + 1
     const lease = this.lend({ epoch, until: 0 })
     this.ctx.storage.kv.put('diary', begin(this.diary(), dayOf(this.now()), epoch, userId))
     await this.growUp()
@@ -202,6 +179,7 @@ export class Mascot extends DurableObject<Env> {
     this.tick()
     const held = this.held()
     if (!this.isWith(userId) || held.epoch !== epoch || held.until <= this.now()) return null
+    this.plan({ spoken: this.now() })
     return { mascotName: self.mascotName, visitId: this.away()?.id ?? null }
   }
 
@@ -235,12 +213,16 @@ export class Mascot extends DurableObject<Env> {
       input.type === 'hidden' &&
       ((trip.state === 'preparing' && input.by === 'owner') || (trip.state === 'returning' && input.by === 'host'))
     if (leaves) this.endLease()
-    // Leases only matter to the trip that uses the mascot. A waiting one must not look at them.
     const next = step(trip, input, { now: this.now(), leaseUntil: this.held().until })
     if (!next || next === trip) return next
     if (trip.state !== 'active' && next.state === 'active') {
       this.endLease()
       this.ctx.storage.kv.put('diary', goOut(this.diary(), dayOf(this.now())))
+    }
+    if (next.state === 'closed') {
+      const self = this.self()!
+      const wait = next.startedAt === null ? RETRY_MS : waitMs(traitsOf(self.mascotId, self.nature), this.dice)
+      this.plan({ wish: this.now() + wait / this.pace })
     }
     this.sql.exec('update trips set state = ?, data = ? where id = ?', next.state, JSON.stringify(next), next.id)
     this.notify(next)
@@ -251,20 +233,92 @@ export class Mascot extends DurableObject<Env> {
     for (const trip of this.open()) this.apply(trip, { type: 'tick' })
   }
 
-  /** Starts the oldest trip that everyone agreed to, if the mascot is home and the host is there and has room. */
+  /** Goes to see a friend when it feels like it. Nobody is asked, and nobody hears of it when it stays. */
   private async setOut() {
-    for (const { id } of this.open()) {
-      if (this.away()) return
-      const trip = this.trip(id)
-      if (!trip || trip.state !== 'requested' || !trip.ownerOk || !trip.hostOk) continue
-      const host = homeOf(this.env, trip.hostId)
-      const until = this.now() + (trip.minutes + 10) * 60_000
-      if (!(await host.holdRoom(trip.id, trip.ownerId, until))) continue
-      // Anything may have happened while the host's home answered.
-      const current = this.trip(id)
-      if (current?.state === 'requested' && !this.away() && this.apply(current, { type: 'begin' })) return
-      if (current?.state === 'requested') await host.releaseRoom(trip.id)
+    const self = this.self()
+    if (!self || this.setsOut || this.away() || this.now() < this.plans().wish) return
+    const now = this.now()
+    const { seen, spoken } = this.plans()
+    // Nobody likes to be left as soon as they come, or in the middle of a talk.
+    const free = Math.max(
+      spoken + AFTER_TALK_MS / this.pace,
+      this.held().until > now ? seen + AFTER_HELLO_MS / this.pace : 0,
+    )
+    if (now < free) return this.plan({ wish: free })
+    const traits = traitsOf(self.mascotId, self.nature)
+    const today = dayOf(now)
+    const { days } = this.diary()
+    if ((days.find((d) => d.day === today)?.counts.outings ?? 0) >= MAX_OUTINGS_PER_DAY * this.pace)
+      return this.plan({ wish: startOf(today + 1) + waitMs(traits, this.dice) / 2 })
+
+    // What goes wrong on the way is tried again like a day on which nobody is there.
+    this.plan({ wish: now + RETRY_MS / this.pace })
+    this.setsOut = true
+    try {
+      const friends = await homeOf(this.env, self.ownerId).friendsOfMine()
+      if (!friends.length) return this.plan({ wish: now + NO_FRIENDS_MS })
+      for (const { userId, note } of this.order(friends)) {
+        const id = crypto.randomUUID()
+        const stayMs = stayFor(traits, this.dice) / this.pace
+        const host = homeOf(this.env, userId)
+        const until = this.now() + PREPARE_MS + stayMs + 10 * 60_000
+        const hostName = await host.receive(id, self.ownerId, until).catch(() => null)
+        if (hostName === null) continue
+        const trip: Trip = {
+          id,
+          mascotId: self.mascotId,
+          mascotName: self.mascotName,
+          // They may have changed while the homes answered.
+          look: this.self()!.look,
+          nature: this.self()!.nature,
+          ownerId: self.ownerId,
+          ownerName: self.ownerName,
+          hostId: userId,
+          hostName,
+          state: 'preparing',
+          note,
+          deadline: this.now() + PREPARE_MS,
+          called: null,
+          reason: null,
+          pin: null,
+          version: 1,
+          stayMs,
+          hostReady: false,
+          sourceHidden: false,
+          startedAt: null,
+          calledAt: null,
+          endedAt: null,
+        }
+        this.sql.exec('insert into trips values (?, ?, ?, ?)', trip.id, trip.state, this.now(), JSON.stringify(trip))
+        this.notify(trip)
+        return
+      }
+    } finally {
+      this.setsOut = false
     }
+  }
+
+  /** The friends to try, the one it would like to see most first. It does not go to the same place twice in a row. */
+  private order<T extends { userId: string }>(friends: T[]): T[] {
+    const now = this.now()
+    const recent = this.sql
+      .exec<{ data: string }>("select data from trips where state = 'closed' and created_at > ?", now - 24 * 3_600_000)
+      .toArray()
+      .map((row): Trip => JSON.parse(row.data))
+      .filter((trip) => trip.startedAt !== null && (trip.endedAt ?? 0) > now - SAME_HOME_MS / this.pace)
+    const open = friends.filter((friend) => !recent.some((trip) => trip.hostId === friend.userId))
+    return open
+      .map((friend) => ({ friend, at: this.dice() }))
+      .sort((a, b) => a.at - b.at)
+      .map(({ friend }) => friend)
+  }
+
+  private plans(): Plans {
+    return this.ctx.storage.kv.get<Plans>('plans') ?? { wish: Infinity, seen: 0, spoken: 0 }
+  }
+
+  private plan(change: Partial<Plans>) {
+    this.ctx.storage.kv.put<Plans>('plans', { ...this.plans(), ...change })
   }
 
   private notify(trip: Trip) {
@@ -305,7 +359,8 @@ export class Mascot extends DurableObject<Env> {
     const { until } = this.held()
     const ticks = this.open().map((trip) => nextTick(trip, until))
     const { due } = this.sql.exec<{ due: number | null }>('select min(due_at) due from notices').one()
-    const next = Math.min(...[...ticks, due].filter((t) => t !== null))
+    const wish = ticks.length || !this.self() ? null : this.plans().wish
+    const next = Math.min(...[...ticks, due, wish].filter((t) => t !== null))
     if (Number.isFinite(next)) await this.ctx.storage.setAlarm(Math.max(next, this.now()))
     else await this.ctx.storage.deleteAlarm()
   }
@@ -335,7 +390,7 @@ export class Mascot extends DurableObject<Env> {
 
   /** The trip that has the mascot, if one does. */
   private away() {
-    return this.open().find((t) => t.state !== 'requested')
+    return this.open()[0]
   }
 
   private open(): Trip[] {

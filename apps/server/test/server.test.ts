@@ -3,7 +3,7 @@ import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, test, vi } from 'vitest'
 import { homeOf, mascotOf } from '../src/env.ts'
 import type { Diary } from '../src/growth.ts'
-import { Person, arrive, call, join, newId, newToken, pass } from './person.ts'
+import { Person, arrive, call, dismiss, join, newId, newToken, pass, setOut } from './person.ts'
 
 describe('joining', () => {
   test('needs a code', async () => {
@@ -76,8 +76,8 @@ describe('joining', () => {
     const { code } = await aki.ok<Invite>('POST', '/v1/invites')
     expect(await aki.refused('POST', '/v1/friends', { code })).toBe('BAD_CODE')
     const ren = await Person.join('レン', code)
-    expect((await aki.state()).friends).toMatchObject([{ userId: ren.id, receive: 'ask' }])
-    expect((await ren.state()).friends).toMatchObject([{ userId: aki.id, receive: 'ask' }])
+    expect((await aki.state()).friends).toMatchObject([{ userId: ren.id, receive: 'auto' }])
+    expect((await ren.state()).friends).toMatchObject([{ userId: aki.id, receive: 'auto' }])
     const third = await Person.join('ユウ')
     expect(await third.refused('POST', '/v1/friends', { code })).toBe('BAD_CODE')
   })
@@ -93,7 +93,11 @@ describe('joining', () => {
 describe('the round trip', () => {
   test('visit, pin, home', async () => {
     const { aki, ren } = await Person.pair()
-    const { visit, lease } = await arrive(aki, ren, { note: '紙飛行機の続き、気になってるんだって' })
+    const { visit, lease } = await (async () => {
+      await aki.ok('PUT', `/v1/friends/${ren.id}/note`, { note: '紙飛行機の続き、気になってるんだって' })
+      return arrive(aki, ren)
+    })()
+    expect((await aki.state()).friends[0]?.note, 'it is told once').toBeNull()
     expect(await aki.refused('POST', `/v1/mascots/${aki.mascot}/lease/claim`)).toBe('NOT_HERE')
     expect((await ren.visit(visit.id))?.note).toBe('紙飛行機の続き、気になってるんだって')
 
@@ -101,7 +105,8 @@ describe('the round trip', () => {
     expect((await ren.visit(visit.id))?.pin).toBe('paper-plane')
     expect((await aki.visit(visit.id))?.pin).toBeNull()
 
-    expect((await aki.act(visit, 'recall')).state).toBe('returning')
+    expect((await ren.act(visit, 'dismiss')).state).toBe('returning')
+    expect(await aki.visit(visit.id)).toMatchObject({ reason: 'went_home', deadline: null })
     expect(await aki.refused('POST', `/v1/mascots/${aki.mascot}/lease/claim`)).toBe('NOT_HERE')
     expect(
       await ren.refused('POST', `/v1/mascots/${aki.mascot}/lease/renew`, { epoch: lease.epoch }),
@@ -120,8 +125,8 @@ describe('the round trip', () => {
     for (const pin of ['star', 'leaf']) {
       const { visit } = await arrive(aki, ren)
       await ren.ok('PUT', `/v1/mascots/${aki.mascot}/visits/${visit.id}/pin`, { pin })
-      await ren.act(visit, 'dismiss')
-      await ren.act(visit, 'hidden')
+      await dismiss(ren, visit)
+      await pass(aki.mascot, 61 * 60_000)
       given.push(visit)
     }
     const worn = async () => (await aki.state()).memories.filter((m) => m.worn).map((m) => m.pin)
@@ -155,6 +160,7 @@ describe('growing', () => {
 
   test('a week of strokes shows, here and on a visit', async () => {
     const { aki, ren } = await Person.pair()
+    await ren.ok('PATCH', `/v1/friends/${aki.id}`, { receive: 'deny' })
     for (let day = 0; day < 7; day++) {
       const { epoch } = await aki.claim()
       // The answer to the first got lost. That is no second stroke.
@@ -165,6 +171,7 @@ describe('growing', () => {
     const { nature } = (await aki.state()).me
     expect(nature.shifts).toMatchObject({ agreeableness: 10, neuroticism: -10, extraversion: 0 })
     expect(nature.habits).toEqual(['look_up'])
+    await ren.ok('PATCH', `/v1/friends/${aki.id}`, { receive: 'auto' })
     const { visit } = await arrive(aki, ren)
     expect((await ren.visit(visit.id))?.nature).toEqual(nature)
   })
@@ -174,8 +181,7 @@ describe('growing', () => {
     const { visit, lease } = await arrive(aki, ren)
     expect((await tell(ren, aki.mascot, lease.epoch, { strokes: 2 })).status).toBe(200)
     expect((await tell(aki, aki.mascot, lease.epoch, { strokes: 2 })).status).toBe(404)
-    await ren.act(visit, 'dismiss')
-    await ren.act(visit, 'hidden')
+    await dismiss(ren, visit)
     expect((await tell(ren, aki.mascot, lease.epoch, { strokes: 3 })).status).toBe(200)
     expect((await tell(ren, aki.mascot, lease.epoch + 1, { strokes: 3 })).status).toBe(404)
     await runInDurableObject(mascotOf(env, aki.mascot), (_, ctx) => {
@@ -185,52 +191,142 @@ describe('growing', () => {
   })
 })
 
-describe('waiting', () => {
-  test('the mascot stays home until the host is there', async () => {
+describe('going out', () => {
+  const wish = (who: Person) =>
+    runInDurableObject(mascotOf(env, who.mascot), async (mascot, ctx) => {
+      const alarm = await ctx.storage.getAlarm()
+      return { at: ctx.storage.kv.get<{ wish: number }>('plans')!.wish - mascot.now(), alarm: alarm! - mascot.now() }
+    })
+  const HOUR = 3_600_000
+
+  test('it goes by itself, and soon for the first time', async () => {
+    const aki = await Person.join('アキ')
+    expect((await wish(aki)).at).toBeGreaterThan(0.4 * HOUR)
+    const ren = await Person.join('レン', (await aki.ok<Invite>('POST', '/v1/invites')).code)
+    await ren.connect()
+    await vi.waitFor(async () => expect((await wish(aki)).at).toBeLessThanOrEqual(40 * 60_000))
+    const { at, alarm } = await wish(aki)
+    expect(Math.abs(at - alarm)).toBeLessThan(1000)
+    // The PC of its owner is off, so nobody has to say that it is hidden there.
+    await pass(aki.mascot, 40 * 60_000)
+    const visit = (await ren.state()).visits[0]!
+    expect(visit).toMatchObject({ state: 'preparing', mascotId: aki.mascot })
+    expect((await ren.act(visit, 'ready')).state).toBe('active')
+    // And it comes home by itself.
+    for (let i = 0; i < 61; i++) {
+      await pass(aki.mascot, 60_000)
+      await ren.call('POST', `/v1/mascots/${aki.mascot}/lease/claim`)
+    }
+    await pass(aki.mascot, 60_000)
+    expect(await ren.visit(visit.id)).toMatchObject({ state: 'closed', reason: 'went_home' })
+    expect((await wish(aki)).at).toBeGreaterThan(0.4 * HOUR)
+  })
+
+  test('it does not leave someone who has just come or just talked to it', async () => {
+    const { aki } = await Person.pair()
+    const { epoch } = await aki.claim()
+    const wants = () =>
+      runInDurableObject(mascotOf(env, aki.mascot), async (mascot, ctx) => {
+        ctx.storage.kv.put('plans', { ...ctx.storage.kv.get<object>('plans'), wish: 0 })
+        await mascot.alarm()
+      })
+    const visits = async () => (await aki.state()).visits.length
+    await wants()
+    expect([await visits(), Math.round((await wish(aki)).at / 60_000)]).toEqual([0, 20])
+    for (let i = 0; i < 21; i++) {
+      await pass(aki.mascot, 50_000)
+      await aki.ok('POST', `/v1/mascots/${aki.mascot}/lease/renew`, { epoch })
+    }
+    await aki.say(aki.mascot, epoch, 'ねえ')
+    await wants()
+    expect(await visits()).toBe(0)
+    await pass(aki.mascot, 5 * 60_000)
+    expect(await visits()).toBe(1)
+  })
+
+  test('nobody finds out why it does not come', async () => {
     const { aki, ren } = await Person.pair()
+    const before = await aki.state()
+    const stays = async () => {
+      expect(await setOut(aki)).toBeUndefined()
+      expect((await ren.state()).visits).toEqual([])
+      expect(await aki.state()).toEqual({ ...before, serverTime: expect.any(Number) })
+    }
+    await ren.ok('PUT', '/v1/rest', { on: true })
+    expect((await ren.state()).me.restUntil).toBeGreaterThan(Date.now())
+    await stays()
+    await runInDurableObject(homeOf(env, ren.id), (home) => void (home.now = () => Date.now() + 24 * HOUR))
+    expect((await ren.state()).me.restUntil, 'the sign comes off').toBeNull()
+    await ren.ok('PATCH', `/v1/friends/${aki.id}`, { receive: 'deny' })
+    await stays()
     await ren.ok('PATCH', `/v1/friends/${aki.id}`, { receive: 'auto' })
     await ren.disconnect()
-    const asked = await aki.send(ren)
-    expect(asked).toMatchObject({ state: 'requested', hostOk: true })
-    await aki.claim()
-    await pass(aki.mascot, 3 * 3_600_000)
-    expect((await aki.visit(asked.id))?.state).toBe('requested')
-
+    await stays()
+    expect((await wish(aki)).at).toBeGreaterThan(14 * 60_000)
     await ren.connect()
-    await vi.waitFor(async () => expect((await aki.visit(asked.id))?.state).toBe('preparing'))
-    // The owner's PC is off. The lease has ended long ago, so nobody has to report.
-    expect((await ren.act(asked, 'ready')).state).toBe('active')
+    expect(await setOut(aki)).toMatchObject({ hostId: ren.id })
   })
 
-  test('a request ends after twelve hours', async () => {
+  test('one who was never told about visits gets none', async () => {
     const { aki, ren } = await Person.pair()
-    const asked = await aki.send(ren)
-    await pass(aki.mascot, 12 * 3_600_000)
-    expect(await ren.visit(asked.id)).toMatchObject({ state: 'closed', reason: 'expired' })
+    await runInDurableObject(homeOf(env, ren.id), (_, ctx) => {
+      ctx.storage.sql.exec("update friends set data = json_set(data, '$.receive', 'ask')")
+    })
+    expect(await setOut(aki)).toBeUndefined()
+    expect(await ren.refused('PATCH', `/v1/friends/${aki.id}`, { receive: 'ask' })).toBe('INVALID')
   })
 
-  test('a request does not take the place of a guest, and the next one comes when there is room', async () => {
+  test('twice a day, and not to the same home again at once', async () => {
+    const { aki, ren } = await Person.pair()
+    await dismiss(ren, (await arrive(aki, ren)).visit)
+    expect(await setOut(aki)).toBeUndefined()
+    // The day must not end in between.
+    await runInDurableObject(mascotOf(env, aki.mascot), (_, ctx) => {
+      const diary = ctx.storage.kv.get<Diary>('diary')!
+      diary.days.at(-1)!.counts.outings = 2
+      ctx.storage.kv.put('diary', diary)
+    })
+    expect(await setOut(aki)).toBeUndefined()
+    const { at } = await wish(aki)
+    expect(at).toBeGreaterThan(0.25 * HOUR)
+    await pass(aki.mascot, at + 1)
+    expect((await aki.state()).visits.some((v) => v.state === 'preparing')).toBe(true)
+  })
+
+  test('one guest at a time, and another friend instead', async () => {
     const { aki, ren } = await Person.pair()
     const yuu = await Person.join('ユウ', (await ren.ok<Invite>('POST', '/v1/invites')).code)
     await yuu.connect()
-    await aki.send(ren)
-    const { visit } = await arrive(yuu, ren)
-
-    const [waiting] = (await aki.state()).visits
-    expect(await ren.act(waiting!, 'accept')).toMatchObject({ state: 'requested', hostOk: true })
-    await yuu.act(visit, 'recall')
-    await ren.act(visit, 'hidden')
-    await vi.waitFor(async () => expect((await aki.visit(waiting!.id))?.state).toBe('preparing'))
+    await arrive(yuu, ren)
+    expect(await setOut(aki)).toBeUndefined()
+    await yuu.ok('POST', '/v1/friends', { code: (await aki.ok<Invite>('POST', '/v1/invites')).code })
+    expect(await setOut(aki)).toMatchObject({ hostId: yuu.id })
   })
 
-  test('a host can invite a mascot, and the owner decides', async () => {
+  test('two can be at the home of each other', async () => {
     const { aki, ren } = await Person.pair()
-    const asked = await ren.ok<Visit>('POST', `/v1/mascots/${aki.mascot}/visits`, {
-      ...aki.ask(ren),
-      note: 'not mine to give',
-    })
-    expect(asked).toMatchObject({ startedBy: 'host', ownerOk: false, hostOk: true, note: null })
-    expect((await aki.act(asked, 'accept')).state).toBe('preparing')
+    await arrive(aki, ren)
+    await arrive(ren, aki)
+  })
+
+  test('its owner may call, and it decides', async () => {
+    const { aki, ren } = await Person.pair()
+    const { visit } = await arrive(aki, ren)
+    const dice = (value: number) =>
+      runInDurableObject(mascotOf(env, aki.mascot), (mascot) => void (mascot.dice = () => value))
+    await dice(0.99)
+    expect((await aki.act(visit, 'call')).called).toBe('staying')
+    expect(await ren.visit(visit.id)).toMatchObject({ called: null, state: 'active' })
+    await dice(0)
+    expect((await aki.act(visit, 'call')).called, 'it has not changed its mind').toBe('staying')
+    for (let i = 0; i < 11; i++) {
+      await pass(aki.mascot, 60_000)
+      await ren.claim(aki.mascot)
+    }
+    expect((await aki.act(visit, 'call')).called).toBe('coming')
+    expect(await ren.refused('POST', `/v1/mascots/${aki.mascot}/visits/${visit.id}/actions`, { action: 'call' })).toBe('CONFLICT')
+    await pass(aki.mascot, 60_000)
+    expect(await ren.visit(visit.id)).toMatchObject({ reason: 'went_home', called: null })
   })
 })
 
@@ -246,7 +342,7 @@ describe('leases', () => {
 
   test('a lease never outlives the stay', async () => {
     const { aki, ren } = await Person.pair()
-    await arrive(aki, ren, { minutes: 15 })
+    await arrive(aki, ren, 15)
     for (let minute = 0; minute < 14; minute++) {
       await pass(aki.mascot, 60_000)
       await ren.claim(aki.mascot)
@@ -265,7 +361,7 @@ describe('leases', () => {
     await aki.claim()
   })
 
-  test('many requests at once put the mascot in one home', async () => {
+  test('it is in one home, however many wake it at once', async () => {
     const aki = await Person.join('アキ')
     const hosts = await Promise.all(
       Array.from({ length: 5 }, async () => {
@@ -274,10 +370,11 @@ describe('leases', () => {
         return host
       }),
     )
-    const asked = await Promise.all(hosts.map((host) => aki.send(host)))
-    await Promise.all(hosts.map((host, i) => host.act(asked[i]!, 'accept')))
-    const states = (await aki.state()).visits.map((v) => v.state)
-    expect(states.filter((s) => s !== 'requested')).toEqual(['preparing'])
+    await runInDurableObject(mascotOf(env, aki.mascot), async (mascot, ctx) => {
+      ctx.storage.kv.put('plans', { wish: 0, seen: 0, spoken: 0 })
+      await Promise.all(hosts.map(() => mascot.alarm()))
+    })
+    expect((await aki.state()).visits.map((v) => v.state)).toEqual(['preparing'])
     const rooms = await Promise.all(
       hosts.map((host) => runInDurableObject(homeOf(env, host.id), (_, ctx) => ctx.storage.kv.get('room'))),
     )
@@ -292,11 +389,10 @@ describe('what stays between whom', () => {
     const eve = await Person.join('イブ')
     const at = `/v1/mascots/${aki.mascot}`
     for (const mascot of [at, `/v1/mascots/${newId()}`]) {
-      expect(await eve.refused('POST', `${mascot}/visits`, { ...aki.ask(eve) })).toBe('NOT_FOUND')
-      expect(await eve.refused('POST', `${mascot}/visits/${visit.id}/actions`, { action: 'recall' })).toBe('NOT_FOUND')
+      for (const action of ['call', 'dismiss'])
+        expect(await eve.refused('POST', `${mascot}/visits/${visit.id}/actions`, { action })).toBe('NOT_FOUND')
     }
     expect(await eve.refused('POST', `${at}/lease/claim`)).toBe('NOT_HERE')
-    expect(await eve.refused('POST', `/v1/mascots/${eve.mascot}/visits`, eve.ask(aki))).toBe('UNAVAILABLE')
   })
 
   test('what is said on a visit does not reach the owner, and the other way round', async () => {
@@ -323,8 +419,7 @@ describe('what stays between whom', () => {
     )
     expect(base).not.toContain('秘密')
 
-    await ren.act(visit, 'dismiss')
-    await ren.act(visit, 'hidden')
+    await dismiss(ren, visit)
     expect(await ren.ok('GET', `/v1/mascots/${aki.mascot}/turns`)).toEqual({ turns: [] })
     expect(await read(aki)).toContain('アキだけの秘密')
   })
@@ -334,7 +429,7 @@ describe('what stays between whom', () => {
     const { visit, lease } = await arrive(aki, ren)
     const id = newId()
     await ren.ok('POST', '/v1/turns', { id, mascotId: aki.mascot, epoch: lease.epoch, text: 'ねえ' })
-    await aki.act(visit, 'recall')
+    await ren.act(visit, 'dismiss')
     await vi.waitFor(() => {
       const turns = ren.events.filter((e) => e.type === 'turn')
       expect(turns).toMatchObject([{ turn: { id, status: 'failed', answer: '' } }])
@@ -345,39 +440,34 @@ describe('what stays between whom', () => {
     const { aki, ren } = await Person.pair()
     const first = await arrive(aki, ren)
     await ren.ok('PUT', `/v1/mascots/${aki.mascot}/visits/${first.visit.id}/pin`, { pin: 'star' })
-    await ren.act(first.visit, 'dismiss')
-    await ren.act(first.visit, 'hidden')
+    await dismiss(ren, first.visit)
+    await pass(aki.mascot, 61 * 60_000)
     const { visit } = await arrive(aki, ren)
     await ren.ok('DELETE', `/v1/friends/${aki.id}`)
     expect(await ren.visit(visit.id)).toMatchObject({ state: 'returning', reason: 'unfriended' })
     await ren.act(visit, 'hidden')
     for (const person of [aki, ren]) expect(await person.state()).toMatchObject({ friends: [], memories: [] })
-    expect(await aki.refused('POST', `/v1/mascots/${aki.mascot}/visits`, aki.ask(ren))).toBe('UNAVAILABLE')
+    await pass(aki.mascot, 61 * 60_000)
+    expect(await setOut(aki)).toBeUndefined()
   })
-})
-
-test('a repeated request is the same visit', async () => {
-  const { aki, ren } = await Person.pair()
-  const body = aki.ask(ren)
-  const path = `/v1/mascots/${aki.mascot}/visits`
-  const [first, second] = await Promise.all([aki.ok<Visit>('POST', path, body), aki.ok<Visit>('POST', path, body)])
-  expect(second.id).toBe(first.id)
-  expect((await ren.state()).visits).toHaveLength(1)
 })
 
 test('a home that did not hear of a visit is told again', async () => {
   const { aki, ren } = await Person.pair()
   await runInDurableObject(homeOf(env, ren.id), (home) => {
     const original = home.now
+    let calls = 0
     home.now = () => {
+      // The first is when it opens the door.
+      if (++calls < 2) return original()
       home.now = original
       throw new Error('lost')
     }
   })
-  const asked = await aki.send(ren)
-  expect(await ren.visit(asked.id)).toBeUndefined()
+  const leaves = (await setOut(aki))!
+  expect(await ren.visit(leaves.id)).toBeUndefined()
   await pass(aki.mascot, 6_000)
-  expect(await ren.visit(asked.id)).toMatchObject({ state: 'requested' })
+  expect(await ren.visit(leaves.id)).toMatchObject({ state: 'preparing' })
 })
 
 test('the app can talk at most ten times a minute', async () => {

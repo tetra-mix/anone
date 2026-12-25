@@ -1,7 +1,7 @@
 //! Opens the window with two mascots, takes hold of the real mouse and looks at what arrives. `check <picture.png>` also
 //! lets the screenshot command of the system make a picture of the screen.
 
-use anone_core::{Actor, Notice, Place, Scene, types::Pin};
+use anone_core::{Actor, Place, Scene, types::Pin};
 use anone_stage::{Event, Frame, Options, Stage, Target, Wishes};
 use enigo::{
     Button, Coordinate,
@@ -43,13 +43,12 @@ fn scene() -> Scene {
             Actor { owner_name: Some("アキ".into()), pin: Some(Pin::PaperPlane), ..actor(Place::Guest, 2, "ミモ") },
         ],
         cushion: None,
-        notice: Some(Notice::Invited { host_name: "ナギ".into() }),
     }
 }
 
 /// Where the pointer goes, in logical pixels from the top left of the window.
 const OWN: (f64, f64) = (247.0, 180.0);
-const NOTICE: (f64, f64) = (270.0, 74.0);
+const GUEST: (f64, f64) = (83.0, 180.0);
 const BETWEEN: (f64, f64) = (165.0, 150.0);
 const DRAG: (i32, i32) = (-200, -150);
 
@@ -72,7 +71,7 @@ fn steps(picture: Option<String>) -> VecDeque<Step> {
     if let Some(picture) = picture {
         steps.push_back(Box::new(move |_, _| screenshot(&picture)));
     }
-    for at in [OWN, NOTICE, BETWEEN] {
+    for at in [OWN, GUEST, BETWEEN] {
         steps.extend([go(at), button(Press), button(Release)]);
     }
     steps.extend([go(OWN), button(Press)]);
@@ -176,10 +175,10 @@ fn main() {
 }
 
 fn finish(clicks: &[Event], through: usize, start: Frame, end: Frame) {
-    let own = Uuid::from_u128(1 << 120);
+    let mascot = |id: u128| Event::Click(Target::Mascot(Uuid::from_u128(id << 120)));
     let moved = (end.x - start.x, end.y - start.y);
     println!("clicks: {clicks:?}, through: {through}, moved by {moved:?}");
-    let right = clicks == [Event::Click(Target::Mascot(own)), Event::Click(Target::Home)] && through == 1;
+    let right = clicks == [mascot(1), mascot(2)] && through == 1;
     let near = |a: f64, b: i32| (a - f64::from(b)).abs() <= 12.0;
     if !right || !near(moved.0, DRAG.0) || !near(moved.1, DRAG.1) {
         println!("FAIL");

@@ -92,14 +92,6 @@ export class Person {
     return (await this.state()).visits.find((v) => v.id === id)
   }
 
-  ask(host: Person, over: object = {}) {
-    return { id: newId(), hostId: host.id, minutes: 30, note: null, ...over }
-  }
-
-  send(host: Person, over: object = {}) {
-    return this.ok<Visit>('POST', `/v1/mascots/${this.mascot}/visits`, this.ask(host, over))
-  }
-
   act(visit: Visit, action: VisitAction) {
     return this.ok<Visit>('POST', `/v1/mascots/${visit.mascotId}/visits/${visit.id}/actions`, { action })
   }
@@ -135,13 +127,33 @@ export async function pass(mascotId: string, ms: number) {
   })
 }
 
+type Plans = { wish: number; seen: number; spoken: number }
+
+/** The mascot feels like going out right now. */
+export async function setOut(owner: Person, stayMinutes = 30): Promise<Visit | undefined> {
+  await runInDurableObject(mascotOf(env, owner.mascot), async (mascot, ctx) => {
+    ctx.storage.kv.put<Plans>('plans', { wish: 0, seen: 0, spoken: 0 })
+    await mascot.alarm()
+    const [row] = ctx.storage.sql.exec<{ id: string; data: string }>("select id, data from trips where state = 'preparing'").toArray()
+    const data = row && JSON.stringify({ ...JSON.parse(row.data), stayMs: stayMinutes * 60_000 })
+    if (row) ctx.storage.sql.exec('update trips set data = ? where id = ?', data, row.id)
+  })
+  return (await owner.state()).visits.find((v) => v.mascotId === owner.mascot && v.state === 'preparing')
+}
+
 /** Takes the mascot all the way to the host. */
-export async function arrive(owner: Person, host: Person, over: object = {}) {
+export async function arrive(owner: Person, host: Person, stayMinutes?: number) {
   await owner.claim()
-  const asked = await owner.send(host, over)
-  await host.act(asked, 'accept')
-  await host.act(asked, 'ready')
-  const visit = await owner.act(asked, 'hidden')
+  const leaves = (await setOut(owner, stayMinutes))!
+  expect(leaves).toMatchObject({ hostId: host.id, state: 'preparing' })
+  await host.act(leaves, 'ready')
+  const visit = await owner.act(leaves, 'hidden')
   expect(visit.state).toBe('active')
   return { visit, lease: await host.claim(owner.mascot) }
+}
+
+/** The host sends the mascot home. */
+export async function dismiss(host: Person, visit: Visit) {
+  await host.act(visit, 'dismiss')
+  return host.act(visit, 'hidden')
 }

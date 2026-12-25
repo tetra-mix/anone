@@ -2,26 +2,34 @@ import type { CloseReason, Look, Nature, Pin, Visit } from '@anone/contracts'
 
 const MINUTE = 60_000
 
-/** How long a request waits for the other person. */
-export const WAIT_MS = 12 * 60 * MINUTE
 /** Longer than a lease, so that a home whose PC just died can still let its mascot go. */
 export const PREPARE_MS = 75_000
 export const LEASE_MS = 60_000
 export const RENEW_MS = 20_000
 /** From the end of the host's lease until the mascot goes home. */
 export const HOST_GRACE_MS = 2 * MINUTE
+/** Called again before that, the mascot has not changed its mind. */
+export const CALL_AGAIN_MS = 10 * MINUTE
 
 export type Party = 'owner' | 'host'
 
 /** The visit as the mascot's home base knows it. `pin` is there from the moment the host picks it. */
-export type Trip = Visit & { hostReady: boolean; sourceHidden: boolean; startedAt: number | null }
+export type Trip = Visit & {
+  deadline: number
+  /** How long it means to stay. */
+  stayMs: number
+  hostReady: boolean
+  sourceHidden: boolean
+  startedAt: number | null
+  calledAt: number | null
+  endedAt: number | null
+}
 
 export type Input =
-  | { type: 'accept' | 'decline' | 'cancel'; by: Party }
-  | { type: 'begin' }
   | { type: 'ready' | 'dismiss'; by: Party }
   | { type: 'hidden'; by: Party }
-  | { type: 'recall'; by: Party }
+  /** The owner would like to have it back. It has made up its mind already, and when it comes, that takes `inMs`. */
+  | { type: 'call'; by: Party; answer: 'coming' | 'staying'; inMs: number }
   | { type: 'give'; by: Party; pin: Pin }
   | { type: 'unfriend' }
   | { type: 'change'; to: { look?: Look; nature?: Nature } }
@@ -38,7 +46,9 @@ export function step(trip: Trip, input: Input, world: World): Trip | null {
   const next = decide(trip, input, world)
   if (!next) return null
   const settled = settle(next, world)
-  return settled === trip ? trip : { ...settled, version: trip.version + 1 }
+  if (settled === trip) return trip
+  const ends = settled.state === 'closed' && trip.state !== 'closed'
+  return { ...settled, endedAt: ends ? world.now : trip.endedAt, version: trip.version + 1 }
 }
 
 function decide(trip: Trip, input: Input, { now }: World): Trip | null {
@@ -51,21 +61,6 @@ function decide(trip: Trip, input: Input, { now }: World): Trip | null {
   if (input.type === 'change') return trip.state === 'closed' ? trip : { ...trip, ...input.to }
 
   switch (input.type) {
-    case 'accept':
-      if (trip.state !== 'requested') return trip.state === 'closed' || input.by === trip.startedBy ? null : trip
-      if (input.by === 'owner') return trip.ownerOk ? trip : { ...trip, ownerOk: true }
-      return trip.hostOk ? trip : { ...trip, hostOk: true }
-    case 'decline':
-      if (input.by === trip.startedBy) return null
-      if (trip.state === 'closed') return trip.reason === 'declined' ? trip : null
-      return trip.state === 'requested' ? close(trip, 'declined') : null
-    case 'cancel':
-      if (trip.state === 'closed') return trip.reason === 'cancelled' ? trip : null
-      if (trip.state === 'preparing') return close(trip, 'cancelled')
-      return trip.state === 'requested' && input.by === trip.startedBy ? close(trip, 'cancelled') : null
-    case 'begin':
-      if (trip.state !== 'requested' || !trip.ownerOk || !trip.hostOk) return null
-      return { ...trip, state: 'preparing', deadline: now + PREPARE_MS }
     case 'ready':
       if (input.by !== 'host') return null
       if (trip.state === 'active') return trip
@@ -77,10 +72,14 @@ function decide(trip: Trip, input: Input, { now }: World): Trip | null {
       }
       if (trip.state === 'closed') return trip
       return trip.state === 'returning' ? close(trip, trip.reason) : null
-    case 'recall':
+    case 'call': {
       if (input.by !== 'owner') return null
       if (trip.state === 'returning' || trip.state === 'closed') return trip
-      return trip.state === 'active' ? goHome(trip, 'recalled') : null
+      if (trip.state !== 'active') return null
+      if (trip.called === 'coming' || (trip.calledAt !== null && now < trip.calledAt + CALL_AGAIN_MS)) return trip
+      const called = { ...trip, called: input.answer, calledAt: now }
+      return input.answer === 'coming' ? { ...called, deadline: Math.min(trip.deadline, Math.round(now + input.inMs)) } : called
+    }
     case 'dismiss':
       if (input.by !== 'host') return null
       if (trip.state === 'returning' || trip.state === 'closed') return trip
@@ -95,14 +94,13 @@ function decide(trip: Trip, input: Input, { now }: World): Trip | null {
 /** Follows what time alone brings about. */
 function settle(trip: Trip, { now, leaseUntil }: World): Trip {
   const leaseOver = leaseUntil <= now
-  if (trip.state === 'requested' && trip.deadline <= now) return close(trip, 'expired')
   if (trip.state === 'preparing') {
     if (trip.deadline <= now) return close(trip, 'prepare_failed')
     if (trip.hostReady && (trip.sourceHidden || leaseOver))
-      return { ...trip, state: 'active', startedAt: now, deadline: now + trip.minutes * MINUTE }
+      return { ...trip, state: 'active', startedAt: now, deadline: Math.round(now + trip.stayMs) }
   }
   if (trip.state === 'active') {
-    if (trip.deadline <= now) return settle(goHome(trip, 'time_up'), { now, leaseUntil })
+    if (trip.deadline <= now) return settle(goHome(trip, 'went_home'), { now, leaseUntil })
     if (hostLostAt(trip, leaseUntil) <= now) return settle(goHome(trip, 'host_offline'), { now, leaseUntil })
   }
   if (trip.state === 'returning' && leaseOver) return close(trip, trip.reason)
@@ -117,8 +115,6 @@ const close = (trip: Trip, reason: CloseReason | null): Trip => ({ ...trip, stat
 /** When `tick` may change something next. */
 export function nextTick(trip: Trip, leaseUntil: number): number | null {
   switch (trip.state) {
-    case 'requested':
-      return trip.deadline
     case 'preparing':
       return trip.hostReady && leaseUntil ? Math.min(trip.deadline, leaseUntil) : trip.deadline
     case 'active':
@@ -132,6 +128,12 @@ export function nextTick(trip: Trip, leaseUntil: number): number | null {
 
 /** What one of the two may know. */
 export function viewFor(party: Party, trip: Trip): Visit {
-  const { hostReady: _, sourceHidden: __, startedAt: ___, ...visit } = trip
-  return party === 'host' || trip.state === 'closed' ? visit : { ...visit, pin: null }
+  const { stayMs: _, hostReady: __, sourceHidden: ___, startedAt: ____, calledAt: _____, endedAt: ______, ...visit } = trip
+  if (party === 'host') return { ...visit, called: null }
+  return {
+    ...visit,
+    deadline: null,
+    pin: trip.state === 'closed' ? visit.pin : null,
+    reason: visit.reason === 'dismissed' ? 'went_home' : visit.reason,
+  }
 }

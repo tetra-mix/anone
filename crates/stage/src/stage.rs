@@ -2,7 +2,7 @@
 use crate::trip::Ground;
 use crate::{
     Event, Frame, SIZE,
-    overlay::{Painter, Words, time_left},
+    overlay::{Painter, Words},
     speech::Speech,
     trip::Roams,
     window::Window,
@@ -11,14 +11,14 @@ use anone_behavior::Heard;
 use anone_core::{Scene, types::Deed};
 use std::{
     path::PathBuf,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 
 /// How often to look at the pointer, where the window has to be told whether to let clicks through.
 const LOOK: Duration = Duration::from_millis(80);
-/// How often to look whether the time that is left reads differently.
-const COUNT_DOWN: Duration = Duration::from_secs(10);
+/// How long the cushion tells where the mascot is.
+const TELLS: Duration = Duration::from_secs(6);
 /// How often to look whether something else is to be said.
 const SPEAKING: Duration = Duration::from_millis(200);
 /// How long the window has to stay somewhere before that is its place.
@@ -52,6 +52,8 @@ pub struct Wishes {
     /// The person has the bubble open to write in. Nobody runs away from that.
     pub writing: bool,
     pub put_away: bool,
+    /// When the person last asked where the own mascot is.
+    pub asked: Option<Instant>,
 }
 
 /// The window, and all that is in it.
@@ -91,7 +93,7 @@ struct Way {
 struct Painted {
     scene: Scene,
     words: Option<Words>,
-    left: Option<String>,
+    asked: bool,
     scale: f64,
     bodies: bool,
 }
@@ -185,7 +187,7 @@ impl Stage {
             }
             return None;
         }
-        self.paint();
+        self.paint(wishes.asked);
         if !self.shown {
             // Some window managers find a new place for a window that comes back.
             let (x, y) = self.place;
@@ -208,7 +210,7 @@ impl Stage {
                 self.artist.draw(&self.window, &self.scene, wishes, answers.map(|w| w.place), ground)
             };
             // It may just have given up.
-            self.paint();
+            self.paint(wishes.asked);
         }
         let Frame { x, y, .. } = self.window.frame();
         if self.place != (x, y) {
@@ -223,7 +225,7 @@ impl Stage {
         self.go();
         pauses[1] = self.moved.map(|_| SETTLED);
         pauses[2] = self.window.follow_pointer().then_some(LOOK);
-        pauses[3] = self.scene.cushion.as_ref().and_then(|cushion| cushion.until).map(|_| COUNT_DOWN);
+        pauses[3] = wishes.asked.and_then(|at| TELLS.checked_sub(at.elapsed()));
         // It is what reads the clock for the bubbles.
         pauses[4] = self.painted.as_ref().and_then(|painted| painted.words.as_ref()).map(|_| SPEAKING);
         pauses.into_iter().flatten().min()
@@ -267,7 +269,7 @@ impl Stage {
         const NEAR: f64 = 130.0;
         /// This close to the bottom is at the bottom.
         const BOTTOM: f64 = 60.0;
-        if self.scene.notice.is_some() || self.scene.cushion.is_some() || self.moved.is_some() {
+        if self.scene.cushion.is_some() || self.moved.is_some() {
             return None;
         }
         let (frame, area, units) = self.surroundings();
@@ -299,12 +301,11 @@ impl Stage {
         None
     }
 
-    fn paint(&mut self) {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    fn paint(&mut self, asked: Option<Instant>) {
         let wanted = Painted {
             scene: self.scene.clone(),
             words: self.words(),
-            left: self.scene.cushion.as_ref().and_then(|c| c.until).map(|until| time_left(until, now)),
+            asked: asked.is_some_and(|at| at.elapsed() < TELLS),
             scale: self.window.scale(),
             #[cfg(feature = "ambit")]
             bodies: self.artist.has_given_up(),
@@ -315,7 +316,7 @@ impl Stage {
             self.window.set_overlay(self.painter.paint(
                 &wanted.scene,
                 wanted.words.as_ref(),
-                now,
+                wanted.asked,
                 wanted.scale,
                 wanted.bodies,
             ));

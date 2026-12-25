@@ -283,6 +283,11 @@ impl Mind {
         self.side
     }
 
+    /// Whether it tells anyone that it goes out.
+    pub(crate) fn says_goodbye(&mut self) -> bool {
+        self.dice.up_to(100.0) < self.traits.expressiveness
+    }
+
     /// Whether it says out loud what it is up to.
     pub(crate) fn mutters(&mut self) -> bool {
         self.dice.up_to(200.0) < self.traits.expressiveness

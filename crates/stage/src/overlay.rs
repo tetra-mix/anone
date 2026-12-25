@@ -1,4 +1,4 @@
-//! What is around the mascots: names, pins, messages and the cushion. It changes rarely, so it is an SVG that is painted to
+//! What is around the mascots: names, pins, what is said and the cushion. It changes rarely, so it is an SVG that is painted to
 //! memory when it does, and the window only shows the picture.
 
 use crate::{
@@ -6,7 +6,10 @@ use crate::{
     input::{Hit, Target},
     theme::Theme,
 };
-use anone_core::{Actor, Cushion, Notice, Place, Scene, types::Pin};
+use anone_core::{
+    Actor, Cushion, Place, Scene,
+    types::{Called, Pin},
+};
 use resvg::{
     tiny_skia::{Pixmap, Transform},
     usvg::{self, FontdbResolver, Resolvers, Tree, fontdb::Database},
@@ -86,31 +89,30 @@ impl Painter {
         }
     }
 
-    /// `scale` is physical pixels for each logical one, and `bodies` says whether to draw the mascots too.
-    pub fn paint(&self, scene: &Scene, words: Option<&Words>, now: i64, scale: f64, bodies: bool) -> Overlay {
+    /// `asked` says whether the cushion tells where the mascot is, `scale` is physical pixels for each logical one, and
+    /// `bodies` says whether to draw the mascots too.
+    pub fn paint(&self, scene: &Scene, words: Option<&Words>, asked: bool, scale: f64, bodies: bool) -> Overlay {
         let (width, height) = ((SIZE.0 * scale).round() as u32, (SIZE.1 * scale).round() as u32);
-        let Sheet { svg, hits, .. } = self.sheet(scene, words, now, bodies);
+        let Sheet { svg, hits, .. } = self.sheet(scene, words, asked, bodies);
         let mut pixmap = Pixmap::new(width, height).expect("the window has a size");
         let tree = self.parse(&svg);
         resvg::render(&tree, Transform::from_scale(scale as f32, scale as f32), &mut pixmap.as_mut());
         Overlay { width, height, pixels: pixmap.take(), hits }
     }
 
-    fn sheet(&self, scene: &Scene, words: Option<&Words>, now: i64, bodies: bool) -> Sheet<'_> {
+    fn sheet(&self, scene: &Scene, words: Option<&Words>, asked: bool, bodies: bool) -> Sheet<'_> {
         let mut sheet = Sheet { painter: self, svg: String::new(), hits: Vec::new() };
         for actor in &scene.actors {
             sheet.mascot(actor, bodies);
         }
         if let Some(cushion) = &scene.cushion {
-            sheet.cushion(cushion, now);
+            sheet.cushion(cushion, asked);
         }
         // Last, so that it is above a mascot that it reaches.
         if let Some(words) = words {
             let speaker = scene.actors.iter().find(|actor| actor.place == words.place);
             let answers = speaker.filter(|_| words.to_person).map(|actor| actor.mascot_id);
             sheet.speech(words, answers);
-        } else if let Some(notice) = &scene.notice {
-            sheet.notice(notice);
         }
         sheet
     }
@@ -167,7 +169,7 @@ impl Painter {
 
 /// What is painted around the mascots, as an SVG with its text as shapes. Its colors are the variables of theme.css, so that a
 /// page can show it in others.
-pub fn drawing(scene: &Scene, words: Option<&Words>, now: i64) -> String {
+pub fn drawing(scene: &Scene, words: Option<&Words>, asked: bool) -> String {
     let mut names = Vec::new();
     // An SVG that was read has no variables any more, so each of them is a color of its own until then.
     let theme = Theme::from(|name| {
@@ -175,7 +177,7 @@ pub fn drawing(scene: &Scene, words: Option<&Words>, now: i64) -> String {
         format!("#0000{:02x}", names.len())
     });
     let painter = Painter { theme, ..Painter::new() };
-    let tree = painter.parse(&painter.sheet(scene, words, now, false).svg);
+    let tree = painter.parse(&painter.sheet(scene, words, asked, false).svg);
     let svg = tree.to_string(&usvg::WriteOptions {
         indent: usvg::Indent::None,
         coordinates_precision: 2,
@@ -297,11 +299,13 @@ impl<'a> Sheet<'a> {
         self.add(format_args!(r#"<text x="{x}" y="{y}" font-size="{size}" fill="{fill}">{text}</text>"#));
     }
 
-    fn cushion(&mut self, cushion: &Cushion, now: i64) {
-        let text = match cushion.until {
-            Some(until) => format!("{}のところ・{}", cushion.host_name, time_left(until, now)),
-            None => "移動中".into(),
+    fn cushion(&mut self, cushion: &Cushion, asked: bool) {
+        let answer = match cushion.called {
+            Some(Called::Coming) => "・帰るって",
+            Some(Called::Staying) => "・まだ遊ぶって",
+            None => "",
         };
+        let text = if asked { format!("{}のところ{answer}", cushion.host_name) } else { "おでかけ中".into() };
         let center = box_left(Place::Own) + BOX_WIDTH / 2.0;
         let (left, width) = self.label(&text, center, SIZE.0 - 2.0 * MARGIN, None);
         let (x, y) = (center - 32.0, LABEL_TOP - 34.0);
@@ -310,8 +314,8 @@ impl<'a> Sheet<'a> {
             r#"<g transform="translate({x} {y})"><path d="M2 14v6c0 13 60 13 60 0v-6Z" fill="{own}"/><path d="M2 14v6c0 13 60 13 60 0v-6Z" fill="{ink}" opacity=".3"/>
             <ellipse cx="32" cy="14" rx="30" ry="10" fill="{own}"/><circle cx="32" cy="14" r="2" fill="{ink}"/></g>"#
         ));
-        self.hit(x, y, 64.0, 34.0, Target::Home);
-        self.hit(left, LABEL_TOP, width, LABEL_HEIGHT, Target::Home);
+        self.hit(x, y, 64.0, 34.0, Target::Cushion);
+        self.hit(left, LABEL_TOP, width, LABEL_HEIGHT, Target::Cushion);
     }
 
     fn speech(&mut self, words: &Words, answers: Option<uuid::Uuid>) {
@@ -336,37 +340,6 @@ impl<'a> Sheet<'a> {
         if let Some(mascot) = answers {
             self.hit(left, top, width, height, Target::Mascot(mascot));
         }
-    }
-
-    fn notice(&mut self, notice: &Notice) {
-        const FONT: f64 = 14.0;
-        const PADDING: f64 = 16.0;
-        const ROW: f64 = 21.0;
-        let text = match notice {
-            Notice::WantsToCome { owner_name, mascot_name } => format!("{owner_name}の{mascot_name}が来たいって"),
-            Notice::Invited { host_name } => format!("{host_name}が「おいでよ」って"),
-        };
-        let lines = self.painter.wrap(&text, FONT, 300.0 - DOT - 2.0 * PADDING, 2);
-        let widest = lines.iter().map(|line| self.painter.width(line, FONT)).fold(0.0, f64::max);
-        let (width, height) = (widest + DOT + 2.0 * PADDING, lines.len() as f64 * ROW + 16.0);
-        let (left, top) = (SIZE.0 - MARGIN - width, 54.0);
-        let Theme { ink, gift, .. } = &self.painter.theme;
-        self.surface(left, top, width, height, ROUND);
-        self.dot(left + PADDING, top + 8.0 + ROW / 2.0, gift);
-        for (row, line) in lines.iter().enumerate() {
-            self.text(line, left + PADDING + DOT, top + 23.5 + row as f64 * ROW, FONT, ink);
-        }
-        // It may lie on a mascot, and is in front there.
-        self.hits.insert(0, Hit { x: left, y: top, width, height, target: Target::Home });
-    }
-}
-
-/// The time until `until`, in words.
-pub fn time_left(until: i64, now: i64) -> String {
-    match (until - now + 59_999).div_euclid(60_000) {
-        ..=0 => "もうすぐ".into(),
-        minutes @ 1..60 => format!("あと{minutes}分"),
-        minutes => format!("あと{}時間", minutes / 60),
     }
 }
 
@@ -422,7 +395,7 @@ mod tests {
         let painter = Painter::new();
         let paint = |name: &str| {
             let scene = Scene { actors: vec![actor(Place::Own, name)], ..Scene::default() };
-            painter.paint(&scene, None, 0, 2.0, false)
+            painter.paint(&scene, None, false, 2.0, false)
         };
         assert_eq!((paint("ミモ").width, paint("ミモ").height), (660, 560));
         // The outline of the label is dark too.
@@ -444,12 +417,9 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(painter.wrap("ミモ", 12.0, 126.0, 1), ["ミモ"]);
 
-        let scene = Scene {
-            cushion: Some(Cushion { host_name: long.clone(), until: Some(60_000) }),
-            notice: Some(Notice::Invited { host_name: long }),
-            ..Scene::default()
-        };
-        for hit in painter.paint(&scene, None, 0, 1.0, true).hits {
+        let scene =
+            Scene { cushion: Some(Cushion { host_name: long, called: Some(Called::Staying) }), ..Scene::default() };
+        for hit in painter.paint(&scene, None, true, 1.0, true).hits {
             assert!(hit.x >= 0.0 && hit.x + hit.width <= SIZE.0 && hit.y + hit.height <= SIZE.1, "{hit:?}");
         }
     }
@@ -462,18 +432,9 @@ mod tests {
         for place in [Place::Own, Place::Guest] {
             let scene = Scene { actors: vec![actor(place, "ミモ")], ..Scene::default() };
             let words = Words { place, text: painter.bubbles(&"あ".repeat(200))[0].clone(), to_person: true };
-            let overlay = painter.paint(&scene, Some(&words), 0, 1.0, false);
+            let overlay = painter.paint(&scene, Some(&words), false, 1.0, false);
             let hit = overlay.hits.last().unwrap();
             assert!(hit.x >= 0.0 && hit.y >= 0.0 && hit.x + hit.width <= SIZE.0, "{hit:?}");
         }
-    }
-
-    #[test]
-    fn tells_the_time_left() {
-        assert_eq!(time_left(0, 0), "もうすぐ");
-        assert_eq!(time_left(1, 0), "あと1分");
-        assert_eq!(time_left(30 * 60_000, 0), "あと30分");
-        assert_eq!(time_left(60 * 60_000, 0), "あと1時間");
-        assert_eq!(time_left(0, 90_000), "もうすぐ");
     }
 }

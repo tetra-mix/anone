@@ -28,6 +28,9 @@ pub fn mutter(about: Activity) -> &'static str {
     }
 }
 
+/// To the person, before it goes out. Where to is for them to find out.
+pub const GOODBYE: &str = "ちょっと行ってくる";
+
 /// The first thing that a mascot ever says, to the person who has called it.
 pub fn who_is_there(temper: Temper) -> &'static str {
     match temper {

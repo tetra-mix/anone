@@ -1,19 +1,21 @@
 use anone_core::{Place, Scene, View, types::VisitState};
 use anone_stage::Roams;
 use muda::IsMenuItem;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{
     AppHandle, Manager, Wry,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
 };
 
-use crate::{commands, quit, stage, windows};
+use crate::{App, commands, quit, stage, windows};
 
 const HOME: &str = "家を開く";
 const NOBODY: &str = "いまは留守";
 const NO_GUEST: &str = "お客さんはいない";
-const RECALL: &str = "呼び戻す";
+const CALL: &str = "そろそろ帰っておいで";
 const DISMISS: &str = "お客さんを帰してあげる";
+const REST: &str = "今日はおやすみ（誰も来ない）";
 const PUT_AWAY: &str = "画面から隠す";
 const ROAMS: &str = "動きまわる";
 const HOW_OFTEN: [(&str, &str, Roams); 3] = [
@@ -27,8 +29,9 @@ const QUIT: &str = "終了";
 struct Items {
     talk_to_own: MenuItem<Wry>,
     talk_to_guest: MenuItem<Wry>,
-    recall: MenuItem<Wry>,
+    call: MenuItem<Wry>,
     dismiss: MenuItem<Wry>,
+    rest: CheckMenuItem<Wry>,
     put_away: CheckMenuItem<Wry>,
     roams: Vec<CheckMenuItem<Wry>>,
 }
@@ -38,8 +41,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     // The mascots take clicks, but no keys and no screen reader. This does.
     let talk_to_own = MenuItem::with_id(app, "talk_to_own", NOBODY, false, None::<&str>)?;
     let talk_to_guest = MenuItem::with_id(app, "talk_to_guest", NO_GUEST, false, None::<&str>)?;
-    let recall = MenuItem::with_id(app, "recall", RECALL, false, None::<&str>)?;
+    let call = MenuItem::with_id(app, "call", CALL, false, None::<&str>)?;
     let dismiss = MenuItem::with_id(app, "dismiss", DISMISS, false, None::<&str>)?;
+    let rest = CheckMenuItem::with_id(app, "rest", REST, false, false, None::<&str>)?;
     let put_away = CheckMenuItem::with_id(app, "put_away", PUT_AWAY, true, false, None::<&str>)?;
     let roams = HOW_OFTEN
         .iter()
@@ -51,7 +55,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let line = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&home, &talk_to_own, &talk_to_guest, &recall, &dismiss, &how_often, &put_away, &line, &quit_item],
+        &[&home, &talk_to_own, &talk_to_guest, &call, &dismiss, &rest, &how_often, &put_away, &line, &quit_item],
     )?;
 
     app.on_menu_event(|app, event| match event.id().as_ref() {
@@ -60,8 +64,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         }
         "talk_to_own" => talk(app, Place::Own),
         "talk_to_guest" => talk(app, Place::Guest),
-        "recall" => commands::end_visit(app, true),
+        "call" => commands::end_visit(app, true),
         "dismiss" => commands::end_visit(app, false),
+        "rest" => commands::set_rest(app, !rests_now(app)),
         "put_away" => {
             let away = app.state::<Items>().put_away.is_checked().unwrap_or(false);
             stage::put_away(app, away);
@@ -88,8 +93,19 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = tray.build(app) {
         eprintln!("there is no tray: {error}");
     }
-    app.manage(Items { talk_to_own, talk_to_guest, recall, dismiss, put_away, roams });
+    app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, roams });
     Ok(())
+}
+
+/// Whether no mascot comes today.
+fn rests(view: &View) -> bool {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    view.state.as_ref().and_then(|state| state.me.rest_until).is_some_and(|until| now < until)
+}
+
+/// Do not hold on to what is seen of the engine when you call this.
+fn rests_now(app: &AppHandle) -> bool {
+    app.state::<App>().engine().is_some_and(|engine| rests(&engine.view().borrow()))
 }
 
 /// Checks the one that is chosen in the tray.
@@ -116,10 +132,11 @@ pub fn show(app: &AppHandle) {
     for item in &roams {
         let _ = how_often.append(item);
     }
-    let entries: [&dyn IsMenuItem; 7] = [
+    let entries: [&dyn IsMenuItem; 8] = [
         &item("home", HOME, true),
-        &item("recall", RECALL, items.recall.is_enabled().unwrap_or(false)),
+        &item("call", CALL, items.call.is_enabled().unwrap_or(false)),
         &item("dismiss", DISMISS, items.dismiss.is_enabled().unwrap_or(false)),
+        &muda::CheckMenuItem::with_id("rest", REST, items.rest.is_enabled().unwrap_or(false), rests_now(app), None),
         &how_often,
         &item("hide", PUT_AWAY, true),
         &muda::PredefinedMenuItem::separator(),
@@ -151,6 +168,8 @@ pub fn update(app: &AppHandle, view: &View) {
         })
     };
     let items = app.state::<Items>();
-    let _ = items.recall.set_enabled(active(true));
+    let _ = items.call.set_enabled(active(true));
     let _ = items.dismiss.set_enabled(active(false));
+    let _ = items.rest.set_enabled(view.state.is_some());
+    let _ = items.rest.set_checked(rests(view));
 }

@@ -6,7 +6,7 @@ import { Call, Code, Introduce, Make } from '../src/Birth.tsx'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { Card, FriendCard, House, Invites, PinCard, Rejected, VisitCard } from '../src/HomeView.tsx'
+import { Card, FriendCard, House, Invites, PinCard, Rejected, Rest, Told, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
 import drawings from './made/desktop.json'
@@ -55,10 +55,10 @@ function Gallery() {
           <Desk wall={wall} title="自分の子が話す" drawing="own-says" own={toLeft} guest={toRight} />
           <Desk wall={wall} title="友達の子が話す" drawing="guest-says" own={toLeft} guest={toRight} />
           <Desk wall={wall} title="長い返事" drawing="long" own={front} />
-          <Desk wall={wall} title="遊びに来たい知らせ" drawing="wants-to-come" own={front} />
-          <Desk wall={wall} title="呼ばれた知らせ" drawing="invited" own={front} />
-          <Desk wall={wall} title="移動中" drawing="moving" />
+          <Desk wall={wall} title="でかける前" drawing="goodbye" own={front} />
           <Desk wall={wall} title="おでかけ中" drawing="away" />
+          <Desk wall={wall} title="どこにいるかをきく" drawing="where" />
+          <Desk wall={wall} title="帰っておいでと言った" drawing="staying" />
         </Grid>
       </Section>
 
@@ -115,26 +115,26 @@ function Gallery() {
           </Window>
         </Grid>
         <Grid>
-          <Part title="来たがっている">
-            <VisitCard visit={{ ...coming, state: 'requested', hostOk: false }} state={state} />
-          </Part>
-          <Part title="呼ばれている">
-            <VisitCard visit={{ ...going, startedBy: 'host', state: 'requested', ownerOk: false }} state={state} />
-          </Part>
-          <Part title="返事を待っている">
-            <VisitCard visit={{ ...going, state: 'requested', hostOk: false }} state={state} />
-          </Part>
           <Part title="来ている">
             <VisitCard visit={coming} state={state} />
           </Part>
           <Part title="行っている">
             <VisitCard visit={going} state={state} />
           </Part>
+          <Part title="帰っておいでと言った">
+            <VisitCard visit={{ ...going, called: 'staying' }} state={state} />
+          </Part>
           <Part title="帰り道">
             <VisitCard visit={{ ...going, state: 'returning' }} state={state} />
           </Part>
           <Part title="友達">
             <FriendCard friend={aki} state={{ ...state, visits: [] }} />
+          </Part>
+          <Part title="誰にも来てほしくない日">
+            <Rest until={state.serverTime + 3_600_000} />
+          </Part>
+          <Part title="前からの友達について、はじめに一度だけ">
+            <Told friends={[aki]} />
           </Part>
           <Part title="招待">
             <Invites first={false} />
@@ -160,8 +160,8 @@ function Gallery() {
         <Grid>
           <Part title="ボタン">
             <div className="flex flex-wrap gap-2">
-              <Button primary>いいよ</Button>
-              <Button>今回はなし</Button>
+              <Button primary>わかった</Button>
+              <Button>来ないでほしい</Button>
               <Button primary disabled>
                 押せない
               </Button>

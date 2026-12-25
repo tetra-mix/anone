@@ -7,8 +7,8 @@ mod wardrobe;
 
 use ambit::{DEV_CATALOG, Rect, Renderer, Surface};
 use anone_core::{
-    Actor, Cushion, Notice, Place, Scene,
-    types::{CHARACTER, Pin},
+    Actor, Cushion, Place, Scene,
+    types::{CHARACTER, Called, Pin},
 };
 use anone_stage::{Words, drawing};
 use resvg::tiny_skia::{IntSize, Pixmap};
@@ -49,10 +49,9 @@ fn drawings() -> BTreeMap<&'static str, String> {
     let guest = || Actor { owner_name: Some("アキ".into()), ..actor(Place::Guest, "ミモ") };
     let with = |actors| Scene { actors, ..Scene::default() };
     let words = |place, text: &str| Words { place, text: text.into(), to_person: false };
-    let draw = |scene: &Scene, words: Option<Words>| drawing(scene, words.as_ref(), 0);
+    let draw = |scene: &Scene, words: Option<Words>| drawing(scene, words.as_ref(), false);
     let both = with(vec![own(), guest()]);
-    let away = |until| Scene { cushion: Some(Cushion { host_name: "アキ".into(), until }), ..Scene::default() };
-    let notice = |notice| Scene { notice: Some(notice), ..with(vec![own()]) };
+    let away = |called| Scene { cushion: Some(Cushion { host_name: "アキ".into(), called }), ..Scene::default() };
     BTreeMap::from([
         ("own", draw(&with(vec![own()]), None)),
         ("pin", draw(&with(vec![Actor { pin: Some(Pin::Star), ..own() }]), None)),
@@ -68,13 +67,10 @@ fn drawings() -> BTreeMap<&'static str, String> {
                 )),
             ),
         ),
-        (
-            "wants-to-come",
-            draw(&notice(Notice::WantsToCome { owner_name: "アキ".into(), mascot_name: "ミモ".into() }), None),
-        ),
-        ("invited", draw(&notice(Notice::Invited { host_name: "アキ".into() }), None)),
-        ("moving", draw(&away(None), None)),
-        ("away", draw(&away(Some(24 * 60_000)), None)),
+        ("goodbye", draw(&with(vec![own()]), Some(words(Place::Own, "ちょっと行ってくる")))),
+        ("away", draw(&away(None), None)),
+        ("where", drawing(&away(None), None, true)),
+        ("staying", drawing(&away(Some(Called::Staying)), None, true)),
     ])
 }
 

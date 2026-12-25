@@ -19,6 +19,7 @@ pub enum Pin {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Receive {
+    /// The person has not been told yet that mascots come without asking. So none comes.
     Ask,
     Auto,
     Deny,
@@ -27,7 +28,6 @@ pub enum Receive {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VisitState {
-    Requested,
     Preparing,
     Active,
     Returning,
@@ -37,34 +37,28 @@ pub enum VisitState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VisitAction {
-    Accept,
-    Decline,
-    Cancel,
     Ready,
     Hidden,
-    Recall,
+    Call,
     Dismiss,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CloseReason {
-    Declined,
-    Cancelled,
-    Expired,
     PrepareFailed,
-    TimeUp,
-    Recalled,
+    WentHome,
     Dismissed,
     HostOffline,
     Unfriended,
 }
 
+/// What a mascot said to its owner, who called it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Party {
-    Owner,
-    Host,
+pub enum Called {
+    Coming,
+    Staying,
 }
 
 /// The character of Ambit that all mascots are, in looks of their own.
@@ -192,13 +186,11 @@ pub struct Visit {
     pub owner_name: String,
     pub host_id: Uuid,
     pub host_name: String,
-    pub started_by: Party,
     pub state: VisitState,
-    pub owner_ok: bool,
-    pub host_ok: bool,
-    pub minutes: u32,
     pub note: Option<String>,
-    pub deadline: i64,
+    /// Only the host is told.
+    pub deadline: Option<i64>,
+    pub called: Option<Called>,
     pub reason: Option<CloseReason>,
     pub pin: Option<Pin>,
     pub version: u64,
@@ -212,6 +204,8 @@ pub struct Friend {
     pub mascot_id: Uuid,
     pub mascot_name: String,
     pub receive: Receive,
+    /// What the own mascot tells this friend when it is there the next time.
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -237,6 +231,8 @@ pub struct Me {
     pub mascot_name: String,
     pub look: Option<Look>,
     pub nature: Nature,
+    /// Until when no mascot comes to visit, in Unix milliseconds.
+    pub rest_until: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -320,15 +316,6 @@ pub struct Invite {
     pub expires_at: i64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RequestVisit {
-    pub id: Uuid,
-    pub host_id: Uuid,
-    pub minutes: u32,
-    pub note: Option<String>,
-}
-
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendTurn {
@@ -397,7 +384,6 @@ mod tests {
         round_trip::<Invite>(fixture!("invite"));
         round_trip::<Lease>(fixture!("lease"));
         round_trip::<ApiError>(fixture!("error"));
-        round_trip::<RequestVisit>(fixture!("request_visit"));
         round_trip::<NewAccount>(fixture!("new_account"));
         round_trip::<Lived>(fixture!("lived"));
     }

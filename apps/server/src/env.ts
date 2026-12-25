@@ -6,6 +6,8 @@ export interface Env {
   MASCOTS: DurableObjectNamespace<Mascot>
   /** Lets someone start without a friend. When it is not set, only invites work. */
   SIGNUP_CODE?: string
+  /** Only for trying it out: 60 makes an hour of the mascots a minute. */
+  PACE?: string
   /** How often one address may try a code. */
   CODE_TRIES: RateLimit
 }

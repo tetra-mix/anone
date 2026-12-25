@@ -51,13 +51,13 @@ export const host = {
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),
   redeemInvite: (code: string) => invoke<void>('redeem_invite', { code }),
   setReceive: (friend: string, receive: ReceiveMode) => invoke<void>('set_receive', { friend, receive }),
+  setNote: (friend: string, note: string | null) => invoke<void>('set_note', { friend, note }),
+  rest: (on: boolean) => invoke<void>('rest', { on }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
   setWorn: (visit: string, worn: boolean) => invoke<void>('set_worn', { visit, worn }),
   wardrobe: () => invoke<Wardrobe | null>('wardrobe'),
   tryOn: (look: Look | null) => invoke<void>('try_on', { look }),
   setLook: (mascot: string, look: Look) => invoke<void>('set_look', { mascot, look }),
-  requestVisit: (mascot: string, host: string, minutes: number, note: string | null) =>
-    invoke<void>('request_visit', { mascot, host, minutes, note }),
   act: (mascot: string, visit: string, action: VisitAction) => invoke<void>('act', { mascot, visit, action }),
   givePin: (mascot: string, visit: string, pin: Pin) => invoke<void>('give_pin', { mascot, visit, pin }),
   say: (mascot: string, text: string) => invoke<void>('say', { mascot, text }),
@@ -92,8 +92,7 @@ export function useHost<T>(event: string, read: () => Promise<T>): T | null {
 
 const MESSAGES: Record<string, string> = {
   BAD_CODE: 'このコードは使えません',
-  UNAVAILABLE: 'いまは行けません',
-  CONFLICT: '予定が重なっているか、もう終わっています',
+  CONFLICT: 'もう終わっています',
   LEASE_LOST: '少し待ってからどうぞ',
   NOT_HERE: '少し待ってからどうぞ',
   TOO_MANY: '少し待ってからどうぞ',

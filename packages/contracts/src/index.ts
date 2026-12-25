@@ -3,21 +3,18 @@ import { z } from 'zod'
 export const PROTOCOL = 1
 export const REVISION_HEADER = 'x-anone-revision'
 
-export const VISIT_MINUTES = [15, 30, 60] as const
 export const PINS = ['paper-plane', 'star', 'leaf', 'coffee'] as const
 
 export const id = z.uuid()
 export const pin = z.enum(PINS)
+/** `ask`: this person has not been told yet that mascots come without asking, so none comes. */
 export const receiveMode = z.enum(['ask', 'auto', 'deny'])
-export const visitState = z.enum(['requested', 'preparing', 'active', 'returning', 'closed'])
-export const visitAction = z.enum(['accept', 'decline', 'cancel', 'ready', 'hidden', 'recall', 'dismiss'])
+export const visitState = z.enum(['preparing', 'active', 'returning', 'closed'])
+export const visitAction = z.enum(['ready', 'hidden', 'call', 'dismiss'])
 export const closeReason = z.enum([
-  'declined',
-  'cancelled',
-  'expired',
   'prepare_failed',
-  'time_up',
-  'recalled',
+  'went_home',
+  /** Only the host is told that. */
   'dismissed',
   'host_offline',
   'unfriended',
@@ -78,14 +75,12 @@ export const visit = z.object({
   ownerName: z.string(),
   hostId: id,
   hostName: z.string(),
-  startedBy: z.enum(['owner', 'host']),
   state: visitState,
-  ownerOk: z.boolean(),
-  hostOk: z.boolean(),
-  minutes: z.number().int(),
   note: z.string().nullable(),
-  /** The end of the wait, of the preparation or of the stay, depending on the state. Unix milliseconds. */
-  deadline: z.number().int(),
+  /** The end of the preparation or of the stay, in Unix milliseconds. Only the host is told. */
+  deadline: z.number().int().nullable(),
+  /** What the mascot said to its owner, who called it. The host is not told. */
+  called: z.enum(['coming', 'staying']).nullable(),
   reason: closeReason.nullable(),
   /** The host sees it at once. The owner sees it when the mascot is back. */
   pin: pin.nullable(),
@@ -99,6 +94,8 @@ export const friend = z.object({
   mascotName: z.string(),
   /** How I receive this friend's mascot. */
   receive: receiveMode,
+  /** What my mascot tells this friend when it is there the next time. */
+  note: z.string().nullable(),
 })
 
 export const memory = z.object({
@@ -117,7 +114,16 @@ export const state = z.object({
   protocol: z.literal(PROTOCOL),
   revision: z.number().int(),
   serverTime: z.number().int(),
-  me: z.object({ userId: id, name: z.string(), mascotId: id, mascotName: z.string(), look: look.nullable(), nature }),
+  me: z.object({
+    userId: id,
+    name: z.string(),
+    mascotId: id,
+    mascotName: z.string(),
+    look: look.nullable(),
+    nature,
+    /** Until when no mascot comes to visit, in Unix milliseconds. Nobody else is told. */
+    restUntil: z.number().int().nullable(),
+  }),
   friends: z.array(friend),
   visits: z.array(visit),
   memories: z.array(memory),
@@ -153,13 +159,9 @@ export const createAccount = z.object({
 export const account = z.object({ token: z.string(), userId: id, mascotId: id })
 export const invite = z.object({ code: z.string(), expiresAt: z.number().int() })
 export const redeemInvite = z.object({ code })
-export const updateFriend = z.object({ receive: receiveMode })
-export const requestVisit = z.object({
-  id,
-  hostId: id,
-  minutes: z.union(VISIT_MINUTES.map((m) => z.literal(m))),
-  note: note.nullable().default(null),
-})
+export const updateFriend = z.object({ receive: receiveMode.exclude(['ask']) })
+export const setNote = z.object({ note: note.nullable() })
+export const setRest = z.object({ on: z.boolean() })
 export const actOnVisit = z.object({ action: visitAction })
 export const setLook = z.object({ look })
 export const givePin = z.object({ pin })
@@ -208,7 +210,6 @@ export type SendTurn = z.infer<typeof sendTurn>
 export type Event = z.infer<typeof event>
 export type Account = z.infer<typeof account>
 export type Invite = z.infer<typeof invite>
-export type RequestVisit = z.infer<typeof requestVisit>
 export type Lease = z.infer<typeof lease>
 export type ErrorCode = z.infer<typeof errorCode>
 export type ApiError = z.infer<typeof apiError>

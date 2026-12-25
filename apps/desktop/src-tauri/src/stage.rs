@@ -83,6 +83,13 @@ pub fn put_away(app: &AppHandle, away: bool) {
     shared.changed.notify_one();
 }
 
+/// The cushion tells for a moment where the own mascot is.
+pub fn ask_where(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    shared.wishes.lock().unwrap().asked = Some(Instant::now());
+    shared.changed.notify_one();
+}
+
 /// The person turns to a mascot, or with None to something else.
 pub fn heed(app: &AppHandle, mascot: Option<Uuid>) {
     let shared = app.state::<Shared>();
@@ -217,8 +224,12 @@ fn on_event(app: &AppHandle, event: Event) {
         Event::Click(Target::Mascot(mascot)) if app.state::<App>().engine().is_some() => {
             windows::open_bubble(app, mascot)
         }
+        Event::Click(Target::Cushion) => {
+            ask_where(app);
+            Ok(())
+        }
         // A newborn asks its question in the home.
-        Event::Click(_) => windows::open_home(app),
+        Event::Click(Target::Mascot(_)) => windows::open_home(app),
         Event::Menu => {
             let handle = app.clone();
             app.run_on_main_thread(move || menu::show(&handle))

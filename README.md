@@ -1,8 +1,8 @@
 # anone（仮称）
 
-自分と暮らす一体のマスコットが、友達のデスクトップへ遊びに行き、友達が選んだピンをつけて帰ってくるアプリです。
+自分と暮らす一体のマスコットが、気が向くと友達のデスクトップへ遊びに行き、友達が選んだピンをつけて帰ってくるアプリです。
 
-いまは最初の一往復（招待 → 訪問 → ピン → 帰宅）を試すための版です。返事は決まった文です。マスコットは仮の絵か、Ambit のネイティブ描画で出ます。
+いまは友達どうしで試すための版です。返事は決まった文です。マスコットは仮の絵か、Ambit のネイティブ描画で出ます。
 
 - 設計: [docs/design/architecture.md](docs/design/architecture.md)、二体の暮らし方は [RFC 006](docs/design/rfc-006-living.md)
 - 描画エンジン: [ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine)（別リポジトリ）
@@ -40,6 +40,8 @@ ANONE_PROFILE=aki pnpm dev:desktop
 ```sh
 ANONE_PROFILE=ren pnpm dev:desktop:second
 ```
+
+マスコットは数時間に一度しか出かけません。すぐ見たいときは、`.dev.vars` に `PACE=60` を足すと、60倍の速さで一日が過ぎます。
 
 1人目は `.dev.vars` の `SIGNUP_CODE` で始めます。2人目は、1人目が「家」で作った招待コードで始めます。
 

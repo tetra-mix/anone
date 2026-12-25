@@ -211,6 +211,13 @@ impl Room {
         self.deeds.extend(mascot.map(|mascot| (mascot, deed)));
     }
 
+    /// A mascot is about to go out. Says whether it tells the person, or just goes.
+    pub fn says_goodbye(&mut self, place: Place) -> bool {
+        self.talk = None;
+        self.stop_play();
+        self.mind_mut(place).is_some_and(Mind::says_goodbye)
+    }
+
     /// What has happened to whom since the last call.
     pub fn deeds(&mut self) -> Vec<(Uuid, Deed)> {
         std::mem::take(&mut self.deeds)

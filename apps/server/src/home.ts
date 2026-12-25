@@ -2,7 +2,7 @@ import type { Event, Friend, Invite, Look, Memory, Nature, ReceiveMode, SendTurn
 import { PROTOCOL } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf, mascotOf } from './env.ts'
-import { newborn } from './growth.ts'
+import { dayOf, newborn, startOf } from './growth.ts'
 import { ScriptedResponder } from './responder.ts'
 import { type Result, fail, ok } from './result.ts'
 import { digest, homeIdOf, makeCode } from './secret.ts'
@@ -108,8 +108,8 @@ export class Home extends DurableObject<Env> {
       protocol: PROTOCOL,
       revision: this.revision(),
       serverTime: this.now(),
-      me: { ...this.me()!, nature: this.ctx.storage.kv.get<Nature>('nature') ?? newborn() },
-      friends: rows<Friend>('select data from friends order by user_id'),
+      me: { ...this.me()!, nature: this.ctx.storage.kv.get<Nature>('nature') ?? newborn(), restUntil: this.restUntil() },
+      friends: this.friends(),
       visits: rows<Visit>('select data from visits order by updated_at, id'),
       memories: rows<Memory>('select data from memories order by at desc limit 200'),
     }
@@ -121,7 +121,6 @@ export class Home extends DurableObject<Env> {
     const { 0: client, 1: server } = new WebSocketPair()
     this.ctx.acceptWebSocket(server)
     server.send(JSON.stringify({ type: 'changed', revision: this.revision() } satisfies Event))
-    this.ctx.waitUntil(this.wakeGuests())
     return new Response(null, { status: 101, webSocket: client })
   }
 
@@ -197,7 +196,8 @@ export class Home extends DurableObject<Env> {
     if (!this.friend(person.userId)) {
       if (this.friendCount() >= MAX_FRIENDS) return false
       const { userId, name, mascotId, mascotName } = person
-      this.saveFriend({ userId, name, mascotId, mascotName, receive: 'ask' })
+      this.saveFriend({ userId, name, mascotId, mascotName, receive: 'auto', note: null })
+      this.ctx.waitUntil(mascotOf(this.env, this.me()!.mascotId).befriended())
     }
     return true
   }
@@ -206,6 +206,14 @@ export class Home extends DurableObject<Env> {
     const friend = this.friend(peerId)
     if (!friend) return fail('NOT_FOUND')
     this.saveFriend({ ...friend, receive })
+    return ok(null)
+  }
+
+  /** Gives the own mascot something to say to a friend. It goes there when it likes. */
+  setNote(peerId: string, note: string | null): Result<null> {
+    const friend = this.friend(peerId)
+    if (!friend) return fail('NOT_FOUND')
+    this.saveFriend({ ...friend, note })
     return ok(null)
   }
 
@@ -248,26 +256,33 @@ export class Home extends DurableObject<Env> {
 
   // ---- Guests ----
 
-  /** What a mascot's home base learns before it asks for a visit. null when the two are no friends. */
-  describeTo(ownerId: string): { name: string; receive: ReceiveMode } | null {
-    const friend = this.friend(ownerId)
-    return friend ? { name: this.me()!.name, receive: friend.receive } : null
+  /** Where the own mascot could go, and what it has to tell there. */
+  friendsOfMine(): { userId: string; note: string | null }[] {
+    return this.friends().map(({ userId, note }) => ({ userId, note }))
   }
 
-  /** Keeps the one place for a guest, when someone is here to see it. Asking again for the same visit is fine. */
-  holdRoom(visitId: string, ownerId: string, until: number): boolean {
-    const friend = this.friend(ownerId)
-    if (!friend || friend.receive === 'deny' || !this.ctx.getWebSockets().length) return false
-    const room = this.room()
-    if (room && room.visitId !== visitId) return false
+  /** Keeps the one place for a guest when it can come, and says whose home this is. null says nothing of the reason: the
+   * person here may not want anyone to know that they rest. */
+  receive(visitId: string, ownerId: string, until: number): string | null {
+    if (this.friend(ownerId)?.receive !== 'auto' || this.restUntil() || !this.ctx.getWebSockets().length || this.room())
+      return null
     this.ctx.storage.kv.put<Room>('room', { visitId, until })
-    return true
+    return this.me()!.name
+  }
+
+  rest(on: boolean) {
+    this.ctx.storage.kv.put('rest', on ? dayOf(this.now()) : null)
+    this.changed()
+  }
+
+  /** The sign on the door comes off by itself when the day is over. */
+  private restUntil(): number | null {
+    const today = dayOf(this.now())
+    return this.ctx.storage.kv.get<number | null>('rest') === today ? startOf(today + 1) : null
   }
 
   releaseRoom(visitId: string) {
-    if (this.room()?.visitId !== visitId) return
-    this.ctx.storage.kv.delete('room')
-    this.ctx.waitUntil(this.wakeGuests())
+    if (this.room()?.visitId === visitId) this.ctx.storage.kv.delete('room')
   }
 
   /** The mascot's home base tells what became of a visit. It may tell twice, or late. */
@@ -283,6 +298,8 @@ export class Home extends DurableObject<Env> {
       this.now(),
       JSON.stringify(visit),
     )
+    const friend = visit.ownerId === me.userId && visit.state !== 'preparing' && this.friend(visit.hostId)
+    if (friend && visit.note && friend.note === visit.note) this.saveFriend({ ...friend, note: null })
     if (visit.state === 'closed') {
       this.releaseRoom(visit.id)
       this.remember(me, visit)
@@ -315,23 +332,6 @@ export class Home extends DurableObject<Env> {
     this.saveMemory({ ...chosen, worn })
     this.changed()
     return ok(null)
-  }
-
-  /** Whoever waits for this person to be here, or for room, may come now. */
-  private async wakeGuests() {
-    const waiting = this.sql
-      .exec<{ data: string }>("select data from visits where state = 'requested' order by updated_at")
-      .toArray()
-      .map((row): Visit => JSON.parse(row.data))
-      .filter((v) => v.hostId === this.me()?.userId && v.ownerOk && v.hostOk)
-    for (const visit of waiting) {
-      if (this.room()) return
-      try {
-        await mascotOf(this.env, visit.mascotId).hostIsBack()
-      } catch {
-        // The next connection tries again.
-      }
-    }
   }
 
   private remember(me: Person, visit: Visit) {
@@ -484,6 +484,13 @@ export class Home extends DurableObject<Env> {
     if (!this.me()) return null
     const [row] = this.sql.exec<{ data: string }>('select data from friends where user_id = ?', userId).toArray()
     return row ? JSON.parse(row.data) : null
+  }
+
+  private friends(): Friend[] {
+    return this.sql
+      .exec<{ data: string }>('select data from friends order by user_id')
+      .toArray()
+      .map((row) => JSON.parse(row.data))
   }
 
   private saveFriend(friend: Friend) {

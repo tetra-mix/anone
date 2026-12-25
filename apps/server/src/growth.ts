@@ -8,6 +8,7 @@ type Counts = Record<Kind, number>
 const DAY_MS = 24 * 3_600_000
 const DAY_STARTS_MS = 5 * 3_600_000
 export const dayOf = (now: number) => Math.floor((now + DAY_STARTS_MS) / DAY_MS)
+export const startOf = (day: number) => day * DAY_MS - DAY_STARTS_MS
 
 /** How often something has to happen for the day to count. */
 const ENOUGH: Counts = { strokes: 3, bothers: 4, plays: 1, talks: 3, moves: 1, outings: 1 }

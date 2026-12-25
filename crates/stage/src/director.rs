@@ -63,6 +63,9 @@ const STAY_IN_GAME: Duration = Duration::from_secs(5);
 /// While the person writes, nobody begins to talk. They may just as well have forgotten it.
 const TYPES: Duration = Duration::from_secs(5);
 
+/// How long a mascot that goes out is still here, at most.
+const GOES: Duration = Duration::from_secs(6);
+
 /// A new guest is behind the own mascot at first, looks out, and then takes its place.
 /// In logical pixels.
 const HIDDEN: f64 = 84.0;
@@ -439,6 +442,15 @@ impl Director {
         match entrance {
             Entrance::Born => self.wake(place, now),
             Entrance::CameHome => self.beat(now, place, "SlowNod"),
+            Entrance::SetsOut => {
+                self.stop_moving();
+                self.busy_until = Some(now + GOES);
+                if self.room.says_goodbye(place) && !self.hushed {
+                    self.say(place, lines::GOODBYE, false, now);
+                } else {
+                    self.glance(place, Toward::Away, now, GOES);
+                }
+            }
             Entrance::FirstVisit => {
                 self.room.happens(place, Topic::FirstVisit);
                 self.beat(now, place, "Peek");
@@ -905,6 +917,22 @@ mod tests {
         play.scene.actors.push(actor(Guest, 2, Some(Entrance::FirstVisit)));
         assert_eq!(play.goes_on(3000), [(Guest, "Peek")]);
         assert_eq!(play.yaw(Own), 0.0);
+    }
+
+    #[test]
+    fn one_that_goes_out_says_so_or_just_goes() {
+        let goes = |mascot, hushed| {
+            let mut play = Play::alone(mascot);
+            play.goes_on(100);
+            play.director.set_hushed(hushed, play.now());
+            play.scene.actors[0].cue = Some(Cue { id: 2, entrance: Entrance::SetsOut });
+            play.goes_on(5000);
+            assert_eq!(play.x, 1000.0);
+            play.heard
+        };
+        let said = (1..100).filter(|mascot| goes(*mascot, false) == [(Own, lines::GOODBYE)]).count();
+        assert!((20..80).contains(&said), "{said}");
+        assert!((1..100).all(|mascot| goes(mascot, true).is_empty()), "nobody is to be disturbed at work");
     }
 
     #[test]
