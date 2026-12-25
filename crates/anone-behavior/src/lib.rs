@@ -10,5 +10,5 @@ mod traits;
 
 pub use hands::Hands;
 pub use mind::{Activity, Drives, Feeling, Mind, Touch};
-pub use room::{Act, Around, Heard, Room, Subject, Topic};
+pub use room::{Act, Around, Heard, MISSED, Room, Subject, Topic};
 pub use traits::{Temper, Traits};

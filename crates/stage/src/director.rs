@@ -3,7 +3,7 @@ use crate::{
     speech::reading,
     trip::{Ground, Roams, Trip},
 };
-use anone_behavior::{Act, Activity, Around, Feeling, Heard, Mind, Room, Temper, Topic, Touch};
+use anone_behavior::{Act, Activity, Around, Feeling, Heard, MISSED, Mind, Room, Temper, Topic, Touch};
 use anone_core::{
     Entrance, Place, Scene,
     types::{Deed, Fondness, Habit, Look, Tale, TaleKind},
@@ -35,8 +35,10 @@ const GLIMPSE: Duration = Duration::from_secs(3);
 const FOLLOWS: Duration = ms(400);
 /// When a guest begins to think of going home, in milliseconds before that.
 const LEAVES_SOON: i64 = 3 * 60_000;
-/// Nobody was watching for so long that what was going on is over.
-const MISSED: Duration = Duration::from_secs(2);
+/// A gesture that is this late no longer fits what happened.
+const STALE: Duration = Duration::from_secs(2);
+/// How long something that the person has said to everyone waits for the mascots to be seen again.
+const HEARD: Duration = Duration::from_secs(60);
 /// The longest that anything played or turned here takes.
 const MOVES: Duration = Duration::from_secs(3);
 
@@ -106,7 +108,8 @@ const SPEAKS: [&str; 3] = ["LeanCloser", "PerkLittleHop", "CuriousTilt"];
 const LISTENS: [&str; 2] = ["MeetingListen", "SlowNod"];
 
 /// Shows what the mascots do, which the [`Room`] decides, and keeps the person first: nobody walks away from them, and an
-/// arrival is seen before anything else.
+/// arrival is seen before anything else. It goes on when nothing of that is to be seen. Then only what is for the person
+/// waits for them.
 #[derive(Default)]
 pub struct Director {
     room: Room,
@@ -115,6 +118,12 @@ pub struct Director {
     /// Whom the person has to do with, and until when.
     heeded: Option<(Place, Instant)>,
     still: bool,
+    /// Nobody can see the mascots right now.
+    unseen: bool,
+    /// Who opens its eyes for the first time once it is seen.
+    wakes: Option<Place>,
+    /// What the person has said to everyone meanwhile, and until when it can be answered.
+    heard: Option<(Heard, Instant)>,
     /// The person has something to read, or waits for it.
     is_read: bool,
     roams: Roams,
@@ -309,6 +318,7 @@ impl Director {
             self.held = None;
             self.farewell = false;
             self.owns_up = None;
+            self.wakes = None;
         }
         if changed && self.own.is_some() && self.guest.is_some() && !self.hushed {
             // The guest may have gone for a walk when it was alone here.
@@ -362,7 +372,32 @@ impl Director {
         }
 
         for (place, entrance) in entrances {
-            self.enter(place, entrance, now);
+            if entrance == Entrance::Born && self.unseen {
+                self.wakes = Some(place);
+            } else {
+                self.enter(place, entrance, now);
+            }
+        }
+    }
+
+    /// Whether the mascots are to be seen. They live on when they are not.
+    pub fn set_seen(&mut self, seen: bool, now: Instant) {
+        let was_unseen = std::mem::replace(&mut self.unseen, !seen);
+        if !(was_unseen && seen) {
+            return;
+        }
+        // The person looks at them first, and then hears what there is to tell.
+        if let Some(at) = &mut self.tells_at {
+            *at = (*at).max(now + SETTLES);
+        }
+        if let Some(at) = &mut self.owns_up {
+            *at = (*at).max(now + SETTLES);
+        }
+        if let Some(place) = self.wakes.take() {
+            self.enter(place, Entrance::Born, now);
+        }
+        if let Some((heard, _)) = self.heard.take().filter(|(_, until)| now < *until) {
+            self.room.hear(heard);
         }
     }
 
@@ -400,8 +435,12 @@ impl Director {
     }
 
     /// The person says something to everyone here.
-    pub fn hear(&mut self, heard: Heard) {
-        self.room.hear(heard);
+    pub fn hear(&mut self, heard: Heard, now: Instant) {
+        if self.unseen {
+            self.heard = Some((heard, now + HEARD));
+        } else {
+            self.room.hear(heard);
+        }
     }
 
     pub fn touch(&mut self, place: Place, touch: Touch, now: Instant) {
@@ -678,7 +717,8 @@ impl Director {
         let due = self.beats.partition_point(|(at, ..)| *at <= now);
         let hops = self.trip.iter_mut().flat_map(|trip| trip.hops(now)).map(|place| (place, "LittleHop"));
         let mut plays: Vec<_> = hops.collect();
-        let beats: Vec<_> = self.beats.drain(..due).map(|(_, place, motion)| (place, motion)).collect();
+        let beats = self.beats.drain(..due).filter(|(at, ..)| now - *at <= STALE);
+        let beats: Vec<_> = beats.map(|(_, place, motion)| (place, motion)).collect();
         plays.extend(beats.into_iter().filter(|(place, _)| self.member(*place).is_some()));
         if !plays.is_empty() {
             self.last_beat = Some(now);
@@ -706,7 +746,8 @@ impl Director {
     /// A guest with a loose tongue says so itself, before anyone has told it anything.
     fn own_up(&mut self, now: Instant) {
         let is_spoken_to = self.heeded.is_some_and(|(place, _)| place == Place::Guest);
-        let waits = self.line.is_some() || self.is_read || self.is_moving() || self.hushed && !is_spoken_to;
+        let waits =
+            self.unseen || self.line.is_some() || self.is_read || self.is_moving() || self.hushed && !is_spoken_to;
         if waits || self.owns_up.take_if(|at| now >= *at).is_none() {
             return;
         }
@@ -717,7 +758,8 @@ impl Director {
     /// The own mascot tells the person something of where it was, if it has a mind to and they have time.
     fn tell(&mut self, now: Instant) {
         let is_asked = self.heeded.is_some_and(|(place, _)| place == Place::Own);
-        if self.tells_at.is_none_or(|at| now < at)
+        if self.unseen
+            || self.tells_at.is_none_or(|at| now < at)
             || self.line.is_some()
             || self.is_read
             || self.is_moving()
@@ -1005,6 +1047,8 @@ mod tests {
         home: f64,
         start: Instant,
         at: Duration,
+        /// From one call to the next.
+        frame: Duration,
         heard: Vec<(Place, &'static str)>,
     }
 
@@ -1041,6 +1085,7 @@ mod tests {
                 home: 1000.0,
                 start: Instant::now(),
                 at: ms(0),
+                frame: ms(50),
                 heard: Vec::new(),
             }
         }
@@ -1069,7 +1114,7 @@ mod tests {
             {
                 self.heard.push((place, line.into_owned().leak()));
             }
-            self.at += ms(50);
+            self.at += self.frame;
             plays
         }
 
@@ -1266,7 +1311,7 @@ mod tests {
             let mut play = Play::pair(mascot, None);
             play.goes_on(20_000);
             play.heard.clear();
-            play.director.hear(Heard { named: None, is_question: true });
+            play.director.hear(Heard { named: None, is_question: true }, play.now());
             play.goes_on(1000);
             if let Some((place, line)) = play.director.line() {
                 assert!(["さあ…", "どうだろ", "なんだろね"].contains(&&*line));
@@ -1503,7 +1548,7 @@ mod tests {
                 assert!(!plays.iter().any(|(_, motion)| motion.contains("Hop")), "{plays:?}");
 
                 // It is still there for them.
-                play.director.hear(Heard { named: Some(Own), is_question: true });
+                play.director.hear(Heard { named: Some(Own), is_question: true }, play.now());
                 play.heeds(Own);
                 play.step();
                 assert_eq!(play.yaw(Own), 0.0);
@@ -1681,6 +1726,95 @@ mod tests {
         play.at += Duration::from_secs(3600);
         assert_eq!(play.goes_on(5000), []);
         assert_eq!(play.director.line(), None);
+    }
+
+    fn hides(play: &mut Play) {
+        play.director.set_seen(false, play.now());
+        play.frame = Duration::from_secs(1);
+    }
+
+    fn shows(play: &mut Play) {
+        play.director.set_seen(true, play.now());
+        play.frame = ms(50);
+    }
+
+    #[test]
+    fn it_makes_no_difference_to_the_two_whether_they_are_seen() {
+        let mut lived = Vec::new();
+        for mascot in 1..=8 {
+            let run = |seen| {
+                let mut play = Play::pair(mascot, Some(Entrance::VisitAgain));
+                play.frame = ms(200);
+                play.director.set_seen(seen, play.now());
+                let plays = play.goes_on(2 * 3_600_000);
+                (plays, play.x, play.director.deeds(), play.heard)
+            };
+            let (seen, unseen) = (run(true), run(false));
+            assert_eq!(seen, unseen);
+            lived.extend(unseen.2.into_iter().map(|(_, deed)| deed));
+        }
+        assert!(lived.contains(&Deed::Chat) && lived.contains(&Deed::Play));
+    }
+
+    #[test]
+    fn a_walk_that_nobody_sees_leads_somewhere() {
+        let mut play = find(
+            |mascot| {
+                let mut play = Play::alone(mascot);
+                hides(&mut play);
+                play
+            },
+            |play| play.x < 900.0 && play.director.trip.is_none(),
+        );
+        let there = play.x;
+        shows(&mut play);
+        assert!(!play.goes_on(1000).contains(&(Own, "LittleHop")), "no hop is made again");
+        assert_eq!(play.x, there);
+    }
+
+    #[test]
+    fn what_is_for_the_person_waits_until_they_can_see_it() {
+        let mut play = back(1, vec![tale(TaleKind::Played, false, 0)]);
+        hides(&mut play);
+        play.goes_on(3_600_000);
+        assert_eq!((play.director.told(), play.heard.len()), (Vec::new(), 0));
+        shows(&mut play);
+        play.goes_on(5000);
+        assert_eq!(play.director.told(), [], "they look at it first");
+        assert!(play.waits_for(|play| !play.heard.is_empty()));
+        assert_eq!(play.director.told().len(), 1);
+    }
+
+    #[test]
+    fn an_answer_waits_for_a_while_and_not_forever() {
+        let answers = |time| {
+            (1..40).any(|mascot| {
+                let mut play = Play::pair(mascot, None);
+                play.goes_on(100);
+                hides(&mut play);
+                play.director.hear(Heard { named: Some(Own), is_question: true }, play.now());
+                play.goes_on(time);
+                let is_answer = |(_, line): &(Place, &str)| ["さあ…", "どうだろ", "なんだろね"].contains(line);
+                assert!(!play.heard.iter().any(is_answer));
+                shows(&mut play);
+                play.goes_on(3000);
+                play.heard.iter().any(is_answer)
+            })
+        };
+        assert!(answers(20_000));
+        assert!(!answers(70_000));
+    }
+
+    #[test]
+    fn it_opens_its_eyes_for_the_first_time_when_someone_sees_it() {
+        let mut play = Play::new(vec![actor(Own, 1, Some(Entrance::Born))]);
+        hides(&mut play);
+        assert!(!play.goes_on(20_000).contains(&(Own, "SlowToOpen")));
+        assert_eq!(play.heard, []);
+        shows(&mut play);
+        assert!(play.goes_on(100).contains(&(Own, "SlowToOpen")));
+        play.goes_on(8000);
+        assert_eq!(play.heard.len(), 1);
     }
 
     #[test]
