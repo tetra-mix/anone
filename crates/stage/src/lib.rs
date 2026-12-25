@@ -5,16 +5,22 @@
 mod artist;
 #[cfg(feature = "ambit")]
 mod cast;
+#[cfg(any(test, feature = "ambit"))]
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod director;
 mod input;
 mod overlay;
 mod stage;
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod trip;
 #[cfg_attr(target_os = "linux", path = "window/linux.rs")]
 #[cfg_attr(target_os = "macos", path = "window/macos.rs")]
 #[cfg_attr(target_os = "windows", path = "window/windows.rs")]
 mod window;
 
 pub use input::{Event, Target};
-pub use stage::{Options, Stage};
+pub use stage::{Heed, Options, Stage, Wishes};
+pub use trip::Roams;
 pub use window::Window;
 
 /// The size of the window in logical pixels.

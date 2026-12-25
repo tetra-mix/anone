@@ -1,6 +1,6 @@
 //! Two PCs and a real server. `pnpm test:e2e` starts the server and runs this.
 
-use anone_core::{Actor, Api, Engine, Motion, Place, Scene, Stage, View, types::*};
+use anone_core::{Actor, Api, Engine, Entrance, Place, Scene, Stage, View, types::*};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -103,7 +103,7 @@ async fn a_visit_a_pin_and_home_again() {
     ren.acts(VisitAction::Accept).await;
     ren.sees("Mimo", |pc, _| pc.actor(Place::Guest).is_some()).await;
     let guest = ren.actor(Place::Guest).unwrap();
-    assert_eq!((guest.name.as_str(), guest.pin, guest.cue.unwrap().motion), ("ミモ", None, Motion::Peek));
+    assert_eq!((guest.name.as_str(), guest.pin, guest.cue.unwrap().entrance), ("ミモ", None, Entrance::FirstVisit));
     aki.sees("the cushion", |pc, _| pc.scene().cushion.is_some_and(|c| c.until.is_some())).await;
     assert_eq!(aki.actor(Place::Own), None);
 
@@ -119,7 +119,7 @@ async fn a_visit_a_pin_and_home_again() {
     // Home again, with the pin.
     aki.acts(VisitAction::Recall).await;
     aki.sees("Mimo with the pin", |pc, _| pc.actor(Place::Own).is_some_and(|a| a.pin == Some(Pin::PaperPlane))).await;
-    assert_eq!(aki.actor(Place::Own).unwrap().cue.unwrap().motion, Motion::SlowNod);
+    assert_eq!(aki.actor(Place::Own).unwrap().cue.unwrap().entrance, Entrance::CameHome);
     assert_eq!((aki.scene().cushion, ren.actor(Place::Guest)), (None, None));
 
     // Ren's app is closed: Mimo waits. Then it opens, and Mimo comes without another word from Aki.

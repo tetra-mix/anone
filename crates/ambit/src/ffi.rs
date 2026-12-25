@@ -63,6 +63,7 @@ unsafe extern "C" {
     pub fn anr_create(surface: *mut Surface, catalog: Str, out: *mut *mut Context) -> i32;
     pub fn anr_load(ctx: *mut Context, actor: u64, generation: u64, key: Str) -> i32;
     pub fn anr_apply(ctx: *mut Context, actor: u64, generation: u64, kind: u32, key: Str, slot: Str) -> i32;
+    pub fn anr_face(ctx: *mut Context, actor: u64, generation: u64, yaw: f64, pitch: f64) -> i32;
     pub fn anr_frame(ctx: *mut Context, placements: *const Placement, count: usize, dt: f64) -> i32;
     pub fn anr_unload(ctx: *mut Context, actor: u64, generation: u64);
     pub fn anr_destroy(ctx: *mut *mut Context);

@@ -180,6 +180,14 @@ impl Window {
         }
     }
 
+    /// Whether the pointer may be on its way to a mascot.
+    pub fn pointer_is_near(&self) -> bool {
+        let pointer = self.0.window.display().default_seat().and_then(|seat| seat.pointer());
+        let Some((_, x, y)) = pointer.map(|pointer| pointer.position()) else { return false };
+        let frame = self.frame();
+        self.0.input.is_near(f64::from(x) - frame.x, f64::from(y) - frame.y)
+    }
+
     pub fn reduced_motion(&self) -> bool {
         gtk::Settings::default().is_some_and(|settings| !settings.is_gtk_enable_animations())
     }

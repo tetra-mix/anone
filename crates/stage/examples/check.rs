@@ -2,7 +2,7 @@
 //! lets the screenshot command of the system make a picture of the screen.
 
 use anone_core::{Actor, Notice, Place, Scene, types::Pin};
-use anone_stage::{Event, Frame, Options, Stage, Target};
+use anone_stage::{Event, Frame, Options, Stage, Target, Wishes};
 use enigo::{
     Button, Coordinate,
     Direction::{Press, Release},
@@ -148,7 +148,7 @@ fn main() {
             _ => return,
         }
         if Instant::now() >= tick {
-            tick = Instant::now() + stage.tick(&scene, false).unwrap_or(Duration::from_secs(1));
+            tick = Instant::now() + stage.tick(&scene, Wishes::default()).unwrap_or(Duration::from_secs(1));
         }
         clicks.extend(told.try_iter().filter(|event| *event != Event::Changed));
         let now = Instant::now();

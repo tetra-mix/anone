@@ -157,6 +157,12 @@ impl Renderer {
         self.apply(actor, ffi::PLAY, motion, "")
     }
 
+    /// Turns an actor, in degrees to the right of the picture (up to 45) and down (up to 15). It stays so whatever it plays.
+    pub fn face(&mut self, actor: u64, yaw: f64, pitch: f64) -> Result {
+        let generation = self.generation(actor)?;
+        check(unsafe { ffi::anr_face(self.context, actor, generation, yaw, pitch) })
+    }
+
     /// Puts on an accessory of the catalog, in the slot that it names itself.
     pub fn equip(&mut self, actor: u64, accessory: &str) -> Result {
         self.apply(actor, ffi::EQUIP, accessory, "")

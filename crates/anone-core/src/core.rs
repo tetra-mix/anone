@@ -1,6 +1,6 @@
 use crate::{
     api::Error,
-    scene::{Actor, Cue, Cushion, Motion, Notice, Place, Scene},
+    scene::{Actor, Cue, Cushion, Entrance, Notice, Place, Scene},
     types::*,
 };
 use serde::Serialize;
@@ -74,6 +74,8 @@ pub struct Core {
     cues_given: u64,
     /// The own mascot was out while this app ran, so its return is worth a gesture.
     was_out: bool,
+    /// The visit whose arrival has been shown. A guest that only lost its lease for a while does not arrive again.
+    greeted: Option<Uuid>,
 }
 
 impl Core {
@@ -235,17 +237,35 @@ impl Core {
         let is_own = self.state.as_ref().is_some_and(|s| s.me.mascot_id == mascot);
         if arrives {
             self.cues.remove(&mascot);
-            if !is_own || self.was_out {
+            let entrance = if is_own {
+                std::mem::take(&mut self.was_out).then_some(Entrance::CameHome)
+            } else {
+                self.guest_arrives()
+            };
+            if let Some(entrance) = entrance {
                 self.cues_given += 1;
-                let motion = if is_own { Motion::SlowNod } else { Motion::Peek };
-                self.cues.insert(mascot, Cue { id: self.cues_given, motion });
-            }
-            if is_own {
-                self.was_out = false;
+                self.cues.insert(mascot, Cue { id: self.cues_given, entrance });
             }
         }
         let renew_at = sent + Duration::from_millis(lease.renew_after_ms);
         self.leases.insert(mascot, Held { epoch: lease.epoch, until, renew_at });
+    }
+
+    fn guest_arrives(&mut self) -> Option<Entrance> {
+        let visit = self.guest()?;
+        let (id, mascot) = (visit.id, visit.mascot_id);
+        if self.greeted.replace(id) == Some(id) {
+            return None;
+        }
+        let state = self.state.as_ref()?;
+        let me = state.me.user_id;
+        let stayed = |v: &Visit| {
+            use CloseReason::*;
+            v.state == VisitState::Closed && matches!(v.reason, Some(TimeUp | Recalled | Dismissed | HostOffline))
+        };
+        let again = state.memories.iter().any(|m| m.mascot_id == mascot && m.giver_id == me)
+            || state.visits.iter().any(|v| v.mascot_id == mascot && v.host_id == me && stayed(v));
+        Some(if again { Entrance::VisitAgain } else { Entrance::FirstVisit })
     }
 
     pub fn view(&self) -> View {
@@ -374,7 +394,20 @@ mod tests {
         run(&mut core, &state(), at(0));
         assert_eq!(places(&core), [Place::Own, Place::Guest]);
         let guest = &core.scene().actors[1];
-        assert_eq!((guest.pin, guest.cue.map(|c| c.motion)), (Some(Pin::PaperPlane), Some(Motion::Peek)));
+        assert_eq!((guest.pin, guest.cue.map(|c| c.entrance)), (Some(Pin::PaperPlane), Some(Entrance::VisitAgain)));
+    }
+
+    #[test]
+    fn a_guest_arrives_once() {
+        let mut new = state();
+        new.memories.clear();
+        new.visits.truncate(1);
+        let mut core = Core::default();
+        run(&mut core, &new, at(0));
+        assert_eq!(core.scene().actors[1].cue.map(|c| c.entrance), Some(Entrance::FirstVisit));
+        run(&mut core, &new, at(70));
+        assert_eq!(places(&core), [Place::Own, Place::Guest]);
+        assert_eq!(core.scene().actors[1].cue, None, "the lease was gone for a while, the guest was not");
     }
 
     #[test]
@@ -449,7 +482,7 @@ mod tests {
         run(&mut core, &home, at(1));
         let scene = core.scene();
         assert_eq!(scene.cushion, None);
-        assert_eq!(scene.actors[0].cue.map(|c| c.motion), Some(Motion::SlowNod));
+        assert_eq!(scene.actors[0].cue.map(|c| c.entrance), Some(Entrance::CameHome));
         assert_eq!(scene.actors[0].pin, Some(Pin::Star));
     }
 

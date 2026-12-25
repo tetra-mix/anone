@@ -28,6 +28,7 @@ pub fn open_home(app: &AppHandle) -> tauri::Result<()> {
 /// There is one chat window. Talking to the other mascot takes it over.
 pub fn open_chat(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
     *app.state::<App>().chat_with.lock().unwrap() = Some(mascot);
+    stage::heed(app, Some(mascot));
     app.emit("chat", mascot)?;
     if let Some(window) = app.get_webview_window("chat") {
         return window.set_focus();

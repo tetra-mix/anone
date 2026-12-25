@@ -6,7 +6,7 @@ use uuid::Uuid;
 /// Everyone looks the same until mascots have looks of their own.
 const CHARACTER: &str = "soft-boy";
 /// How long a motion may wait for the one before it to end. Later it would no longer fit what happened.
-const CUE_WAITS: Duration = Duration::from_secs(2);
+const PLAY_WAITS: Duration = Duration::from_secs(2);
 
 /// The mascots on show, as the renderer knows them.
 pub struct Cast {
@@ -19,7 +19,7 @@ struct Member {
     mascot: Uuid,
     thinking: bool,
     reduced_motion: bool,
-    cue: Option<u64>,
+    yaw: f32,
     /// A motion that has not started yet, and until when it may.
     waiting: Option<(&'static str, Instant)>,
 }
@@ -42,7 +42,7 @@ impl Cast {
     }
 
     /// Makes the cast that of `scene`. The same scene again changes nothing.
-    pub fn set(&mut self, scene: &Scene, reduced_motion: bool, now: Instant) -> Result {
+    pub fn set(&mut self, scene: &Scene, reduced_motion: bool) -> Result {
         let renderer = &mut self.renderer;
         self.members.retain(|member| {
             let stays = scene.actors.iter().any(|a| a.place == member.place && a.mascot_id == member.mascot);
@@ -71,12 +71,26 @@ impl Cast {
                 renderer.set_activity(number, if actor.thinking { "Thinking" } else { "None" })?;
                 member.thinking = actor.thinking;
             }
-            if let Some(cue) = actor.cue.filter(|cue| member.cue != Some(cue.id)) {
-                member.cue = Some(cue.id);
-                member.waiting = Some((cue.motion.name(), now + CUE_WAITS));
-            }
         }
         Ok(())
+    }
+
+    /// Lets a mascot play a motion, as soon as it can.
+    pub fn play(&mut self, place: Place, motion: &'static str, now: Instant) {
+        if let Some(member) = self.members.iter_mut().find(|m| m.place == place) {
+            member.waiting = Some((motion, now + PLAY_WAITS));
+        }
+    }
+
+    /// Turns a mascot. Again and again the same changes nothing.
+    pub fn face(&mut self, place: Place, yaw: f32) -> Result {
+        match self.members.iter_mut().find(|m| m.place == place) {
+            Some(member) if member.yaw != yaw => {
+                member.yaw = yaw;
+                self.renderer.face(number(place), yaw.into(), 0.0)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Moves everyone on and draws them, the own mascot in front.
@@ -102,7 +116,7 @@ impl Member {
             mascot: actor.mascot_id,
             thinking: false,
             reduced_motion: false,
-            cue: None,
+            yaw: 0.0,
             waiting: None,
         }
     }
@@ -112,7 +126,6 @@ impl Member {
 mod tests {
     use super::*;
     use ambit::{DEV_CATALOG, Surface};
-    use anone_core::{Cue, Motion};
     use std::path::Path;
 
     const STEP: Duration = Duration::from_millis(33);
@@ -148,7 +161,7 @@ mod tests {
             let scene = Scene { actors: actors.to_vec(), ..Scene::default() };
             for _ in 0..count {
                 self.now += STEP;
-                self.cast.set(&scene, false, self.now).unwrap();
+                self.cast.set(&scene, false).unwrap();
                 self.cast.draw(at, STEP, self.now).unwrap();
             }
             self.cast.renderer.read().unwrap()
@@ -184,17 +197,20 @@ mod tests {
         drop(show);
 
         // The same time has passed for all of these, so only what was asked for makes a difference.
-        let cued = Actor { cue: Some(Cue { id: 7, motion: Motion::SlowNod }), ..own.clone() };
-        let run = |actor: &Actor| {
+        let run = |actor: &Actor, ask: fn(&mut Cast, Instant)| {
             let mut show = Show::new();
             let actors = std::slice::from_ref(actor);
+            show.frames(actors, 1);
+            ask(&mut show.cast, show.now);
             (show.frames(actors, 15), show.cast.members[0].waiting.is_some())
         };
-        let (without, _) = run(&own);
-        let (with, waiting) = run(&cued);
-        assert_ne!(with, without);
+        let (without, _) = run(&own, |_, _| {});
+        let (nods, waiting) = run(&own, |cast, now| cast.play(Place::Own, "SlowNod", now));
+        assert_ne!(nods, without);
         assert!(!waiting);
+        let (turned, _) = run(&own, |cast, _| cast.face(Place::Own, -30.0).unwrap());
+        assert_ne!(turned, without);
         let thinking = Actor { thinking: true, ..own.clone() };
-        assert_ne!(run(&thinking).0, without);
+        assert_ne!(run(&thinking, |_, _| {}).0, without);
     }
 }

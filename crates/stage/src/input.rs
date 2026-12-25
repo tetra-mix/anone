@@ -56,6 +56,20 @@ impl Input {
         self.hits.borrow().iter().find(|hit| hit.contains(x, y)).map(|hit| hit.target)
     }
 
+    /// Whether the pointer may be on its way to something.
+    #[cfg(feature = "ambit")]
+    pub fn is_near(&self, x: f64, y: f64) -> bool {
+        const REACH: f64 = 40.0;
+        let wider = |hit: &Hit| Hit {
+            x: hit.x - REACH,
+            y: hit.y - REACH,
+            width: hit.width + 2.0 * REACH,
+            height: hit.height + 2.0 * REACH,
+            ..*hit
+        };
+        self.hits.borrow().iter().any(|hit| wider(hit).contains(x, y))
+    }
+
     pub fn press(&self, x: f64, y: f64) {
         self.pressed.set(self.target(x, y).map(|target| (x, y, target)));
     }

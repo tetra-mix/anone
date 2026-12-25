@@ -195,14 +195,19 @@ impl Window {
     pub fn follow_pointer(&self) -> bool {
         let Inner { panel, input, overlay, .. } = &*self.0;
         if overlay.ivars().drag.get().is_none() {
-            let (pointer, frame) = (NSEvent::mouseLocation(), panel.frame());
-            let (x, y) = (pointer.x - frame.origin.x, frame.origin.y + frame.size.height - pointer.y);
+            let (x, y) = self.pointer();
             let ignores = input.target(x, y).is_none();
             if panel.ignoresMouseEvents() != ignores {
                 panel.setIgnoresMouseEvents(ignores);
             }
         }
         true
+    }
+
+    /// Where the pointer is, from the top left of the window.
+    fn pointer(&self) -> (f64, f64) {
+        let (pointer, frame) = (NSEvent::mouseLocation(), self.0.panel.frame());
+        (pointer.x - frame.origin.x, frame.origin.y + frame.size.height - pointer.y)
     }
 
     pub fn show_menu(&self, menu: &Menu) {
@@ -313,6 +318,12 @@ mod picture {
 
         pub fn clear_picture(&self) {
             self.0.picture.view.setHidden(true);
+        }
+
+        /// Whether the pointer may be on its way to a mascot.
+        pub fn pointer_is_near(&self) -> bool {
+            let (x, y) = self.pointer();
+            self.0.input.is_near(x, y)
         }
 
         pub fn reduced_motion(&self) -> bool {

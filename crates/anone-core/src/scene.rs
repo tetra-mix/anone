@@ -39,27 +39,20 @@ pub struct Actor {
     pub cue: Option<Cue>,
 }
 
-/// A motion to play once. The same `id` again is the same cue.
+/// How the mascot got here, to be shown once. The same `id` again is the same cue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Cue {
     pub id: u64,
-    pub motion: Motion,
+    pub entrance: Entrance,
 }
 
-/// Named like the motions of Ambit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub enum Motion {
-    Peek,
-    SlowNod,
-}
-
-impl Motion {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Peek => "Peek",
-            Self::SlowNod => "SlowNod",
-        }
-    }
+#[serde(rename_all = "snake_case")]
+pub enum Entrance {
+    /// A guest that has not been here before, as far as anyone remembers.
+    FirstVisit,
+    VisitAgain,
+    CameHome,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

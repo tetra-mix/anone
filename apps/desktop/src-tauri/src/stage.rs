@@ -2,16 +2,13 @@
 //! what to show from wherever it is.
 
 use anone_core::{Place, Scene};
-use anone_stage::{Event, Frame, Options, Stage, Target};
+use anone_stage::{Event, Frame, Heed, Options, Roams, Stage, Target, Wishes};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
     path::PathBuf,
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+    sync::Mutex,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager};
 use tokio::{
@@ -30,7 +27,7 @@ thread_local! {
 #[derive(Default)]
 pub struct Shared {
     scene: Mutex<Scene>,
-    put_away: AtomicBool,
+    wishes: Mutex<Wishes>,
     changed: Notify,
     around: Mutex<Option<Around>>,
 }
@@ -68,8 +65,26 @@ impl anone_core::Stage for WindowStage {
 /// Puts the mascots out of sight, or back. They stay where they are, and visits go on.
 pub fn put_away(app: &AppHandle, away: bool) {
     let shared = app.state::<Shared>();
-    shared.put_away.store(away, Ordering::Relaxed);
+    shared.wishes.lock().unwrap().put_away = away;
     shared.changed.notify_one();
+}
+
+/// The person turns to a mascot, or with None to something else.
+pub fn heed(app: &AppHandle, mascot: Option<Uuid>) {
+    let shared = app.state::<Shared>();
+    shared.wishes.lock().unwrap().heed = mascot.map(|mascot| Heed { mascot, at: Instant::now() });
+    shared.changed.notify_one();
+}
+
+pub fn roams(app: &AppHandle) -> Roams {
+    app.state::<Shared>().wishes.lock().unwrap().roams
+}
+
+pub fn set_roams(app: &AppHandle, roams: Roams) {
+    let shared = app.state::<Shared>();
+    shared.wishes.lock().unwrap().roams = roams;
+    shared.changed.notify_one();
+    save(app, |saved| saved.roams = roams);
 }
 
 /// Who is at a place on this desktop right now.
@@ -94,7 +109,9 @@ pub fn with_window(with: impl FnOnce(&anone_stage::Window)) {
 /// Call it on the main thread.
 pub fn create(app: &AppHandle) -> Result<(), String> {
     let (tell, mut told) = mpsc::unbounded_channel();
-    let options = Options { catalog: catalog(app), position: saved_position(app) };
+    let saved = saved(app);
+    app.state::<Shared>().wishes.lock().unwrap().roams = saved.roams;
+    let options = Options { catalog: catalog(app), position: saved.place };
     let stage = Stage::new(options, move |event| {
         let _ = tell.send(event);
     })?;
@@ -159,11 +176,11 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let stage = stage.as_mut()?;
         let shared = app.state::<Shared>();
         let scene = shared.scene.lock().unwrap().clone();
-        let pause = stage.tick(&scene, shared.put_away.load(Ordering::Relaxed));
+        let pause = stage.tick(&scene, *shared.wishes.lock().unwrap());
         let (window, area, units) = stage.surroundings();
         *shared.around.lock().unwrap() = area.map(|area| Around { window, area, units });
         if let Some(position) = stage.moved() {
-            save_position(app, position);
+            save(app, |saved| saved.place = Some(position));
         }
         pause
     })
@@ -177,30 +194,34 @@ fn catalog(app: &AppHandle) -> PathBuf {
     app.path().resource_dir().unwrap_or_default().join("3Dmodels/catalog.json")
 }
 
-#[derive(Serialize, Deserialize)]
+/// What the window is like the next time.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Saved {
-    x: f64,
-    y: f64,
+    place: Option<(f64, f64)>,
+    roams: Roams,
 }
 
-fn position_file(app: &AppHandle) -> Option<PathBuf> {
+fn saved_file(app: &AppHandle) -> Option<PathBuf> {
     // The profile comes from the environment, and must not lead out of the folder.
     let profile: String = app.state::<App>().profile.chars().filter(|c| c.is_alphanumeric()).collect();
     Some(app.path().app_config_dir().ok()?.join(format!("stage-{profile}.json")))
 }
 
-fn saved_position(app: &AppHandle) -> Option<(f64, f64)> {
-    let Saved { x, y } = serde_json::from_slice(&std::fs::read(position_file(app)?).ok()?).ok()?;
-    Some((x, y))
+fn saved(app: &AppHandle) -> Saved {
+    let read = || serde_json::from_slice(&std::fs::read(saved_file(app)?).ok()?).ok();
+    read().unwrap_or_default()
 }
 
-fn save_position(app: &AppHandle, (x, y): (f64, f64)) {
-    let Some(file) = position_file(app) else { return };
+fn save(app: &AppHandle, change: impl FnOnce(&mut Saved)) {
+    let Some(file) = saved_file(app) else { return };
+    let mut saved = saved(app);
+    change(&mut saved);
     let write = || -> std::io::Result<()> {
         std::fs::create_dir_all(file.parent().expect("it is in the config folder"))?;
-        std::fs::write(&file, serde_json::to_vec(&Saved { x, y })?)
+        std::fs::write(&file, serde_json::to_vec(&saved)?)
     };
     if let Err(error) = write() {
-        eprintln!("the position was not saved: {error}");
+        eprintln!("the place and the settings of the window were not saved: {error}");
     }
 }

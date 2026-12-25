@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, windows};
+use crate::{App, Snapshot, stage, windows};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -88,7 +88,10 @@ fn chat_with(app: State<App>) -> Option<Uuid> {
 }
 
 #[tauri::command]
-fn close_window(window: WebviewWindow) -> Answer {
+fn close_window(handle: AppHandle, window: WebviewWindow) -> Answer {
+    if window.label() == "chat" {
+        stage::heed(&handle, None);
+    }
     window.close().map_err(|e| e.to_string())
 }
 
@@ -160,6 +163,7 @@ fn draft(app: State<App>, mascot: Uuid) -> String {
 }
 
 #[tauri::command]
-fn set_draft(app: State<App>, mascot: Uuid, text: String) {
+fn set_draft(handle: AppHandle, app: State<App>, mascot: Uuid, text: String) {
+    stage::heed(&handle, Some(mascot));
     app.drafts.lock().unwrap().insert(mascot, text);
 }

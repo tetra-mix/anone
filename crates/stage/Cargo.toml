@@ -12,6 +12,7 @@ anone-core = { path = "../anone-core" }
 muda = { version = "0.22", default-features = false, features = ["gtk3"] }
 resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 
+serde.workspace = true
 uuid.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

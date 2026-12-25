@@ -128,6 +128,7 @@ fn main() {
             let handle = app.handle().clone();
             menu::create(&handle)?;
             stage::create(&handle)?;
+            menu::check_roams(&handle);
             tauri::async_runtime::spawn(async move {
                 let app = handle.state::<App>();
                 match credentials::load(&app.profile).await {

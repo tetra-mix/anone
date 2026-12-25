@@ -1,8 +1,9 @@
 use anone_core::{Place, Scene, View, types::VisitState};
+use anone_stage::Roams;
 use muda::IsMenuItem;
 use tauri::{
     AppHandle, Manager, Wry,
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
 };
 
@@ -14,6 +15,12 @@ const NO_GUEST: &str = "お客さんはいない";
 const RECALL: &str = "呼び戻す";
 const DISMISS: &str = "お客さんを帰してあげる";
 const PUT_AWAY: &str = "画面から隠す";
+const ROAMS: &str = "動きまわる";
+const HOW_OFTEN: [(&str, &str, Roams); 3] = [
+    ("roams_never", "じっとしている", Roams::Never),
+    ("roams_sometimes", "ときどき", Roams::Sometimes),
+    ("roams_often", "よく動く", Roams::Often),
+];
 const QUIT: &str = "終了";
 
 /// What changes in the menu of the tray. Everything that ends a visit is here too, for when no window opens.
@@ -23,6 +30,7 @@ struct Items {
     recall: MenuItem<Wry>,
     dismiss: MenuItem<Wry>,
     put_away: CheckMenuItem<Wry>,
+    roams: Vec<CheckMenuItem<Wry>>,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
@@ -33,10 +41,18 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let recall = MenuItem::with_id(app, "recall", RECALL, false, None::<&str>)?;
     let dismiss = MenuItem::with_id(app, "dismiss", DISMISS, false, None::<&str>)?;
     let put_away = CheckMenuItem::with_id(app, "put_away", PUT_AWAY, true, false, None::<&str>)?;
+    let roams = HOW_OFTEN
+        .iter()
+        .map(|(id, text, _)| CheckMenuItem::with_id(app, *id, text, true, false, None::<&str>))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let entries: Vec<_> = roams.iter().map(|item| item as &dyn tauri::menu::IsMenuItem<Wry>).collect();
+    let how_often = Submenu::with_items(app, ROAMS, true, &entries)?;
     let quit_item = MenuItem::with_id(app, "quit", QUIT, true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
-    let menu =
-        Menu::with_items(app, &[&home, &talk_to_own, &talk_to_guest, &recall, &dismiss, &put_away, &line, &quit_item])?;
+    let menu = Menu::with_items(
+        app,
+        &[&home, &talk_to_own, &talk_to_guest, &recall, &dismiss, &how_often, &put_away, &line, &quit_item],
+    )?;
 
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "home" => {
@@ -56,7 +72,12 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             stage::put_away(app, true);
         }
         "quit" => quit(app),
-        _ => {}
+        id => {
+            if let Some((_, _, roams)) = HOW_OFTEN.iter().find(|(known, _, _)| *known == id) {
+                stage::set_roams(app, *roams);
+                check_roams(app);
+            }
+        }
     });
     let tray = TrayIconBuilder::with_id("anone").tooltip("anone").menu(&menu);
     let tray = match app.default_window_icon() {
@@ -67,8 +88,16 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = tray.build(app) {
         eprintln!("there is no tray: {error}");
     }
-    app.manage(Items { talk_to_own, talk_to_guest, recall, dismiss, put_away });
+    app.manage(Items { talk_to_own, talk_to_guest, recall, dismiss, put_away, roams });
     Ok(())
+}
+
+/// Checks the one that is chosen in the tray.
+pub fn check_roams(app: &AppHandle) {
+    let chosen = stage::roams(app);
+    for (item, (_, _, roams)) in app.state::<Items>().roams.iter().zip(HOW_OFTEN) {
+        let _ = item.set_checked(roams == chosen);
+    }
 }
 
 fn talk(app: &AppHandle, place: Place) {
@@ -81,10 +110,17 @@ fn talk(app: &AppHandle, place: Place) {
 pub fn show(app: &AppHandle) {
     let items = app.state::<Items>();
     let item = |id: &str, text: &str, enabled: bool| muda::MenuItem::with_id(id, text, enabled, None);
-    let entries: [&dyn IsMenuItem; 6] = [
+    let chosen = stage::roams(app);
+    let roams = HOW_OFTEN.map(|(id, text, roams)| muda::CheckMenuItem::with_id(id, text, true, roams == chosen, None));
+    let how_often = muda::Submenu::new(ROAMS, true);
+    for item in &roams {
+        let _ = how_often.append(item);
+    }
+    let entries: [&dyn IsMenuItem; 7] = [
         &item("home", HOME, true),
         &item("recall", RECALL, items.recall.is_enabled().unwrap_or(false)),
         &item("dismiss", DISMISS, items.dismiss.is_enabled().unwrap_or(false)),
+        &how_often,
         &item("hide", PUT_AWAY, true),
         &muda::PredefinedMenuItem::separator(),
         &item("quit", QUIT, true),

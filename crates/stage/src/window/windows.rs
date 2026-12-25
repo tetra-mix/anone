@@ -229,6 +229,17 @@ impl Window {
         let _ = unsafe { ShowWindow(self.0.picture, SW_HIDE) };
     }
 
+    /// Whether the pointer may be on its way to a mascot.
+    pub fn pointer_is_near(&self) -> bool {
+        let mut at = POINT::default();
+        // SAFETY: it only asks. It fails while the screen is locked.
+        if unsafe { GetCursorPos(&mut at) }.is_err() {
+            return false;
+        }
+        let (from, scale) = (origin(self.0.overlay), self.scale());
+        self.0.state.input.is_near(f64::from(at.x - from.x) / scale, f64::from(at.y - from.y) / scale)
+    }
+
     pub fn reduced_motion(&self) -> bool {
         let mut animates = windows::core::BOOL(1);
         // SAFETY: this is the type that the question is answered with.

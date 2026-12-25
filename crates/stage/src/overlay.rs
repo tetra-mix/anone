@@ -136,9 +136,15 @@ impl Sheet<'_> {
         if body {
             self.body(actor, left);
         }
+        let name = match &actor.owner_name {
+            Some(owner) => format!("{owner}の{}", actor.name),
+            None => actor.name.clone(),
+        };
+        // The pin hangs on the name, because the mascot moves and this picture does not.
+        let room = if actor.pin.is_some() { 16.0 } else { 0.0 };
+        let (label, _) = self.label(&name, left + (BOX_WIDTH + room) / 2.0, BOX_WIDTH - room);
         if let Some(pin) = actor.pin {
-            // On the cheek of the drawing, and below the bigger face of the model.
-            let (x, y) = if body { (left + 88.0, 148.0) } else { (left + 84.0, 172.0) };
+            let (x, y) = (label - 20.0, LABEL_TOP + LABEL_HEIGHT / 2.0 - 14.0);
             let shape = pin_shape(pin);
             self.add(format_args!(
                 r##"<circle cx="{0}" cy="{1}" r="14.5" fill="#000" opacity=".12"/><circle cx="{0}" cy="{2}" r="14" fill="#fff" opacity=".95"/>
@@ -150,11 +156,6 @@ impl Sheet<'_> {
                 y + 2.0,
             ));
         }
-        let name = match &actor.owner_name {
-            Some(owner) => format!("{owner}の{}", actor.name),
-            None => actor.name.clone(),
-        };
-        self.label(&name, left + BOX_WIDTH / 2.0, BOX_WIDTH);
         self.hit(left + 18.0, BOX_TOP + 22.0, 114.0, 108.0, Target::Mascot(actor.mascot_id));
     }
 
