@@ -16,7 +16,7 @@ use anone_behavior::Heard;
 use anone_core::Place;
 use anone_core::{
     Scene,
-    types::{Deed, TaleKind},
+    types::{Deed, ErrandDone, Mood, TaleKind},
 };
 use std::{
     path::PathBuf,
@@ -227,6 +227,22 @@ impl Stage {
     pub fn deeds(&mut self) -> Vec<(Uuid, Deed)> {
         #[cfg(feature = "ambit")]
         return self.artist.deeds();
+        #[cfg(not(feature = "ambit"))]
+        Vec::new()
+    }
+
+    /// How they feel by now, once in a while.
+    pub fn moods(&mut self) -> Vec<(Uuid, Mood)> {
+        #[cfg(feature = "ambit")]
+        return self.artist.moods();
+        #[cfg(not(feature = "ambit"))]
+        Vec::new()
+    }
+
+    /// Who has done what it had in mind since the last call, or could not.
+    pub fn errands_done(&mut self) -> Vec<(Uuid, ErrandDone)> {
+        #[cfg(feature = "ambit")]
+        return self.artist.errands_done();
         #[cfg(not(feature = "ambit"))]
         Vec::new()
     }

@@ -23,6 +23,7 @@ import type { Audience } from './mascot.ts'
 import type { Dice } from './outing.ts'
 import { type Hearsay, type Responder, ScriptedResponder, innocent } from './responder.ts'
 import { type Result, fail, ok } from './result.ts'
+import { upgrade } from './schema.ts'
 import { digest, homeIdOf, makeCode } from './secret.ts'
 import { isLoose } from './tale.ts'
 import { traitsOf } from './traits.ts'
@@ -45,6 +46,19 @@ const HEARSAY_MS = 3 * DAY
 const MOST_HEARSAY = 5
 /** How often one with a loose tongue begins with: I have heard nothing. */
 const INNOCENT = 0.1
+
+const SHAPES = [
+  `create table friends (user_id text primary key, data text not null);
+  create table invites (digest text primary key, created_at integer not null, used integer not null default 0);
+  create table visits (id text primary key, state text not null, updated_at integer not null, data text not null);
+  create table memories (visit_id text primary key, peer_id text not null, at integer not null, data text not null);
+  create table turns (
+    id text primary key, mascot_id text not null, visit_id text, prompt text not null, answer text not null,
+    status text not null, at integer not null, secret integer not null, loose integer not null
+  );
+  create index recent_turns on turns(at);
+  create table farewells (peer_id text primary key, mascot_id text not null, tries integer not null, due_at integer not null);`,
+]
 
 export interface Person {
   userId: string
@@ -84,6 +98,7 @@ export class Home extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
+    if (this.me()) upgrade(ctx.storage, SHAPES, 1)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
 
@@ -98,18 +113,7 @@ export class Home extends DurableObject<Env> {
     const hash = await digest(token)
     // The same person asks twice at once.
     if (this.me()) return
-    this.sql.exec(`
-      create table friends (user_id text primary key, data text not null);
-      create table invites (digest text primary key, created_at integer not null, used integer not null default 0);
-      create table visits (id text primary key, state text not null, updated_at integer not null, data text not null);
-      create table memories (visit_id text primary key, peer_id text not null, at integer not null, data text not null);
-      create table turns (
-        id text primary key, mascot_id text not null, visit_id text, prompt text not null, answer text not null,
-        status text not null, at integer not null, secret integer not null, loose integer not null
-      );
-      create index recent_turns on turns(at);
-      create table farewells (peer_id text primary key, mascot_id text not null, tries integer not null, due_at integer not null);
-    `)
+    upgrade(this.ctx.storage, SHAPES, 0)
     this.ctx.storage.kv.put('me', me)
     this.ctx.storage.kv.put('token', hash)
   }
@@ -150,6 +154,7 @@ export class Home extends DurableObject<Env> {
         fondness: this.ctx.storage.kv.get<Fondness>('fondness') ?? 'plain',
         loose: isLoose(traitsOf(me.mascotId, nature)),
         restUntil: this.restUntil(),
+        remembers: this.remembers(),
       },
       friends: this.friends(),
       visits: rows<Visit>('select data from visits order by updated_at, id'),
@@ -320,6 +325,16 @@ export class Home extends DurableObject<Env> {
     this.changed()
   }
 
+  /** Whether mascots recall earlier conversations with this person. What was said stays to be read, until it is cleared. */
+  remember(on: boolean) {
+    this.ctx.storage.kv.put('remembers', on)
+    this.changed()
+  }
+
+  private remembers(): boolean {
+    return this.ctx.storage.kv.get<boolean>('remembers') ?? true
+  }
+
   /** The sign on the door comes off by itself when the day is over. */
   private restUntil(): number | null {
     const today = dayOf(this.now())
@@ -347,7 +362,7 @@ export class Home extends DurableObject<Env> {
     if (friend && visit.note && friend.note === visit.note) this.saveFriend({ ...friend, note: null })
     if (visit.state === 'closed') {
       this.releaseRoom(visit.id)
-      this.remember(me, visit)
+      this.keepPin(me, visit)
       await this.schedule()
     }
     this.changed()
@@ -403,7 +418,7 @@ export class Home extends DurableObject<Env> {
     return ok(null)
   }
 
-  private remember(me: Person, visit: Visit) {
+  private keepPin(me: Person, visit: Visit) {
     if (!visit.pin || visit.reason === 'unfriended') return
     const mine = visit.ownerId === me.userId
     const peerId = mine ? visit.hostId : visit.ownerId
@@ -451,7 +466,9 @@ export class Home extends DurableObject<Env> {
       secret: 0,
       loose: isLoose(audience.traits) ? 1 : 0,
     }
-    const history = this.history(row.mascot_id, row.visit_id, CONTEXT_TURNS)
+    const before = this.history(row.mascot_id, row.visit_id, CONTEXT_TURNS)
+    const current = conversations([...before, row]).at(-1)!
+    const history = (this.remembers() ? before : current.slice(0, -1))
       .filter((t) => t.status === 'done')
       .map(({ prompt, answer }) => ({ prompt, answer }))
     this.sql.exec('insert into turns values (?, ?, ?, ?, ?, ?, ?, ?, ?)', ...Object.values(row))
@@ -507,7 +524,7 @@ export class Home extends DurableObject<Env> {
    */
   hearsay(listenerId: string, mascotId: string): Hearsay[] {
     const now = this.now()
-    if (!this.friend(listenerId)) return []
+    if (!this.friend(listenerId) || !this.remembers()) return []
     const isOwn = mascotId === this.me()!.mascotId
     const turns = this.sql
       .exec<TurnRow>(

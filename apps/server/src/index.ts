@@ -158,6 +158,11 @@ app.put('/v1/rest', async (c) => {
   await myHome(c).rest(on)
   return c.json(null)
 })
+app.put('/v1/remembers', async (c) => {
+  const { on } = await read(c, contracts.setRemembers)
+  await myHome(c).remember(on)
+  return c.json(null)
+})
 app.delete('/v1/friends/:id', async (c) => c.json(unwrap(await myHome(c).unfriend(param(c, 'id')))))
 app.patch('/v1/memories/:id', async (c) => {
   const { worn } = await read(c, contracts.updateMemory)
@@ -195,8 +200,7 @@ app.delete('/v1/tales/:visit/:kind', async (c) => {
   return c.json(null)
 })
 app.put('/v1/mascots/:mascot/lived', async (c) => {
-  const { epoch, deeds } = await read(c, contracts.lived)
-  return c.json(unwrap(await mascot(c).lived(c.var.me.userId, epoch, deeds)))
+  return c.json(unwrap(await mascot(c).lived(c.var.me.userId, await read(c, contracts.lived))))
 })
 app.post('/v1/mascots/:mascot/lease/claim', async (c) => c.json(unwrap(await mascot(c).claim(c.var.me.userId))))
 app.post('/v1/mascots/:mascot/lease/renew', async (c) => {

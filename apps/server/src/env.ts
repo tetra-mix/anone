@@ -8,6 +8,8 @@ export interface Env {
   SIGNUP_CODE?: string
   /** Only for trying it out: 60 makes an hour of the mascots a minute. */
   PACE?: string
+  /** `off`: no mascot thinks or does what it has in mind. All else goes on. */
+  THINKING?: string
   /** How often one address may try a code. */
   CODE_TRIES: RateLimit
 }

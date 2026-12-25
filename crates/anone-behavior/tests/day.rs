@@ -3,7 +3,7 @@
 use anone_behavior::*;
 use anone_core::{
     Place::{self, Guest, Own},
-    types::{Bond, Deed, Fondness, Habit, Nature, Shifts},
+    types::{Bond, Deed, Errand, ErrandEnd, ErrandKind, Fondness, Habit, Mood, Nature, Shifts},
 };
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -480,4 +480,85 @@ fn they_live_on_when_they_are_called_late() {
         }
     }
     assert!(late > 0 && very_late > 0, "{late}, {very_late}");
+}
+
+fn errand(kind: ErrandKind, with: Option<u128>) -> Errand {
+    Errand { id: Uuid::from_u128(5), kind, with: with.map(Uuid::from_u128), for_ms: 0 }
+}
+
+impl Day {
+    /// Until it has done what it has in mind, or could not. The errand is still there after that.
+    fn runs(&mut self, place: Place, errand: Errand, minutes: u64) -> Vec<ErrandEnd> {
+        let mut ends = Vec::new();
+        let end = self.at + seconds(60 * minutes);
+        while self.at < end {
+            self.room.set_errand(place, Some(errand));
+            self.step();
+            ends.extend(self.room.errands_done().into_iter().map(|(_, done)| done.how));
+        }
+        ends
+    }
+}
+
+#[test]
+fn it_does_what_it_has_in_mind_once() {
+    for mascot in 1..=MANY {
+        let mut day = Day::alone(mascot);
+        assert_eq!(day.runs(Own, errand(ErrandKind::Rest, None), 1), [ErrandEnd::Done]);
+        let mut day = Day::alone(mascot);
+        assert_eq!(day.runs(Own, errand(ErrandKind::Explore, None), 6), [ErrandEnd::Done]);
+        assert!(day.count(|act| matches!(act, Act::Begins(_, Activity::Wander))) > 0, "mascot {mascot}");
+        assert!(day.at >= seconds(300), "no sooner than it may walk");
+        let mut day = Day::alone(mascot);
+        day.around.roams = None;
+        assert_eq!(day.runs(Own, errand(ErrandKind::Explore, None), 1), [ErrandEnd::Done]);
+        assert_eq!(day.count(|act| matches!(act, Act::Begins(_, Activity::Wander))), 0);
+    }
+}
+
+#[test]
+fn whoever_it_has_in_mind_may_not_want_to() {
+    let mut ends = [0; 2];
+    for mascot in 1..=MANY {
+        for kind in [ErrandKind::Play, ErrandKind::Talk] {
+            let mut day = Day::pair(mascot);
+            let ran = day.runs(Own, errand(kind, Some(mascot * 104_729)), 5);
+            assert!(ran.len() == 1, "mascot {mascot}: {ran:?}");
+            ends[usize::from(ran[0] == ErrandEnd::Declined)] += 1;
+            assert_eq!(Day::pair(mascot).runs(Own, errand(kind, Some(3)), 5), [], "that one is not here");
+            assert_eq!(Day::alone(mascot).runs(Own, errand(kind, Some(3)), 5), []);
+        }
+    }
+    assert!(ends.iter().all(|count| *count > 5), "{ends:?}");
+}
+
+#[test]
+fn what_it_has_in_mind_waits_while_the_person_works() {
+    for mascot in 1..=MANY {
+        let mut day = Day::pair(mascot);
+        day.around.is_hushed = true;
+        for kind in [ErrandKind::Play, ErrandKind::Talk] {
+            assert_eq!(day.runs(Own, errand(kind, Some(mascot * 104_729)), 5), []);
+        }
+        let mut day = Day::alone(mascot);
+        day.around.is_hushed = true;
+        assert_eq!(day.runs(Own, errand(ErrandKind::Explore, None), 10), []);
+    }
+}
+
+#[test]
+fn it_is_still_tired_when_it_comes_home() {
+    let tired = Mood { energy: 12, curiosity: 50, company: 40, space: 0 };
+    let mut day = Day::alone(1);
+    day.room.recalls(Own, tired);
+    day.room.comes_home(Own);
+    assert_eq!(day.room.mind(Own).unwrap().drives.energy, 12.0, "it is known how tired it is");
+    assert_eq!(day.until(seconds(50)).room.moods(), []);
+    let moods = day.until(seconds(70)).room.moods();
+    assert_eq!(moods.len(), 1);
+    assert!(moods[0].1.energy <= 16, "{moods:?}");
+    assert_eq!(day.room.moods(), []);
+    let mut day = Day::alone(1);
+    day.room.comes_home(Own);
+    assert_eq!(day.room.mind(Own).unwrap().drives.energy, 35.0);
 }

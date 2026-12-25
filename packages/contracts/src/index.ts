@@ -1,5 +1,9 @@
 import { z } from 'zod'
 
+/**
+ * It goes up when an app or a server from before would no longer understand the other. What is only added stays optional, on both
+ * sides, and does not count. `fixtures/published` has what the first version with this number has sent, and the tests hold us to it.
+ */
 export const PROTOCOL = 1
 export const REVISION_HEADER = 'x-anone-revision'
 
@@ -162,6 +166,8 @@ export const state = z.object({
     loose: z.boolean(),
     /** Until when no mascot comes to visit, in Unix milliseconds. Nobody else is told. */
     restUntil: z.number().int().nullable(),
+    /** Whether mascots recall earlier conversations with this person. Not there: the server is from before it was asked. */
+    remembers: z.boolean().optional(),
   }),
   friends: z.array(friend),
   visits: z.array(visit),
@@ -206,6 +212,7 @@ export const redeemInvite = z.object({ code })
 export const updateFriend = z.object({ receive: receiveMode.exclude(['ask']) })
 export const setNote = z.object({ note: note.nullable() })
 export const setRest = z.object({ on: z.boolean() })
+export const setRemembers = z.object({ on: z.boolean() })
 export const setReply = z.object({ note })
 export const actOnVisit = z.object({ action: visitAction })
 export const setLook = z.object({ look })
@@ -228,12 +235,31 @@ export const deeds = z.strictObject({
   naps: times,
   busy: times,
 })
-export const lived = z.object({ epoch: z.number().int(), deeds })
+const drive = z.number().int().min(0).max(100)
+/** How a mascot feels. It takes that along from one PC to the next. */
+export const mood = z.strictObject({ energy: drive, curiosity: drive, company: drive, space: drive })
+/**
+ * Something that it would like to do now, if it can. Why is not said, and neither is what else it has in mind. `with` is the mascot to
+ * do it with. A host is only told of what has to do with the mascot that lives there.
+ */
+export const errand = z.object({
+  id,
+  kind: z.enum(['rest', 'explore', 'play', 'talk']),
+  with: id.nullable(),
+  /** For how much longer. */
+  forMs: z.number().int(),
+})
+/** What has become of an errand. The same twice counts once. */
+export const errandDone = z.strictObject({ id, how: z.enum(['done', 'declined']) })
+export const lived = z.object({ epoch: z.number().int(), deeds, mood: mood.optional(), errand: errandDone.optional() })
 export const holdLease = z.object({ epoch: z.number().int() })
 export const lease = z.object({
   epoch: z.number().int(),
   validForMs: z.number().int(),
   renewAfterMs: z.number().int(),
+  /** Only when the lease begins. */
+  mood: mood.optional(),
+  errand: errand.optional(),
 })
 
 export const errorCode = z.enum([
@@ -272,6 +298,9 @@ export type SendTurn = z.infer<typeof sendTurn>
 export type Event = z.infer<typeof event>
 export type Account = z.infer<typeof account>
 export type Invite = z.infer<typeof invite>
+export type Mood = z.infer<typeof mood>
+export type Errand = z.infer<typeof errand>
+export type ErrandDone = z.infer<typeof errandDone>
 export type Lease = z.infer<typeof lease>
 export type ErrorCode = z.infer<typeof errorCode>
 export type ApiError = z.infer<typeof apiError>
