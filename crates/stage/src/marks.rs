@@ -15,6 +15,25 @@ pub enum Sign {
     Heart,
     Note,
     Dizzy,
+    /// Something is on its mind, and it does not say so.
+    Thought(Idea),
+}
+
+/// What a mascot can think of, as a picture in a bubble.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Idea {
+    RiceBall,
+    Cake,
+    Ball,
+    Book,
+    Flower,
+    Moon,
+    Home,
+    Friend,
+    Pointer,
+    Gift,
+    Window,
+    Star,
 }
 
 /// A sign as it looks for a moment.
@@ -30,8 +49,17 @@ pub struct Mark {
 
 impl Sign {
     #[cfg(test)]
-    pub const ALL: [Self; 8] =
-        [Self::Sleep, Self::Anger, Self::Sweat, Self::Alert, Self::Question, Self::Heart, Self::Note, Self::Dizzy];
+    pub const ALL: [Self; 9] = [
+        Self::Sleep,
+        Self::Anger,
+        Self::Sweat,
+        Self::Alert,
+        Self::Question,
+        Self::Heart,
+        Self::Note,
+        Self::Dizzy,
+        Self::Thought(Idea::RiceBall),
+    ];
 
     fn rate(self) -> f64 {
         match self {
@@ -42,7 +70,9 @@ impl Sign {
     }
 
     pub fn frame(self, shown: Duration) -> u32 {
-        (shown.as_secs_f64() * self.rate()) as u32
+        let frame = (shown.as_secs_f64() * self.rate()) as u32;
+        // Once a thought is there, it stays as it is and need not be painted again.
+        if let Self::Thought(_) = self { frame.min(6) } else { frame }
     }
 
     /// The picture that shows the sign best, for someone who wants less motion.
@@ -72,7 +102,7 @@ impl Sign {
                 1.0
             }
         };
-        let Theme { ink, own, guest, gift, cross, .. } = theme;
+        let Theme { ink, edge, own, guest, gift, cross, .. } = theme;
         match self {
             Self::Sleep => {
                 // One after the other rises, grows and fades.
@@ -144,9 +174,93 @@ impl Sign {
                     add(40.0 * turn.cos(), -52.0 + 7.0 * turn.sin(), 0.65 + 0.4 * near, 0.0, 0.5 + 0.5 * near, &shape);
                 }
             }
+            Self::Thought(idea) => {
+                // Two dots rise from the head, and then the bubble.
+                let surface =
+                    |shape: &str| format!(r#"<g fill="--paper--" stroke="{edge}" stroke-width="1">{shape}</g>"#);
+                for (count, x, y, r) in [(0, 27.0, -48.0, 2.6), (1, 33.0, -54.5, 4.0)] {
+                    let time = time - 0.12 * f64::from(count);
+                    if time >= 0.0 {
+                        add(x, y, pops(time), 0.0, 1.0, &surface(&format!(r#"<circle r="{r}"/>"#)));
+                    }
+                }
+                let time = time - 0.24;
+                if time >= 0.0 {
+                    let bubble = surface(r#"<rect x="-23" y="-19" width="46" height="38" rx="19"/>"#);
+                    add(47.0, -78.0, pops(time), 0.0, 1.0, &format!("{bubble}{}", idea.draw(theme)));
+                }
+            }
         }
         // White around them, for a dark wall and dark hair.
         svg.replace("--paper--", &theme.paper)
+    }
+}
+
+impl Idea {
+    pub const ALL: [Self; 12] = [
+        Self::RiceBall,
+        Self::Cake,
+        Self::Ball,
+        Self::Book,
+        Self::Flower,
+        Self::Moon,
+        Self::Home,
+        Self::Friend,
+        Self::Pointer,
+        Self::Gift,
+        Self::Window,
+        Self::Star,
+    ];
+
+    /// As an SVG that reaches 13 from its middle.
+    fn draw(self, theme: &Theme) -> String {
+        let Theme { paper, ink, edge, own, guest, gift, cross } = theme;
+        match self {
+            Self::RiceBall => format!(
+                r#"<path d="M-2.6 -9.6Q0 -12 2.6 -9.6Q8.4 -3.4 11.2 4.6Q12.4 9.6 7.4 10H-7.4Q-12.4 9.6 -11.2 4.6Q-8.4 -3.4 -2.6 -9.6Z" fill="{paper}" stroke="{edge}" stroke-width="1.6"/><path d="M-5 2.4H5V10H-5Z" fill="{ink}"/>"#
+            ),
+            Self::Cake => format!(
+                r#"<path d="M-11 -1L9 -7Q11 -4 11 -1Z" fill="{gift}"/><path d="M-11 -1H11V10H-11Z" fill="{gift}"/><path d="M-11 3H11V6H-11Z" fill="{paper}"/><circle cx="3" cy="-8.4" r="3.4" fill="{cross}"/>"#
+            ),
+            Self::Ball => format!(
+                r#"<circle r="10.5" fill="{guest}"/><path d="M-10.5 0Q0 -6 10.5 0M0 -10.5Q-6 0 0 10.5" fill="none" stroke="{paper}" stroke-width="2.2"/>"#
+            ),
+            Self::Book => format!(
+                r#"<path d="M0 -6Q-5 -9.4 -12 -8V7.4Q-5 6 0 9.4Z" fill="{own}"/><path d="M0 -6Q5 -9.4 12 -8V7.4Q5 6 0 9.4Z" fill="{own}"/><path d="M0 -6V9.4M-8.6 -3.6L-3.6 -2.6M-8.6 1L-3.6 2M8.6 -3.6L3.6 -2.6M8.6 1L3.6 2" stroke="{paper}" stroke-width="1.8" stroke-linecap="round"/>"#
+            ),
+            Self::Flower => {
+                let petals: String = (0..5)
+                    .map(|n| format!(r#"<circle cy="-6.4" r="4.6" transform="rotate({})" fill="{guest}"/>"#, 72 * n))
+                    .collect();
+                format!(r#"{petals}<circle r="3.8" fill="{gift}"/>"#)
+            }
+            Self::Moon => {
+                format!(r#"<path d="M4 -10.4A10.6 10.6 0 1 0 10.4 4.6A8.6 8.6 0 0 1 4 -10.4Z" fill="{gift}"/>"#)
+            }
+            Self::Home => format!(
+                r#"<path d="M-8 -1H8V10H-8Z" fill="{gift}"/><path d="M-12 0L0 -10.6L12 0Z" fill="{cross}" stroke="{cross}" stroke-width="1.6" stroke-linejoin="round"/><path d="M-2.8 10V4.4A2.8 2.8 0 0 1 2.8 4.4V10Z" fill="{ink}"/>"#
+            ),
+            Self::Friend => {
+                let head = |x: f64, color: &str| {
+                    format!(
+                        r#"<g transform="translate({x} 0)"><ellipse rx="7.4" ry="6.8" fill="{color}"/><path d="M-2.4 -1V.8M2.4 -1V.8" stroke="{ink}" stroke-width="1.7" stroke-linecap="round"/></g>"#
+                    )
+                };
+                format!("{}{}", head(-7.6, own), head(7.6, guest))
+            }
+            Self::Pointer => format!(
+                r#"<path d="M-6 -10.4V7.4L-1.6 3.4L1.4 10L4.8 8.4L1.9 2.2H7.6Z" fill="{ink}" stroke="{ink}" stroke-width="1.4" stroke-linejoin="round"/>"#
+            ),
+            Self::Gift => format!(
+                r#"<path d="M-9 -1H9V10H-9Z" fill="{own}"/><path d="M-10.6 -5H10.6V0H-10.6Z" fill="{own}"/><path d="M0 -5V10M-10.6 0H10.6" stroke="{paper}" stroke-width="2.4"/><path d="M0 -5C-8 -5 -7 -12 0 -5C7 -12 8 -5 0 -5Z" fill="none" stroke="{cross}" stroke-width="2.2" stroke-linejoin="round"/>"#
+            ),
+            Self::Window => format!(
+                r#"<rect x="-12" y="-9" width="24" height="18" rx="3" fill="{own}"/><rect x="-10" y="-4" width="20" height="11" rx="1.4" fill="{paper}"/><path d="M-9 -6.4H-8.9M-5.6 -6.4H-5.5" stroke="{paper}" stroke-width="2" stroke-linecap="round"/>"#
+            ),
+            Self::Star => format!(
+                r#"<path d="M0 -10L3 -3.6L10 -3L4.7 1.6L6.4 8.6L0 4.8L-6.4 8.6L-4.7 1.6L-10 -3L-3 -3.6Z" fill="{gift}" stroke="{gift}" stroke-width="1.6" stroke-linejoin="round"/>"#
+            ),
+        }
     }
 }
 

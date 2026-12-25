@@ -289,6 +289,7 @@ impl Director {
                     },
                 ),
                 worry: taken.map_or(0.0, |(_, flurry, enjoys)| if enjoys { 0.0 } else { (1.3 * flurry).min(1.0) }),
+                face: taken.is_some_and(|(_, _, enjoys)| enjoys).then_some(Face::Sparkle),
                 ..Pose::default()
             };
         }
@@ -302,11 +303,16 @@ impl Director {
         {
             pose.lean = 7.0 * self.toward_pointer(place).0;
             let time = now - petted.since;
+            pose.blush = if self.is_glad(place) && time >= DELIGHTED { 1.0 } else { 0.0 };
             (pose.smile, pose.lids) = match () {
                 () if petted.is_asleep => (0.0, 1.0),
                 () if time >= DROWSY => (0.0, 0.8),
                 () if self.is_glad(place) => (1.0, 0.0),
-                () => (0.0, 0.4),
+                () => {
+                    // It only bears it.
+                    pose.face = Some(Face::Flat);
+                    (0.0, 0.0)
+                }
             };
         }
         pose
@@ -513,7 +519,8 @@ mod tests {
         assert!(shows.contains(&(Own, "Dislike")) && !shows.contains(&(Own, "Enjoy")), "{shows:?}");
         play.strokes(500);
         assert_eq!((play.yaw(Own), play.signs()), (AWAY, Some(Sign::Anger)), "away from the middle");
-        assert!(play.director.body(Own).lids() < 0.3);
+        let body = play.director.body(Own);
+        assert!(body.lids() < 0.3 && body.faces().iter().any(|weight| *weight > 0.8) && body.size() > 1.05, "it pouts");
         // It can still be moved, and spoken to.
         play.director.touch(Own, Touch::Grab, play.now());
         play.goes_on(500);
@@ -551,11 +558,14 @@ mod tests {
     }
 
     #[test]
-    fn one_that_freezes_closes_its_eyes_later() {
+    fn one_that_freezes_shows_what_it_thinks_of_it_later() {
         let mut play = with(Habit::Freeze, true, Play::alone);
         play.goes_on(1000);
         play.strokes(1000);
-        let closed = |play: &Play| play.director.body(Own).lids() + play.director.body(Own).smile();
+        let closed = |play: &Play| {
+            let body = play.director.body(Own);
+            body.lids() + body.smile() + body.faces().iter().sum::<f64>()
+        };
         assert_eq!(closed(&play), 0.0);
         play.strokes(1000);
         let is_averse = play.director.room.mind(Own).unwrap().is_offended();
