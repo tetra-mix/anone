@@ -2,7 +2,7 @@ use crate::{
     room::Topic,
     traits::{Traits, habits},
 };
-use anone_core::types::{Bond, Habit, Nature};
+use anone_core::types::{Bond, Habit, Mood, Nature};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -28,6 +28,22 @@ pub struct Drives {
 impl Default for Drives {
     fn default() -> Self {
         Self { energy: 65.0, curiosity: 50.0, company: 40.0, space: 0.0 }
+    }
+}
+
+impl From<Mood> for Drives {
+    fn from(mood: Mood) -> Self {
+        let [energy, curiosity, company, space] =
+            [mood.energy, mood.curiosity, mood.company, mood.space].map(|value| f32::from(value.min(100)));
+        Self { energy, curiosity, company, space }
+    }
+}
+
+impl From<Drives> for Mood {
+    fn from(drives: Drives) -> Self {
+        let [energy, curiosity, company, space] =
+            [drives.energy, drives.curiosity, drives.company, drives.space].map(|value| value.round() as u8);
+        Self { energy, curiosity, company, space }
     }
 }
 
@@ -114,6 +130,8 @@ const FRESH: Duration = Duration::from_secs(90);
 pub struct Mind {
     pub traits: Traits,
     pub drives: Drives,
+    /// Nobody could say how it feels, so `drives` began as a guess.
+    guessed: bool,
     habits: Vec<Habit>,
     activity: Activity,
     side: f32,
@@ -133,6 +151,7 @@ impl Mind {
         let mut mind = Self {
             traits: Traits::of(mascot, nature),
             drives: Drives::default(),
+            guessed: true,
             habits: habits(mascot, nature),
             activity: Activity::Daydream,
             side: 0.0,
@@ -147,6 +166,12 @@ impl Mind {
         mind.begin(Activity::Daydream);
         mind.review_later();
         mind
+    }
+
+    /// This is how it felt at the PC that it comes from.
+    pub(crate) fn recalls(&mut self, mood: Mood) {
+        self.drives = mood.into();
+        self.guessed = false;
     }
 
     /// It has changed a little. What it does and feels goes on.
@@ -362,8 +387,16 @@ impl Mind {
         self.dice.up_to(100.0) < chance * (0.5 + self.traits.neuroticism / 100.0)
     }
 
-    pub(crate) fn is_tired(&mut self) {
-        Drives::add(&mut self.drives.energy, -30.0);
+    /// It has just come home, and had a long day. Unless how it feels is known, that is all there is to go by.
+    pub(crate) fn comes_home(&mut self) {
+        if self.guessed {
+            Drives::add(&mut self.drives.energy, -30.0);
+        }
+    }
+
+    /// Goes for a walk now, if it has not just been for one.
+    pub(crate) fn could_walk(&self, pause: Duration) -> bool {
+        self.since_walk >= steps(pause)
     }
 
     pub(crate) fn meets_someone(&mut self) {

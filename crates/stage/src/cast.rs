@@ -170,6 +170,8 @@ mod tests {
             pin: None,
             thinking: false,
             asleep: false,
+            mood: None,
+            errand: None,
             says: None,
             cue: None,
         }

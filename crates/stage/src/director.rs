@@ -6,7 +6,7 @@ use crate::{
 use anone_behavior::{Act, Activity, Around, Feeling, Heard, MISSED, Mind, Room, Temper, Topic, Touch};
 use anone_core::{
     Entrance, Place, Scene,
-    types::{Deed, Fondness, Habit, Look, Tale, TaleKind},
+    types::{Deed, ErrandDone, Fondness, Habit, Look, Mood, Tale, TaleKind},
 };
 use std::{
     borrow::Cow,
@@ -307,7 +307,11 @@ impl Director {
                 entrances.push((place, cue.entrance));
             }
             // One that nobody has called has no wishes yet.
-            self.room.set(place, actor.filter(|a| !a.asleep).map(|a| (a.mascot_id, &a.nature)));
+            let is_new = self.room.set(place, actor.filter(|a| !a.asleep).map(|a| (a.mascot_id, &a.nature)));
+            if let Some(mood) = actor.and_then(|a| a.mood).filter(|_| is_new) {
+                self.room.recalls(place, mood);
+            }
+            self.room.set_errand(place, actor.and_then(|a| a.errand));
         }
         if changed {
             self.stop_moving();
@@ -509,6 +513,16 @@ impl Director {
     /// What has happened to whom since the last call, as far as it may leave a trace.
     pub fn deeds(&mut self) -> Vec<(uuid::Uuid, Deed)> {
         self.room.deeds()
+    }
+
+    /// How they feel by now, once in a while.
+    pub fn moods(&mut self) -> Vec<(uuid::Uuid, Mood)> {
+        self.room.moods()
+    }
+
+    /// Who has done what it had in mind since the last call, or could not.
+    pub fn errands_done(&mut self) -> Vec<(uuid::Uuid, ErrandDone)> {
+        self.room.errands_done()
     }
 
     fn beat(&mut self, at: Instant, place: Place, motion: &'static str) {
@@ -1067,6 +1081,8 @@ mod tests {
             pin: None,
             thinking: false,
             asleep: false,
+            mood: None,
+            errand: None,
             says: None,
             cue: entrance.map(|entrance| Cue { id: 1, entrance }),
         }

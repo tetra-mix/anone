@@ -26,6 +26,8 @@ enum Input {
     ForgetTurns(Uuid),
     Attend(Uuid),
     Lived(Uuid, Deed),
+    Feels(Uuid, Mood),
+    RanErrand(Uuid, ErrandDone),
     Told(Uuid, TaleKind),
     Stop(oneshot::Sender<()>),
 }
@@ -92,6 +94,16 @@ impl Engine {
         let _ = self.input.send(Input::Lived(mascot, deed)).await;
     }
 
+    /// How a mascot that is here feels by now.
+    pub async fn feels(&self, mascot: Uuid, mood: Mood) {
+        let _ = self.input.send(Input::Feels(mascot, mood)).await;
+    }
+
+    /// A mascot has done what it had in mind, or the other one did not want to.
+    pub async fn ran_errand(&self, mascot: Uuid, errand: ErrandDone) {
+        let _ = self.input.send(Input::RanErrand(mascot, errand)).await;
+    }
+
     /// Hides everything and sends the guest home. Takes a second at most: what the server does not hear now, it finds out
     /// when the leases end.
     pub async fn stop(&self) {
@@ -155,6 +167,8 @@ async fn run(
                 Some(Input::Turn(turn)) => core.turn_changed(turn),
                 Some(Input::ForgetTurns(mascot)) => core.forget_turns(mascot),
                 Some(Input::Lived(mascot, deed)) => core.lived(mascot, deed, clock::now()),
+                Some(Input::Feels(mascot, mood)) => core.feels(mascot, mood, clock::now()),
+                Some(Input::RanErrand(mascot, errand)) => core.ran_errand(mascot, errand, clock::now()),
                 Some(Input::Told(visit, kind)) => core.told(visit, kind),
                 Some(Input::Attend(mascot)) => core.attend(mascot, unix_now()),
                 Some(Input::Stop(done)) => {
@@ -187,8 +201,8 @@ async fn ask(api: &Api, job: Job) -> Result<Answer, Error> {
             Answer::Visit
         }
         Job::Turns { mascot } => Answer::Turns(api.turns(mascot).await?),
-        Job::Lived { mascot, epoch, deeds } => {
-            api.lived(mascot, &Lived { epoch, deeds }).await?;
+        Job::Lived { mascot, epoch, news } => {
+            api.lived(mascot, &news.of(epoch)).await?;
             Answer::Lived
         }
         Job::Told { visit, kind } => {

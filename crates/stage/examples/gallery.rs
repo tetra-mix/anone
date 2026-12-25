@@ -45,6 +45,8 @@ fn drawings() -> BTreeMap<&'static str, String> {
         pin: None,
         thinking: false,
         asleep: false,
+        mood: None,
+        errand: None,
         says: None,
         cue: None,
     };

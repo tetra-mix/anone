@@ -88,6 +88,8 @@ mod tests {
                 pin: None,
                 thinking: false,
                 asleep: false,
+                mood: None,
+                errand: None,
                 says: Some(says),
                 cue: None,
             };

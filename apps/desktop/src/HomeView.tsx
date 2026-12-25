@@ -75,6 +75,11 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
         {/* A code that was used is of no use any more. */}
         <Invites key={state.friends.length} first={!state.friends.length} />
       </Section>
+      {me.remembers !== undefined && (
+        <Section title="会話">
+          <Remembers on={me.remembers} />
+        </Section>
+      )}
       {mine.length > 0 && (
         <Section title={`${me.mascotName}のピン`}>
           {mine.map((memory) => (
@@ -131,15 +136,24 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 }
 
 /** Whether mascots may come at all today. Their owners are not told. */
-export function Rest({ until }: { until: number | null }) {
+export const Rest = ({ until }: { until: number | null }) => (
+  <Switch label="今日はおやすみ" hint="明日まで誰も来ません。友達には伝わりません。" on={until !== null && Date.now() < until} change={host.rest} />
+)
+
+/** Whether mascots recall what this person has said to them before. */
+export const Remembers = ({ on }: { on: boolean }) => (
+  <Switch label="前に話したことを覚えていてもらう" hint="やめても、「前の話」は30日残り、いつでも消せます。" on={on} change={host.remember} />
+)
+
+function Switch({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
   const { busy, error, run } = useAction()
   return (
     <Card>
       <label className="flex min-h-10 items-center gap-2 font-medium">
-        <input type="checkbox" className="size-4 accent-ink" checked={until !== null && Date.now() < until} disabled={busy} onChange={(e) => run(() => host.rest(e.target.checked))} />
-        今日はおやすみ
+        <input type="checkbox" className="size-4 accent-ink" checked={on} disabled={busy} onChange={(e) => run(() => change(e.target.checked))} />
+        {label}
       </label>
-      <p className="text-sm">明日まで誰も来ません。友達には伝わりません。</p>
+      <p className="text-sm">{hint}</p>
       <Problem text={error} />
     </Card>
   )

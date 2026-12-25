@@ -29,6 +29,8 @@ export type Trip = Omit<Visit, 'loose'> & {
   startedAt: number | null
   calledAt: number | null
   endedAt: number | null
+  /** What it had in mind, if it went because of that. Not there on trips from before it had anything in mind. */
+  goalId?: string | null
 }
 
 export type Input =
@@ -138,7 +140,7 @@ export function nextTick(trip: Trip, leaseUntil: number): number | null {
 
 /** What one of the two may know. */
 export function viewFor(party: Party, trip: Trip, loose: boolean): Visit {
-  const { stayMs, hostReady, sourceHidden, startedAt, calledAt, endedAt, hostMascotId, hostMascotName, epochs, ...visit } =
+  const { stayMs, hostReady, sourceHidden, startedAt, calledAt, endedAt, hostMascotId, hostMascotName, epochs, goalId, ...visit } =
     trip
   if (party === 'host') return { ...visit, loose, called: null }
   return {

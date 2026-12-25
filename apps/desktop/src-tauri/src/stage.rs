@@ -292,16 +292,23 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         }
         let mut deeds = stage.deeds();
         let told = stage.told();
+        let (moods, errands) = (stage.moods(), stage.errands_done());
         if let Some(position) = stage.moved() {
             save(app, |saved| saved.place = Some(position));
             deeds.extend(scene.actors.iter().map(|actor| (actor.mascot_id, Deed::Move)));
         }
-        if !(deeds.is_empty() && told.is_empty())
+        if !(deeds.is_empty() && told.is_empty() && moods.is_empty() && errands.is_empty())
             && let Some(engine) = app.state::<App>().engine()
         {
             tauri::async_runtime::spawn(async move {
                 for (mascot, deed) in deeds {
                     engine.lived(mascot, deed).await;
+                }
+                for (mascot, mood) in moods {
+                    engine.feels(mascot, mood).await;
+                }
+                for (mascot, errand) in errands {
+                    engine.ran_errand(mascot, errand).await;
                 }
                 for (visit, kind) in told {
                     engine.told(visit, kind).await;
@@ -375,6 +382,8 @@ mod tests {
             pin: None,
             thinking: false,
             asleep: false,
+            mood: None,
+            errand: None,
             says: None,
             cue: None,
         };

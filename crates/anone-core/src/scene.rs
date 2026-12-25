@@ -1,4 +1,4 @@
-use crate::types::{Bond, Called, Fondness, Look, Nature, Pin, Tale};
+use crate::types::{Bond, Called, Errand, Fondness, Look, Mood, Nature, Pin, Tale};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -52,6 +52,11 @@ pub struct Actor {
     pub asleep: bool,
     pub says: Option<Says>,
     pub cue: Option<Cue>,
+    /// How it felt when it got here. None when nobody knows.
+    pub mood: Option<Mood>,
+    /// What it would like to do now. Nobody at the PC is told.
+    #[serde(skip)]
+    pub errand: Option<Errand>,
 }
 
 /// The latest answer to the person at this PC, if it came while the app ran.

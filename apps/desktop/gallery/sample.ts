@@ -9,7 +9,7 @@ const nature = {
   shifts: { extraversion: 0, openness: 0, agreeableness: 0, neuroticism: 0, conscientiousness: 0 },
   habits: [],
 }
-const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null, nature, fondness: 'plain' as const, loose: false, restUntil: null }
+const me = { userId: id(1), name: 'レン', mascotId: id(2), mascotName: 'ポポ', look: null, nature, fondness: 'plain' as const, loose: false, restUntil: null, remembers: true }
 export const aki: Friend = { userId: id(3), name: 'アキ', mascotId: id(4), mascotName: 'ミモ', receive: 'auto', note: null }
 
 /** ミモ is with me. */

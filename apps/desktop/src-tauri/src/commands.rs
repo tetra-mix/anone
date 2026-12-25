@@ -59,6 +59,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         give_pin,
         say,
         clear_turns,
+        remember,
         draft,
         set_draft,
         say_to_all,
@@ -238,6 +239,11 @@ async fn give_pin(app: State<'_, App>, mascot: Uuid, visit: Uuid, pin: Pin) -> A
 #[tauri::command]
 async fn say(app: State<'_, App>, mascot: Uuid, text: String) -> Answer {
     engine(&app)?.say(mascot, text).await.map(drop).map_err(code)
+}
+
+#[tauri::command]
+async fn remember(app: State<'_, App>, on: bool) -> Answer {
+    change(&app, async |api| api.remember(on).await).await
 }
 
 #[tauri::command]
