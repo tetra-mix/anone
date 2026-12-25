@@ -13,7 +13,7 @@ use uuid::Uuid;
 /// The mascot is hidden this much before the server thinks that the lease has ended.
 const MARGIN: Duration = Duration::from_millis(500);
 const RETRY: Duration = Duration::from_secs(3);
-const UNANSWERED: &str = "ごめん、いまは返事ができないみたい。";
+const UNANSWERED: &str = "ごめん、返事できないみたい";
 const MAX_TURNS: usize = 50;
 
 /// Something to ask the server. The driver runs it and brings back the answer.
@@ -73,6 +73,9 @@ pub struct Core {
     turns: HashMap<Uuid, Vec<Turn>>,
     /// The last turn of each mascot that was answered while the app ran.
     heard: HashMap<Uuid, Uuid>,
+    /// What a guest says that its owner gave it to say, and the visit for which it has done so. It does it once.
+    note: Option<(Uuid, Says)>,
+    told: Option<Uuid>,
     cues: HashMap<Uuid, Cue>,
     cues_given: u64,
     /// The own mascot was out while this app ran, so its return is worth a gesture.
@@ -104,6 +107,7 @@ impl Core {
             return;
         }
         self.heard.insert(turn.mascot_id, turn.id);
+        self.note = None;
         let turns = self.turns.entry(turn.mascot_id).or_default();
         match turns.iter_mut().find(|t| t.id == turn.id) {
             // Answers only grow. An older one came late.
@@ -121,7 +125,18 @@ impl Core {
 
     pub fn forget_turns(&mut self, mascot: Uuid) {
         self.heard.remove(&mascot);
+        self.note = None;
         self.turns.insert(mascot, Vec::new());
+    }
+
+    /// The person turns to a mascot at `now`, in Unix milliseconds. Then a guest says what it was given to say.
+    pub fn attend(&mut self, mascot: Uuid, now: i64) {
+        let Some(visit) = self.guest().filter(|v| v.mascot_id == mascot && self.told != Some(v.id)) else { return };
+        let Some(note) = &visit.note else { return };
+        let text = format!("{}から「{note}」", visit.owner_name);
+        let says = Says { turn: visit.id, text, done: true, at: now };
+        self.told = Some(visit.id);
+        self.note = Some((mascot, says));
     }
 
     pub fn epoch(&self, mascot: Uuid) -> Option<u64> {
@@ -290,6 +305,9 @@ impl Core {
         let Some(state) = &self.state else { return Scene::default() };
         let me = &state.me;
         let says = |mascot| {
+            if let Some((_, says)) = self.note.as_ref().filter(|(teller, _)| *teller == mascot) {
+                return Some(says.clone());
+            }
             let id = self.heard.get(&mascot)?;
             let turn = self.turns.get(&mascot)?.iter().find(|turn| turn.id == *id)?;
             let failed = turn.status == TurnStatus::Failed;
@@ -549,6 +567,20 @@ mod tests {
         assert_eq!((says.text.as_str(), says.done), ("うん、聞いてるよ。", true));
         core.forget_turns(state().me.mascot_id);
         assert_eq!(core.scene().actors[0].says, None);
+    }
+
+    #[test]
+    fn a_guest_says_its_note_once() {
+        let mut core = Core::default();
+        run(&mut core, &state(), at(0));
+        let says = |core: &Core| core.scene().actors[1].says.clone().map(|says| says.text);
+        assert_eq!(says(&core), None, "nobody has asked yet");
+        let guest = state().visits[0].mascot_id;
+        core.attend(guest, 1);
+        assert_eq!(says(&core).as_deref(), Some("アキから「紙飛行機の続き、気になってるんだって」"));
+        core.forget_turns(guest);
+        core.attend(guest, 2);
+        assert_eq!(says(&core), None);
     }
 
     #[test]

@@ -6,28 +6,36 @@ import { Button, Field, PIN_NAMES, PinIcon, Problem, useLeft } from './ui.tsx'
 export function HomeView() {
   const snapshot = useHost('snapshot', host.snapshot)
   if (!snapshot) return <Page>{null}</Page>
-  if (snapshot.outdated) return <Page>新しい版のアプリが必要です。更新してから開いてください。</Page>
+  if (snapshot.outdated) return <Page>アプリを更新してください</Page>
   if (snapshot.rejected) return <Rejected />
   if (!snapshot.signedIn) return <Join />
-  if (!snapshot.state) return <Page>{snapshot.online ? '家を開いています…' : 'サーバーにつながるのを待っています…'}</Page>
+  if (!snapshot.state) return <Page>{snapshot.online ? '開いています…' : 'つながるのを待っています…'}</Page>
   return <House snapshot={snapshot} state={snapshot.state} />
 }
 
-const Page = ({ children }: { children: React.ReactNode }) => (
+const Page = ({ title, aside, children }: { title?: string; aside?: string | false; children: React.ReactNode }) => (
   <main className="h-full overflow-y-auto bg-paper">
+    {title && (
+      <header className="flex items-baseline justify-between gap-4 bg-own px-8 py-6 text-on-own">
+        <h1 className="truncate text-3xl font-bold">{title}</h1>
+        {aside && <span className="shrink-0 text-sm font-bold">{aside}</span>}
+      </header>
+    )}
     <div className="mx-auto max-w-xl space-y-8 p-8">{children}</div>
   </main>
 )
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="space-y-3">
-    <h2 className="font-medium">{title}</h2>
+    <h2 className="text-lg font-bold">{title}</h2>
     {children}
   </section>
 )
 
-const Card = ({ children }: { children: React.ReactNode }) => (
-  <div className="space-y-3 rounded-2xl border border-line bg-card p-4">{children}</div>
+const TONES = { own: 'bg-own text-on-own', guest: 'bg-guest text-on-guest', plain: 'border-2 border-ink' }
+
+const Card = ({ tone = 'plain', children }: { tone?: keyof typeof TONES; children: React.ReactNode }) => (
+  <div className={`space-y-3 rounded-2xl p-4 ${TONES[tone]}`}>{children}</div>
 )
 
 function Join() {
@@ -36,11 +44,7 @@ function Join() {
   const [code, setCode] = useState('')
   const { busy, error, run } = useAction()
   return (
-    <Page>
-      <header>
-        <h1 className="text-2xl font-medium">はじめまして</h1>
-        <p className="mt-2 text-soft">一緒に暮らす子に、名前をつけてください。</p>
-      </header>
+    <Page title="はじめまして">
       <form
         className="space-y-5"
         onSubmit={(e) => {
@@ -51,7 +55,7 @@ function Join() {
         <Field label="この子の名前" required maxLength={24} value={mascotName} onChange={(e) => setMascotName(e.target.value)} />
         <Field
           label="あなたの名前"
-          hint="友達に見える名前です。"
+          hint="友達に見えます"
           required
           maxLength={24}
           value={name}
@@ -59,7 +63,7 @@ function Join() {
         />
         <Field
           label="招待コード"
-          hint="友達からもらったコードなら、始めたときに友達になります。"
+          hint="くれた人と友達になります"
           required
           maxLength={200}
           autoComplete="off"
@@ -68,7 +72,7 @@ function Join() {
         />
         <Problem text={error} />
         <Button primary type="submit" disabled={busy}>
-          一緒に暮らしはじめる
+          はじめる
         </Button>
       </form>
     </Page>
@@ -79,10 +83,10 @@ function Rejected() {
   const { busy, error, run } = useAction()
   return (
     <Page>
-      <p>このPCの登録がサーバーに見つかりません。</p>
+      <p>登録が見つかりません</p>
       <Problem text={error} />
       <Button disabled={busy} onClick={() => run(host.signOut)}>
-        登録を消して、はじめからやり直す
+        はじめからやり直す
       </Button>
     </Page>
   )
@@ -93,13 +97,9 @@ function House({ snapshot, state }: { snapshot: Snapshot; state: State }) {
   const open = state.visits.filter((v) => v.state !== 'closed')
   const mine = state.memories.filter((m) => m.ownerId === me.userId)
   return (
-    <Page>
-      <header className="flex items-center justify-between gap-4">
-        <h1 className="truncate text-2xl font-medium">{me.name}の家</h1>
-        {!snapshot.online && <span className="text-sm text-soft">再接続中</span>}
-      </header>
+    <Page title={`${me.name}の家`} aside={!snapshot.online && 'つなぎ直しています'}>
       {!snapshot.saved && (
-        <Problem text="このPCでは登録を保管できませんでした。アプリを閉じると、この子とのつながりが消えます。" />
+        <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
       {open.length > 0 && (
         <Section title="おでかけと来客">
@@ -116,7 +116,7 @@ function House({ snapshot, state }: { snapshot: Snapshot; state: State }) {
         <Invites key={state.friends.length} first={!state.friends.length} />
       </Section>
       {mine.length > 0 && (
-        <Section title={`${me.mascotName}がもらったピン`}>
+        <Section title={`${me.mascotName}のピン`}>
           {mine.map((memory) => (
             <PinCard key={memory.visitId} memory={memory} />
           ))}
@@ -138,20 +138,23 @@ function VisitCard({ visit, state }: { visit: Visit; state: State }) {
   const text = {
     requested: undecided
       ? isOwner
-        ? `${visit.hostName}が、${who}を${visit.minutes}分うちに招きたいそうです。`
-        : `${who}が、${visit.minutes}分遊びに来たいそうです。`
+        ? `${visit.hostName}が${who}を呼んでいます（${visit.minutes}分）`
+        : `${who}が来たがっています（${visit.minutes}分）`
       : isOwner
-        ? `${who}は、${visit.hostName}の都合がつくのを家で待っています。（${left}）`
-        : `${who}が来るのを待っています。（${left}）`,
-    preparing: `${who}が移動しています。`,
-    active: isOwner ? `${who}は${visit.hostName}のところにいます。（${left}）` : `${who}が遊びに来ています。（${left}）`,
-    returning: `${who}が帰っています。`,
+        ? `${who}は${visit.hostName}の返事を待っています`
+        : `${who}を待っています`,
+    preparing: `${who}が移動中です`,
+    active: isOwner ? `${who}は${visit.hostName}のところ` : `${who}が来ています`,
+    returning: `${who}が帰り道です`,
     closed: '',
   }[visit.state]
 
   return (
-    <Card>
-      <p>{text}</p>
+    <Card tone={isOwner ? 'own' : 'guest'}>
+      <p className="font-bold">
+        {text}
+        {(visit.state === 'active' || (visit.state === 'requested' && !undecided)) && <span className="ml-3 text-sm">{left}</span>}
+      </p>
       <div className="flex flex-wrap gap-2">
         {visit.state === 'requested' && undecided && (
           <>
@@ -159,18 +162,18 @@ function VisitCard({ visit, state }: { visit: Visit; state: State }) {
               いいよ
             </Button>
             <Button disabled={busy} onClick={() => act('decline')}>
-              今回はやめておく
+              今回はなし
             </Button>
           </>
         )}
         {visit.state === 'requested' && startedHere && (
           <Button disabled={busy} onClick={() => act('cancel')}>
-            とりやめる
+            やめる
           </Button>
         )}
         {visit.state === 'active' && (
           <Button disabled={busy} onClick={() => act(isOwner ? 'recall' : 'dismiss')}>
-            {isOwner ? '呼び戻す' : 'そろそろ帰してあげる'}
+            {isOwner ? '呼び戻す' : '帰す'}
           </Button>
         )}
       </div>
@@ -180,9 +183,9 @@ function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 }
 
 const RECEIVE: Record<ReceiveMode, string> = {
-  ask: '毎回たずねる',
-  auto: 'いつでもどうぞ',
-  deny: '今は来てほしくない',
+  ask: '毎回きく',
+  auto: 'いつでも',
+  deny: 'いまはだめ',
 }
 
 function FriendCard({ friend, state }: { friend: Friend; state: State }) {
@@ -195,16 +198,15 @@ function FriendCard({ friend, state }: { friend: Friend; state: State }) {
   const toggle = (next: typeof form) => setForm(form === next ? null : next)
   return (
     <Card>
-      <h3 className="font-medium">
-        {friend.name}
-        <span className="ml-2 text-sm font-normal text-soft">と{friend.mascotName}</span>
+      <h3 className="-m-4 mb-4 rounded-t-[14px] bg-guest px-4 py-2.5 font-bold text-on-guest">
+        {friend.name}と{friend.mascotName}
       </h3>
       <div className="flex flex-wrap gap-2">
         <Button aria-expanded={form === 'send'} disabled={going} onClick={() => toggle('send')}>
-          {me.mascotName}を遊びに行かせる
+          {me.mascotName}が行く
         </Button>
         <Button aria-expanded={form === 'invite'} disabled={coming} onClick={() => toggle('invite')}>
-          {friend.mascotName}をうちに招く
+          {friend.mascotName}を呼ぶ
         </Button>
       </div>
       {form === 'send' && <VisitForm friend={friend} mascot={me.mascotId} hostId={friend.userId} withNote done={() => setForm(null)} />}
@@ -214,7 +216,7 @@ function FriendCard({ friend, state }: { friend: Friend; state: State }) {
         <select
           value={friend.receive}
           disabled={busy}
-          className="min-h-11 rounded-xl border border-line bg-card px-2"
+          className="min-h-11 rounded-xl border-2 border-ink bg-paper px-2"
           onChange={(e) => run(() => host.setReceive(friend.userId, e.target.value as ReceiveMode))}
         >
           {Object.entries(RECEIVE).map(([mode, label]) => (
@@ -227,7 +229,7 @@ function FriendCard({ friend, state }: { friend: Friend; state: State }) {
       {form === 'leave' ? (
         <div className="space-y-2">
           <p className="text-sm">
-            二人のあいだのピンも、両方から消えます。元には戻せません。{friend.name}には通知しません。
+            もらったピンも、あげたピンも消えます。元に戻せません。相手に通知は行きません。
           </p>
           <div className="flex gap-2">
             <Button disabled={busy} onClick={() => run(() => host.unfriend(friend.userId))}>
@@ -237,7 +239,7 @@ function FriendCard({ friend, state }: { friend: Friend; state: State }) {
           </div>
         </div>
       ) : (
-        <button type="button" className="text-xs text-soft underline" onClick={() => setForm('leave')}>
+        <button type="button" className="text-xs font-bold underline" onClick={() => setForm('leave')}>
           友達をやめる…
         </button>
       )}
@@ -260,7 +262,7 @@ function VisitForm({ friend, mascot, hostId, withNote, done }: VisitFormProps) {
   const { busy, error, run } = useAction()
   return (
     <form
-      className="space-y-3 rounded-xl border border-line p-3"
+      className="space-y-3"
       onSubmit={async (e) => {
         e.preventDefault()
         if (await run(() => host.requestVisit(mascot, hostId, minutes, note.trim() || null))) done()
@@ -277,8 +279,8 @@ function VisitForm({ friend, mascot, hostId, withNote, done }: VisitFormProps) {
       </fieldset>
       {withNote && (
         <Field
-          label="預ける一言（なくてもよい）"
-          hint={`この文のまま、${friend.name}に見えます。`}
+          label="ひとこと（なくてもOK）"
+          hint={`${friend.name}にそのまま伝わります`}
           maxLength={160}
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -286,7 +288,7 @@ function VisitForm({ friend, mascot, hostId, withNote, done }: VisitFormProps) {
       )}
       <Problem text={error} />
       <Button primary type="submit" disabled={busy}>
-        {withNote ? 'たずねてみる' : '声をかける'}
+        {withNote ? '行っていい？' : 'おいでよ'}
       </Button>
     </form>
   )
@@ -299,11 +301,11 @@ function Invites({ first }: { first: boolean }) {
   const redeem = useAction()
   return (
     <Card>
-      <h3 className="font-medium">{first ? '最初の友達を招待する' : '友達を増やす'}</h3>
+      <h3 className="font-bold">{first ? '友達を呼ぼう' : '友達を増やす'}</h3>
       {mine ? (
         <div className="space-y-1">
-          <Field label="このコードを友達に渡してください" readOnly value={mine} onFocus={(e) => e.target.select()} />
-          <p className="text-xs text-soft">1人だけ、24時間使えます。</p>
+          <Field label="友達に渡すコード" readOnly value={mine} onFocus={(e) => e.target.select()} />
+          <p className="text-xs">1人だけ、24時間</p>
         </div>
       ) : (
         <Button disabled={make.busy} onClick={() => make.run(async () => setMine((await host.createInvite()).code))}>
@@ -335,11 +337,11 @@ function PinCard({ memory }: { memory: Memory }) {
       <div className="flex items-center gap-3">
         <PinIcon pin={memory.pin} size={36} />
         <div className="flex-1">
-          <p>
-            {memory.giverName}が選んだ{PIN_NAMES[memory.pin]}
+          <p className="font-bold">
+            {memory.giverName}の{PIN_NAMES[memory.pin]}
           </p>
-          <p className="text-xs text-soft">
-            {new Date(memory.at).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })}、{memory.mascotName}が持って帰りました
+          <p className="text-xs">
+            {new Date(memory.at).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })}
           </p>
         </div>
         <Button disabled={busy} onClick={() => run(() => host.setWorn(memory.visitId, !memory.worn))}>

@@ -28,9 +28,9 @@ export function BubbleView() {
     <div ref={box} className={`bubble bubble-${tail?.side ?? 'right'}`} style={{ '--at': `${tail?.at ?? 0}px` } as React.CSSProperties}>
       {snapshot && mascotId && (
         <>
-          {visit && here && <Visiting key={visit.id} visit={visit} />}
-          {here && !visit && <Once id="own">ここでの話は、友達には届きません。</Once>}
           <Writing key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online} />
+          {here && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
+          {here && <Once id={mascotId}>{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</Once>}
           <p className="sr-only" aria-live="polite">
             {snapshot.turns[mascotId]?.findLast((turn) => turn.status !== 'pending')?.answer}
           </p>
@@ -61,57 +61,49 @@ function useFittingWindow() {
   return box
 }
 
-/** Said the first time only. It can be read again in the history. */
+/** Said the first time only. The history says it always. */
 function Once({ id, children }: { id: string; children: React.ReactNode }) {
   const key = `explained:${id}`
   const [isNew] = useState(() => !localStorage.getItem(key))
   useEffect(() => localStorage.setItem(key, '1'), [key])
-  return isNew && <p className="mb-1.5 text-xs text-soft">{children}</p>
+  return isNew && <p className="mt-1.5 text-xs">{children}</p>
 }
 
-function Visiting({ visit }: { visit: Visit }) {
+function Pins({ visit }: { visit: Visit }) {
   const { busy, error, run } = useAction()
   return (
     <>
-      <Once id={visit.mascotId}>
-        この話は、あなたと{visit.mascotName}だけのものです。{visit.ownerName}に届くのは、あなたが選んだピンだけです。
-      </Once>
-      {visit.note && (
-        <Once id={visit.id}>
-          {visit.ownerName}から預かった一言「{visit.note}」
-        </Once>
-      )}
-      {!visit.pin && (
-        <div role="group" aria-label={`ピンを1つ選んで、${visit.ownerName}に見せる`} className="mb-1 flex items-center gap-1">
-          {PINS.map((pin) => (
-            <button
-              key={pin}
-              type="button"
-              disabled={busy}
-              title={`${PIN_NAMES[pin]}を持たせて、${visit.ownerName}に見せる`}
-              aria-label={PIN_NAMES[pin]}
-              className="rounded-full p-1 hover:bg-line disabled:opacity-50"
-              onClick={() => run(() => host.givePin(visit.mascotId, visit.id, pin))}
-            >
-              <PinIcon pin={pin} size={22} />
-            </button>
-          ))}
-          <span className="ml-1 text-xs text-soft">おみやげに1つ</span>
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="mb-1 text-xs">
-          {error}
-        </p>
-      )}
+      <div role="group" aria-label={`${visit.ownerName}へのおみやげ`} className="mt-2 flex items-center gap-1.5">
+        <span className="mr-0.5 text-xs">おみやげ</span>
+        {PINS.map((pin) => (
+          <button
+            key={pin}
+            type="button"
+            disabled={busy}
+            title={PIN_NAMES[pin]}
+            className="rounded-full transition-transform hover:scale-115 disabled:opacity-50"
+            onClick={() => run(() => host.givePin(visit.mascotId, visit.id, pin))}
+          >
+            <PinIcon pin={pin} />
+          </button>
+        ))}
+      </div>
+      <Alert text={error} />
     </>
   )
 }
 
+const Alert = ({ text }: { text: string | null }) =>
+  text && (
+    <p role="alert" className="mt-1.5 text-xs">
+      {text}
+    </p>
+  )
+
 function Writing({ mascotId, name, here, online }: { mascotId: string; name: string; here: boolean; online: boolean }) {
   const [text, setText] = useDraft(mascotId)
   const { busy, error, run } = useAction()
-  const waits = !here ? 'いまはここにいません。' : !online ? '居場所を確認しています。' : null
+  const waits = !here ? 'いまは留守です' : !online ? 'つなぎ直しています' : null
   const send = async () => {
     const said = text.trim()
     if (!said || waits) return
@@ -119,11 +111,7 @@ function Writing({ mascotId, name, here, online }: { mascotId: string; name: str
   }
   return (
     <>
-      {(waits ?? error) && (
-        <p role="alert" className="mb-1 text-xs">
-          {waits ?? error}
-        </p>
-      )}
+      <div className="flex items-start gap-2">
       <textarea
         autoFocus
         rows={1}
@@ -132,7 +120,7 @@ function Writing({ mascotId, name, here, online }: { mascotId: string; name: str
         readOnly={busy}
         aria-label={`${name}に話しかける。Enterで送る`}
         placeholder={`${name}に話しかける`}
-        className="field-sizing-content block max-h-28 w-full resize-none bg-transparent outline-0!"
+        className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent outline-0! placeholder:text-on-me/70"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           // WebKit ends the composition before the Enter that did it, and marks that key with 229.
@@ -141,9 +129,13 @@ function Writing({ mascotId, name, here, online }: { mascotId: string; name: str
           void send()
         }}
       />
-      <button type="button" className="mt-1 ml-auto block text-xs text-soft underline" onClick={() => void host.openHistory()}>
-        前の話
-      </button>
+        <button type="button" title="前の話" aria-label="前の話" className="shrink-0" onClick={() => void host.openHistory()}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 7.5V12l3 2M4 5v4h4M4.5 9a8.5 8.5 0 1 1-1 4" />
+          </svg>
+        </button>
+      </div>
+      <Alert text={waits ?? error} />
     </>
   )
 }

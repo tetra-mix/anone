@@ -1,4 +1,4 @@
-import type { Turn, Visit } from '@anone/contracts'
+import type { Turn } from '@anone/contracts'
 import { useLayoutEffect, useRef } from 'react'
 import { host, useAction, useHost } from './host.ts'
 import { PinIcon, Problem, useEscape } from './ui.tsx'
@@ -18,22 +18,29 @@ export function HistoryView() {
   const worn = isOwn && state.memories.find((m) => m.ownerId === state.me.userId && m.worn)
   const turns = snapshot.turns[mascotId] ?? []
   const name = isOwn ? state.me.mascotName : visit?.mascotName
-  if (!snapshot.here.includes(mascotId) || !name) return <p className="h-full bg-paper p-4">いまはここにいません。</p>
+  if (!snapshot.here.includes(mascotId) || !name) return <p className="h-full bg-paper p-4">いまは留守です</p>
+  const tone = isOwn ? 'bg-own text-on-own' : 'bg-guest text-on-guest'
   return (
     <main className="flex h-full flex-col bg-paper">
-      <h1 className="border-b border-line px-4 py-3 text-sm font-medium">{name}とあなたの話</h1>
+      <h1 className={`px-4 py-3 font-bold ${tone}`}>{name}との話</h1>
       <Lines
         turns={turns}
+        tone={tone}
         opening={
           <>
-            {visit ? <Opening visit={visit} /> : <p className="text-xs text-soft">ここでの会話は、友達には届きません。</p>}
-            {worn && (
-              <p className="flex w-fit items-center gap-2 rounded-[18px] bg-card px-4 py-2">
-                <PinIcon pin={worn.pin} />
-                {worn.giverName}が選んでくれたよ
+            <p className="text-xs">{visit ? `${visit.ownerName}に届くのはピンだけ` : '友達には届きません'}</p>
+            {visit?.note && (
+              <p className={`w-fit max-w-[85%] rounded-2xl px-4 py-2 font-bold ${tone}`}>
+                {visit.ownerName}から「{visit.note}」
               </p>
             )}
-            {turns.length > 0 ? <Clear mascotId={mascotId} /> : <p className="text-sm text-soft">まだ何も話していません。</p>}
+            {worn && (
+              <p className="flex items-center gap-2 text-sm font-bold">
+                <PinIcon pin={worn.pin} />
+                {worn.giverName}にもらった
+              </p>
+            )}
+            {turns.length > 0 ? <Clear mascotId={mascotId} /> : <p className="text-sm">まだ話していません</p>}
           </>
         }
       />
@@ -41,35 +48,19 @@ export function HistoryView() {
   )
 }
 
-function Opening({ visit }: { visit: Visit }) {
-  return (
-    <>
-      <p className="rounded-xl border border-line px-3 py-2 text-xs text-soft">
-        この会話はあなたと{visit.mascotName}だけのものです。{visit.ownerName}に届くのは、あなたが選んだピンだけです。
-      </p>
-      {visit.note && (
-        <div>
-          <p className="text-xs text-soft">{visit.ownerName}から預かった一言</p>
-          <p className="mt-1 w-fit rounded-[18px] bg-card px-4 py-2">「{visit.note}」</p>
-        </div>
-      )}
-    </>
-  )
-}
-
 function Clear({ mascotId }: { mascotId: string }) {
   const { busy, error, run } = useAction()
   return (
     <>
-      <button type="button" className="text-xs text-soft underline" disabled={busy} onClick={() => run(() => host.clearTurns(mascotId))}>
-        ここまでの会話を消す
+      <button type="button" className="text-xs font-bold underline" disabled={busy} onClick={() => run(() => host.clearTurns(mascotId))}>
+        全部消す
       </button>
       <Problem text={error} />
     </>
   )
 }
 
-function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) {
+function Lines({ turns, tone, opening }: { turns: Turn[]; tone: string; opening: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
   // Someone who scrolled up is reading. The new line waits below.
@@ -87,14 +78,14 @@ function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) 
       {opening}
       {turns.map((turn) => (
         <div key={turn.id} className="space-y-2">
-          <p className="ml-auto w-fit max-w-[85%] rounded-[18px] bg-leaf px-4 py-2 break-words whitespace-pre-wrap text-on-leaf">
+          <p className="ml-auto w-fit max-w-[85%] rounded-2xl bg-me px-4 py-2 font-bold break-words whitespace-pre-wrap text-on-me">
             {turn.prompt}
           </p>
           <p
             aria-live={turn.status === 'pending' ? 'off' : 'polite'}
-            className="w-fit max-w-[85%] rounded-[18px] bg-card px-4 py-2 break-words whitespace-pre-wrap"
+            className={`w-fit max-w-[85%] rounded-2xl px-4 py-2 font-bold break-words whitespace-pre-wrap ${tone}`}
           >
-            {turn.status === 'failed' ? <span className="text-soft">返事ができませんでした。</span> : turn.answer || '…'}
+            {turn.status === 'failed' ? '返事できなかった…' : turn.answer || '…'}
           </p>
         </div>
       ))}

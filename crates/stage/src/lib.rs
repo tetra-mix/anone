@@ -14,6 +14,7 @@ mod lines;
 mod overlay;
 mod speech;
 mod stage;
+mod theme;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod trip;
 #[cfg_attr(target_os = "linux", path = "window/linux.rs")]

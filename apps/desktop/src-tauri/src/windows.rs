@@ -35,6 +35,9 @@ pub fn open_bubble(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
     *app.state::<App>().chat_with.lock().unwrap() = Some(mascot);
     stage::heed(app, Some(mascot));
     stage::set_writing(app, true);
+    if let Some(engine) = app.state::<App>().engine() {
+        tauri::async_runtime::spawn(async move { engine.attend(mascot).await });
+    }
     app.emit("chat", mascot)?;
     if let Some(window) = app.get_webview_window("bubble") {
         place_bubble(app);

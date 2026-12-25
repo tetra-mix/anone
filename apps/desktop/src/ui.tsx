@@ -2,11 +2,11 @@ import type { Pin } from '@anone/contracts'
 import { type ComponentProps, useEffect, useState } from 'react'
 
 export function Button({ primary, className = '', ...props }: ComponentProps<'button'> & { primary?: boolean }) {
-  const look = primary ? 'bg-leaf text-on-leaf border-transparent' : 'bg-card text-ink border-line hover:border-soft'
+  const look = primary ? 'bg-ink text-paper hover:bg-own hover:text-on-own' : 'bg-paper text-ink hover:bg-ink hover:text-paper'
   return (
     <button
       type="button"
-      className={`min-h-11 rounded-xl border px-4 text-sm font-medium transition-colors disabled:opacity-50 ${look} ${className}`}
+      className={`min-h-11 rounded-full border-2 border-ink px-5 text-sm font-bold transition-colors disabled:opacity-50 ${look} ${className}`}
       {...props}
     />
   )
@@ -15,19 +15,19 @@ export function Button({ primary, className = '', ...props }: ComponentProps<'bu
 export function Field({ label, hint, ...props }: ComponentProps<'input'> & { label: string; hint?: string }) {
   return (
     <label className="block">
-      <span className="text-sm font-medium">{label}</span>
+      <span className="text-sm font-bold">{label}</span>
       <input
-        className="mt-1 block min-h-11 w-full rounded-xl border border-line bg-card px-3 placeholder:text-soft/70"
+        className="mt-1 block min-h-11 w-full rounded-xl border-2 border-ink bg-paper px-3"
         {...props}
       />
-      {hint && <span className="mt-1 block text-xs text-soft">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs">{hint}</span>}
     </label>
   )
 }
 
 export const Problem = ({ text }: { text: string | null }) =>
   text && (
-    <p role="alert" className="rounded-xl border border-line bg-card px-3 py-2 text-sm">
+    <p role="alert" className="rounded-xl bg-gift px-3 py-2 text-sm font-bold text-on-gift">
       {text}
     </p>
   )
@@ -39,16 +39,33 @@ export const PIN_NAMES: Record<Pin, string> = {
   coffee: 'コーヒー',
 }
 
+/** The same shapes as in crates/stage. They are filled, and lines are in the color of what is around them. */
 const PIN_SHAPES: Record<Pin, React.ReactNode> = {
-  'paper-plane': <path d="M4 12 20 5l-5 14-3.5-5.5L4 12Zm7.5 1.5L20 5" fill="#fff" stroke="#3f6fa8" />,
-  star: <path d="m12 4 2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8L7 19l1.1-5.5L4 9.7 9.6 9 12 4Z" fill="#f6c945" stroke="#a97908" />,
-  leaf: <path d="M5 19C4 10 10 5 20 4c0 10-5 16-13 14m-2 1 9-9" fill="#8fce8a" stroke="#2f6b3a" />,
-  coffee: <path d="M5 8h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V8Zm11 2h1.5a2 2 0 0 1 0 5H16" fill="#c98d5f" stroke="#6b4021" />,
+  'paper-plane': (
+    <>
+      <path d="M4 12 20 5l-5 14-3.5-5.5L4 12Z" stroke="none" />
+      <path d="M11.5 13.5 20 5" />
+    </>
+  ),
+  star: <path d="m12 4 2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8L7 19l1.1-5.5L4 9.7 9.6 9 12 4Z" stroke="none" />,
+  leaf: (
+    <>
+      <path d="M5 19C4 10 10 5 20 4c0 10-5 16-15 15Z" stroke="none" />
+      <path d="m4 20 10-10" />
+    </>
+  ),
+  coffee: (
+    <>
+      <path d="M14 9h3.5a2.8 2.8 0 0 1 0 5.6H14V13h3a1.2 1.2 0 0 0 0-2.4h-3Z" stroke="none" />
+      <path d="M5 7.5h10.5V14a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4Z" stroke="none" />
+    </>
+  ),
 }
 
 export const PinIcon = ({ pin, size = 28 }: { pin: Pin; size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" strokeWidth="1.5" strokeLinejoin="round" role="img" aria-label={PIN_NAMES[pin]}>
-    {PIN_SHAPES[pin]}
+  <svg width={size} height={size} viewBox="-3 -3 30 30" strokeWidth="1.5" strokeLinejoin="round" role="img" aria-label={PIN_NAMES[pin]}>
+    <circle cx="12" cy="12" r="15" className="fill-gift" />
+    <g className="fill-on-gift stroke-gift">{PIN_SHAPES[pin]}</g>
   </svg>
 )
 
