@@ -1,6 +1,11 @@
-use anone_core::{Scene, Stage};
+//! Connects the window with the mascots to the rest of the app. The window is on the main thread; everything else tells it
+//! what to show from wherever it is.
+
+use anone_core::{Place, Scene};
+use anone_stage::{Event, Frame, Options, Stage, Target};
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::RefCell,
     path::PathBuf,
     sync::{
         Mutex,
@@ -8,39 +13,39 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+use tauri::{AppHandle, Manager};
+use tokio::{
+    sync::{Notify, mpsc, oneshot},
+    time::sleep,
 };
-use tokio::sync::Notify;
+use uuid::Uuid;
 
-use crate::App;
+use crate::{App, menu, windows};
 
-const SIZE: LogicalSize<f64> = LogicalSize::new(330.0, 230.0);
-/// How often the pointer is looked for. The window cannot tell, because it lets the pointer through.
-const LOOK_EVERY: Duration = Duration::from_millis(80);
+thread_local! {
+    /// Only on the main thread.
+    static STAGE: RefCell<Option<Stage>> = const { RefCell::new(None) };
+}
 
 #[derive(Default)]
 pub struct Shared {
-    pub scene: Mutex<Scene>,
-    /// x, y, width and height of what takes clicks, in logical pixels of the window.
-    pub hits: Mutex<Vec<[f64; 4]>>,
+    scene: Mutex<Scene>,
     put_away: AtomicBool,
-    /// Whether Ambit draws the mascots, and not the web view.
-    pub native: AtomicBool,
-    /// Wakes who draws natively.
-    pub changed: Notify,
-    /// Where the person wants the window.
-    position: Mutex<Option<PhysicalPosition<i32>>>,
+    changed: Notify,
+    around: Mutex<Option<Around>>,
 }
 
-impl Shared {
-    pub fn is_visible(&self) -> bool {
-        *self.scene.lock().unwrap() != Scene::default() && !self.put_away.load(Ordering::Relaxed)
-    }
+/// Where the window is, for what opens next to it.
+#[derive(Clone, Copy)]
+pub struct Around {
+    pub window: Frame,
+    /// What is free on the same screen.
+    pub area: Frame,
+    /// How much of a [`Frame`] a logical pixel is.
+    pub units: f64,
 }
 
-/// A transparent window with a web view, and with the feature `native` the picture of Ambit behind it. Both are only told
-/// what to show and show it a moment later, which the margin of a lease covers.
+/// Hands scenes to the window, which shows them a moment later. The margin of a lease covers that.
 pub struct WindowStage {
     app: AppHandle,
 }
@@ -51,102 +56,131 @@ impl WindowStage {
     }
 }
 
-impl Stage for WindowStage {
+impl anone_core::Stage for WindowStage {
     fn show(&mut self, scene: &Scene) {
-        *self.app.state::<Shared>().scene.lock().unwrap() = scene.clone();
-        let _ = self.app.emit_to("stage", "scene", scene);
-        refresh(&self.app);
+        let shared = self.app.state::<Shared>();
+        *shared.scene.lock().unwrap() = scene.clone();
+        shared.changed.notify_one();
+        menu::name_mascots(&self.app, scene);
     }
 }
 
 /// Puts the mascots out of sight, or back. They stay where they are, and visits go on.
 pub fn put_away(app: &AppHandle, away: bool) {
-    app.state::<Shared>().put_away.store(away, Ordering::Relaxed);
-    refresh(app);
-}
-
-fn refresh(app: &AppHandle) {
     let shared = app.state::<Shared>();
-    let Some(window) = app.get_webview_window("stage") else { return };
-    if !shared.is_visible() {
-        let _ = window.hide();
-    } else if !window.is_visible().unwrap_or(false) {
-        let _ = window.show();
-        // Some window managers find a new place for a window that comes back.
-        if let Some(position) = *shared.position.lock().unwrap() {
-            let _ = window.set_position(position);
-        }
-    }
+    shared.put_away.store(away, Ordering::Relaxed);
     shared.changed.notify_one();
 }
 
-pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let window = WebviewWindowBuilder::new(app, "stage", WebviewUrl::default())
-        .title("anone")
-        .inner_size(SIZE.width, SIZE.height)
-        .resizable(false)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .focused(false)
-        .accept_first_mouse(true)
-        .visible_on_all_workspaces(true)
-        .visible(false)
-        .build()?;
-    if let Some(position) = saved_position(app).filter(|p| is_on_screen(&window, *p)).or_else(|| corner(&window)) {
-        window.set_position(position)?;
-        *app.state::<Shared>().position.lock().unwrap() = Some(position);
+/// Who is at a place on this desktop right now.
+pub fn mascot_at(app: &AppHandle, place: Place) -> Option<Uuid> {
+    let shared = app.state::<Shared>();
+    let scene = shared.scene.lock().unwrap();
+    scene.actors.iter().find(|actor| actor.place == place).map(|actor| actor.mascot_id)
+}
+
+pub fn around(app: &AppHandle) -> Option<Around> {
+    *app.state::<Shared>().around.lock().unwrap()
+}
+
+/// Runs `with` with the window of the mascots. Call it on the main thread. A menu may run its loop in there.
+pub fn with_window(with: impl FnOnce(&anone_stage::Window)) {
+    let window = STAGE.with_borrow(|stage| stage.as_ref().map(Stage::window));
+    if let Some(window) = window {
+        with(&window);
     }
-    tauri::async_runtime::spawn(watch(window));
-    #[cfg(all(feature = "native", any(target_os = "linux", target_os = "macos")))]
-    crate::native::start(app);
+}
+
+/// Call it on the main thread.
+pub fn create(app: &AppHandle) -> Result<(), String> {
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let options = Options { catalog: catalog(app), position: saved_position(app) };
+    let stage = Stage::new(options, move |event| {
+        let _ = tell.send(event);
+    })?;
+    STAGE.set(Some(stage));
+
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = told.recv().await {
+            on_event(&handle, event);
+        }
+    });
+    tauri::async_runtime::spawn(draw(app.clone()));
     Ok(())
 }
 
-/// Lets clicks through where there is no mascot, and remembers where the person put the window.
-async fn watch(window: WebviewWindow) {
-    let app = window.app_handle().clone();
-    let shared = app.state::<Shared>();
-    // What the window was last told. It may forget it while it is hidden.
-    let mut through = None;
-    let mut last = None;
+/// Lets go of the window and the GPU. Call it on the main thread before the app ends.
+pub fn close() {
+    STAGE.take();
+}
+
+fn on_event(app: &AppHandle, event: Event) {
+    let result = match event {
+        Event::Click(Target::Mascot(mascot)) => windows::open_chat(app, mascot),
+        Event::Click(Target::Home) => windows::open_home(app),
+        Event::Menu => {
+            let handle = app.clone();
+            app.run_on_main_thread(move || menu::show(&handle))
+        }
+        Event::Changed => {
+            app.state::<Shared>().changed.notify_one();
+            Ok(())
+        }
+    };
+    if let Err(error) = result {
+        eprintln!("{event:?} came to nothing: {error}");
+    }
+}
+
+/// Ticks whenever something has changed or the stage wants to go on, and never while there is nothing to see.
+async fn draw(app: AppHandle) {
     loop {
-        tokio::time::sleep(LOOK_EVERY).await;
-        if !window.is_visible().unwrap_or(false) {
-            through = None;
-            last = None;
-            continue;
-        }
-        let Ok(position) = window.outer_position() else { continue };
-        let moving = last != Some(position);
-        last = Some(position);
-        if moving {
-            continue;
-        }
-        let known = shared.position.lock().unwrap().replace(position);
-        if known != Some(position) {
-            save_position(&app, position);
-        }
-        // Where the system does not tell, as on Wayland, the window takes all clicks.
-        let (Ok(pointer), Ok(scale)) = (window.cursor_position(), window.scale_factor()) else { continue };
-        let x = (pointer.x - f64::from(position.x)) / scale;
-        let y = (pointer.y - f64::from(position.y)) / scale;
-        let hit =
-            shared.hits.lock().unwrap().iter().any(|[left, top, width, height]| {
-                (*left..left + width).contains(&x) && (*top..top + height).contains(&y)
-            });
-        if through != Some(!hit) && window.set_ignore_cursor_events(!hit).is_ok() {
-            through = Some(!hit);
+        let (tell, told) = oneshot::channel();
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let _ = tell.send(tick(&handle));
+        });
+        // Nobody answers when the app is closing.
+        let Ok(pause) = told.await else { return };
+        let shared = app.state::<Shared>();
+        match pause {
+            Some(pause) => tokio::select! {
+                () = sleep(pause) => {}
+                () = shared.changed.notified() => {}
+            },
+            None => shared.changed.notified().await,
         }
     }
+}
+
+fn tick(app: &AppHandle) -> Option<Duration> {
+    STAGE.with_borrow_mut(|stage| {
+        let stage = stage.as_mut()?;
+        let shared = app.state::<Shared>();
+        let scene = shared.scene.lock().unwrap().clone();
+        let pause = stage.tick(&scene, shared.put_away.load(Ordering::Relaxed));
+        let (window, area, units) = stage.surroundings();
+        *shared.around.lock().unwrap() = area.map(|area| Around { window, area, units });
+        if let Some(position) = stage.moved() {
+            save_position(app, position);
+        }
+        pause
+    })
+}
+
+fn catalog(app: &AppHandle) -> PathBuf {
+    #[cfg(feature = "ambit")]
+    if cfg!(debug_assertions) {
+        return ambit::DEV_CATALOG.into();
+    }
+    app.path().resource_dir().unwrap_or_default().join("3Dmodels/catalog.json")
 }
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
-    x: i32,
-    y: i32,
+    x: f64,
+    y: f64,
 }
 
 fn position_file(app: &AppHandle) -> Option<PathBuf> {
@@ -155,12 +189,12 @@ fn position_file(app: &AppHandle) -> Option<PathBuf> {
     Some(app.path().app_config_dir().ok()?.join(format!("stage-{profile}.json")))
 }
 
-fn saved_position(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
+fn saved_position(app: &AppHandle) -> Option<(f64, f64)> {
     let Saved { x, y } = serde_json::from_slice(&std::fs::read(position_file(app)?).ok()?).ok()?;
-    Some(PhysicalPosition::new(x, y))
+    Some((x, y))
 }
 
-fn save_position(app: &AppHandle, PhysicalPosition { x, y }: PhysicalPosition<i32>) {
+fn save_position(app: &AppHandle, (x, y): (f64, f64)) {
     let Some(file) = position_file(app) else { return };
     let write = || -> std::io::Result<()> {
         std::fs::create_dir_all(file.parent().expect("it is in the config folder"))?;
@@ -169,27 +203,4 @@ fn save_position(app: &AppHandle, PhysicalPosition { x, y }: PhysicalPosition<i3
     if let Err(error) = write() {
         eprintln!("the position was not saved: {error}");
     }
-}
-
-fn is_on_screen(window: &WebviewWindow, position: PhysicalPosition<i32>) -> bool {
-    window.available_monitors().unwrap_or_default().iter().any(|monitor| {
-        let size = SIZE.to_physical::<i32>(monitor.scale_factor());
-        let area = monitor.work_area();
-        let (right, bottom) = (area.position.x + area.size.width as i32, area.position.y + area.size.height as i32);
-        position.x >= area.position.x
-            && position.y >= area.position.y
-            && position.x + size.width <= right
-            && position.y + size.height <= bottom
-    })
-}
-
-/// The bottom right of the main screen.
-fn corner(window: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
-    let monitor = window.primary_monitor().ok()??;
-    let size = SIZE.to_physical::<i32>(monitor.scale_factor());
-    let area = monitor.work_area();
-    Some(PhysicalPosition::new(
-        area.position.x + area.size.width as i32 - size.width,
-        area.position.y + area.size.height as i32 - size.height,
-    ))
 }

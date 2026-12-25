@@ -1,0 +1,322 @@
+//! A panel with two views: the picture in a Metal layer, and the overlay in front of it.
+
+use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
+use muda::{ContextMenu, Menu};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
+use objc2_app_kit::{
+    NSBackingStoreType, NSColor, NSEvent, NSFloatingWindowLevel, NSPanel, NSScreen, NSView, NSWindowAnimationBehavior,
+    NSWindowCollectionBehavior, NSWindowStyleMask,
+};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGImage, CGImageAlphaInfo, kCGColorSpaceSRGB,
+};
+use objc2_foundation::{NSObjectProtocol, NSString};
+use objc2_quartz_core::{CALayer, CATransaction, kCAGravityTopLeft};
+use std::{cell::Cell, rc::Rc};
+
+#[derive(Clone)]
+pub struct Window(Rc<Inner>);
+
+struct Inner {
+    panel: Retained<NSPanel>,
+    overlay: Retained<OverlayView>,
+    input: Rc<Input>,
+    #[cfg(feature = "ambit")]
+    picture: Picture,
+}
+
+struct Ivars {
+    input: Rc<Input>,
+    /// Where the pointer and the window were when a drag began.
+    drag: Cell<Option<(CGPoint, CGPoint)>>,
+}
+
+define_class!(
+    // SAFETY: NSView has no rules for its subclasses that this one breaks, and it does not implement Drop.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Ivars]
+    struct OverlayView;
+
+    unsafe impl NSObjectProtocol for OverlayView {}
+
+    impl OverlayView {
+        /// Counts from the top left, as the rest of the app does.
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            let at = self.point(event);
+            self.ivars().drag.set(None);
+            self.ivars().input.press(at.x, at.y);
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            let Some(window) = self.window() else { return };
+            let pointer = NSEvent::mouseLocation();
+            let at = self.point(event);
+            let Ivars { input, drag } = self.ivars();
+            if let Some((x, y)) = input.moved(at.x, at.y) {
+                // The window counts from the bottom.
+                drag.set(Some((CGPoint::new(pointer.x - x, pointer.y + y), window.frame().origin)));
+            }
+            if let Some((from, origin)) = drag.get() {
+                window.setFrameOrigin(CGPoint::new(origin.x + pointer.x - from.x, origin.y + pointer.y - from.y));
+            }
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _event: &NSEvent) {
+            self.ivars().drag.set(None);
+            self.ivars().input.release();
+        }
+
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            let at = self.point(event);
+            self.ivars().input.menu(at.x, at.y);
+        }
+    }
+);
+
+impl OverlayView {
+    fn new(main: MainThreadMarker, frame: CGRect, input: Rc<Input>) -> Retained<Self> {
+        let this = Self::alloc(main).set_ivars(Ivars { input, drag: Cell::new(None) });
+        // SAFETY: this is how a view is made.
+        unsafe { msg_send![super(this), initWithFrame: frame] }
+    }
+
+    fn point(&self, event: &NSEvent) -> CGPoint {
+        self.convertPoint_fromView(event.locationInWindow(), None)
+    }
+}
+
+impl Window {
+    pub fn new(tell: Box<dyn Fn(Event)>) -> Result<Self, String> {
+        let main = MainThreadMarker::new().ok_or("this is not the main thread")?;
+        let frame = CGRect::new(CGPoint::ZERO, CGSize::new(SIZE.0, SIZE.1));
+        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(main),
+            frame,
+            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        // SAFETY: `Retained` lets go of it, so closing must not do that too.
+        unsafe { panel.setReleasedWhenClosed(false) };
+        panel.setTitle(&NSString::from_str("anone"));
+        panel.setOpaque(false);
+        panel.setBackgroundColor(Some(&NSColor::clearColor()));
+        panel.setHasShadow(false);
+        panel.setLevel(NSFloatingWindowLevel);
+        panel.setHidesOnDeactivate(false);
+        panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        panel.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        panel.setIgnoresMouseEvents(true);
+
+        let input = Rc::new(Input::new(tell));
+        let content = NSView::initWithFrame(NSView::alloc(main), frame);
+        panel.setContentView(Some(&content));
+        #[cfg(feature = "ambit")]
+        let picture = Picture::new(main, &content, frame);
+        let overlay = OverlayView::new(main, frame, input.clone());
+        let layer = CALayer::new();
+        // SAFETY: the constant is there on every version of macOS.
+        layer.setContentsGravity(unsafe { kCAGravityTopLeft });
+        host(&overlay, &layer);
+        content.addSubview(&overlay);
+        Ok(Self(Rc::new(Inner {
+            panel,
+            overlay,
+            input,
+            #[cfg(feature = "ambit")]
+            picture,
+        })))
+    }
+
+    pub fn frame(&self) -> Frame {
+        from_top(self.0.panel.frame())
+    }
+
+    /// What is free of the menu bar and the Dock on each screen, the main one first.
+    pub fn areas(&self) -> Vec<Frame> {
+        let screens = NSScreen::screens(self.0.panel.mtm());
+        screens.iter().map(|screen| from_top(screen.visibleFrame())).collect()
+    }
+
+    pub fn move_to(&self, x: f64, y: f64) {
+        self.0.panel.setFrameOrigin(CGPoint::new(x, main_height(self.0.panel.mtm()) - y - SIZE.1));
+    }
+
+    /// Physical pixels for each logical one.
+    pub fn scale(&self) -> f64 {
+        self.0.panel.backingScaleFactor()
+    }
+
+    /// How much of a [`Frame`] a logical pixel is.
+    pub fn units(&self) -> f64 {
+        1.0
+    }
+
+    pub fn show(&self) {
+        self.0.panel.orderFrontRegardless();
+    }
+
+    pub fn hide(&self) {
+        self.0.panel.orderOut(None);
+    }
+
+    pub fn set_overlay(&self, overlay: Overlay) {
+        let image = image(&overlay);
+        self.0.input.hits.replace(overlay.hits);
+        let Some(layer) = self.0.overlay.layer() else { return };
+        without_animation(|| {
+            layer.setContentsScale(self.scale());
+            // SAFETY: an image is something that a layer can show.
+            unsafe { layer.setContents(image.as_deref().map(AsRef::as_ref)) };
+        });
+    }
+
+    /// Clicks go to what is behind the window, except where a mascot is. The window has to be told each time.
+    pub fn follow_pointer(&self) -> bool {
+        let Inner { panel, input, overlay, .. } = &*self.0;
+        if overlay.ivars().drag.get().is_none() {
+            let (pointer, frame) = (NSEvent::mouseLocation(), panel.frame());
+            let (x, y) = (pointer.x - frame.origin.x, frame.origin.y + frame.size.height - pointer.y);
+            let ignores = input.target(x, y).is_none();
+            if panel.ignoresMouseEvents() != ignores {
+                panel.setIgnoresMouseEvents(ignores);
+            }
+        }
+        true
+    }
+
+    pub fn show_menu(&self, menu: &Menu) {
+        let view = Retained::as_ptr(&self.0.overlay).cast();
+        // SAFETY: the view is in a window, and `self` keeps both.
+        unsafe { menu.show_context_menu_for_nsview(view, None) };
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.panel.close();
+    }
+}
+
+/// In this order the layer is ours, and AppKit does not draw into it.
+fn host(view: &NSView, layer: &CALayer) {
+    view.setLayer(Some(layer));
+    view.setWantsLayer(true);
+}
+
+fn without_animation(change: impl FnOnce()) {
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    change();
+    CATransaction::commit();
+}
+
+/// The height of the screen whose bottom left is where AppKit counts from.
+fn main_height(main: MainThreadMarker) -> f64 {
+    NSScreen::screens(main).firstObject().map_or(0.0, |screen| screen.frame().size.height)
+}
+
+fn from_top(CGRect { origin, size }: CGRect) -> Frame {
+    let main = MainThreadMarker::new().expect("windows are only on the main thread");
+    Frame { x: origin.x, y: main_height(main) - origin.y - size.height, width: size.width, height: size.height }
+}
+
+fn image(overlay: &Overlay) -> Option<objc2_core_foundation::CFRetained<CGImage>> {
+    let (width, height) = (overlay.width as usize, overlay.height as usize);
+    let mut pixels = overlay.pixels.clone();
+    // SAFETY: the buffer has the size that is given, and the image is a copy of it.
+    unsafe {
+        let space = CGColorSpace::with_name(Some(kCGColorSpaceSRGB))?;
+        let context = CGBitmapContextCreate(
+            pixels.as_mut_ptr().cast(),
+            width,
+            height,
+            8,
+            width * 4,
+            Some(&space),
+            CGImageAlphaInfo::PremultipliedLast.0,
+        )?;
+        CGBitmapContextCreateImage(Some(&context))
+    }
+}
+
+#[cfg(feature = "ambit")]
+use picture::Picture;
+
+#[cfg(feature = "ambit")]
+mod picture {
+    use super::*;
+    use objc2_app_kit::{NSWindowOcclusionState, NSWorkspace};
+    use objc2_quartz_core::CAMetalLayer;
+
+    pub struct Picture {
+        view: Retained<NSView>,
+        layer: Retained<CAMetalLayer>,
+    }
+
+    impl Picture {
+        pub fn new(main: MainThreadMarker, content: &NSView, frame: CGRect) -> Self {
+            let layer = CAMetalLayer::new();
+            // SAFETY: the constant is there on every version of macOS.
+            layer.setContentsGravity(unsafe { kCAGravityTopLeft });
+            let view = NSView::initWithFrame(NSView::alloc(main), frame);
+            host(&view, &layer);
+            view.setHidden(true);
+            content.addSubview(&view);
+            Self { view, layer }
+        }
+    }
+
+    impl Window {
+        pub fn surface(&self) -> ambit::Result<ambit::Surface> {
+            let pixels = |length: f64| (length * self.scale()).round() as i32;
+            let layer = Retained::as_ptr(&self.0.picture.layer).cast_mut().cast();
+            // SAFETY: it is a CAMetalLayer, and windows are only on the main thread.
+            unsafe { ambit::Surface::metal(layer, pixels(SIZE.0), pixels(SIZE.1)) }
+        }
+
+        /// Not behind something else, or on a screen that sleeps. The system could keep us waiting there.
+        pub fn is_seen(&self) -> bool {
+            self.0.panel.isVisible() && self.0.panel.occlusionState().contains(NSWindowOcclusionState::Visible)
+        }
+
+        /// The renderer has already handed its picture to the layer.
+        pub fn show_picture(&self, _: &ambit::Renderer) -> ambit::Result {
+            let Picture { view, layer } = &self.0.picture;
+            let scale = self.scale();
+            if layer.contentsScale() != scale {
+                without_animation(|| layer.setContentsScale(scale));
+            }
+            view.setHidden(false);
+            Ok(())
+        }
+
+        pub fn clear_picture(&self) {
+            self.0.picture.view.setHidden(true);
+        }
+
+        pub fn reduced_motion(&self) -> bool {
+            NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+        }
+    }
+}

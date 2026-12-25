@@ -1,0 +1,47 @@
+[package]
+name = "anone-stage"
+description = "The window with the mascots, without a web view"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ambit = { path = "../ambit", optional = true }
+anone-core = { path = "../anone-core" }
+# The version that Tauri uses. What is chosen in a menu made here arrives in the menu events of Tauri.
+muda = { version = "0.22", default-features = false, features = ["gtk3"] }
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+
+uuid.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemServices",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+enigo = { version = "0.6", default-features = false, features = ["x11rb"] }
+tao = "0.38"
+
+[features]
+# Draws the mascots with Ambit, which `pnpm ambit` gets. Without it they are simple drawings that do not move.
+ambit = ["dep:ambit"]

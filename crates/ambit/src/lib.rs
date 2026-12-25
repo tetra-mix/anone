@@ -84,6 +84,15 @@ impl Surface {
         check(unsafe { ffi::anr_surface_metal(layer, width, height, &mut raw) })?;
         Ok(Self { raw, size: (width, height) })
     }
+
+    /// # Safety
+    /// `window` must be an HWND with the style WS_EX_NOREDIRECTIONBITMAP that lives longer than the surface.
+    #[cfg(target_os = "windows")]
+    pub unsafe fn window(window: *mut std::ffi::c_void, width: i32, height: i32) -> Result<Self> {
+        let mut raw = ptr::null_mut();
+        check(unsafe { ffi::anr_surface_window(window, width, height, &mut raw) })?;
+        Ok(Self { raw, size: (width, height) })
+    }
 }
 
 impl Drop for Surface {
@@ -111,6 +120,11 @@ impl Renderer {
         let mut context = ptr::null_mut();
         check(unsafe { ffi::anr_create(surface.raw, catalog.into(), &mut context) })?;
         Ok(Self { context, surface, actors: HashMap::new(), loads: 0 })
+    }
+
+    /// The size of the surface, in physical pixels.
+    pub fn size(&self) -> (i32, i32) {
+        self.surface.size
     }
 
     pub fn resize(&mut self, width: i32, height: i32) -> Result {

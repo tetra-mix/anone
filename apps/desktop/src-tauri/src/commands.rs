@@ -1,9 +1,9 @@
-use anone_core::{Engine, Error, Scene, types::*};
-use std::sync::{Arc, atomic::Ordering};
+use anone_core::{Engine, Error, types::*};
+use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, menu, stage::Shared, windows};
+use crate::{App, Snapshot, windows};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -33,13 +33,7 @@ async fn change<T>(app: &App, call: impl AsyncFnOnce(&anone_core::Api) -> Result
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         snapshot,
-        scene,
-        native,
-        set_hits,
-        drag,
-        show_menu,
         open_home,
-        open_chat,
         chat_with,
         close_window,
         join,
@@ -82,40 +76,10 @@ fn snapshot(app: State<App>) -> Snapshot {
     app.snapshot()
 }
 
-#[tauri::command]
-fn scene(shared: State<Shared>) -> Scene {
-    shared.scene.lock().unwrap().clone()
-}
-
-#[tauri::command]
-fn native(shared: State<Shared>) -> bool {
-    shared.native.load(Ordering::Relaxed)
-}
-
-#[tauri::command]
-fn set_hits(shared: State<Shared>, hits: Vec<[f64; 4]>) {
-    *shared.hits.lock().unwrap() = hits;
-}
-
-#[tauri::command]
-fn drag(window: WebviewWindow) -> Answer {
-    window.start_dragging().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn show_menu(window: WebviewWindow) -> Answer {
-    menu::show(&window).map_err(|e| e.to_string())
-}
-
 // Building a window in a command that is not async blocks for good on Windows.
 #[tauri::command]
 async fn open_home(handle: AppHandle) -> Answer {
     windows::open_home(&handle).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn open_chat(handle: AppHandle, mascot_id: Uuid) -> Answer {
-    windows::open_chat(&handle, mascot_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
