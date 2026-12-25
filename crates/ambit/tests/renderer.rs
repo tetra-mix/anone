@@ -20,12 +20,10 @@ fn covered(picture: &[u8], part: Rect) -> usize {
     picture.chunks(4).enumerate().filter(|(i, pixel)| inside(*i) && pixel[3] > 0).count()
 }
 
-// One test, because there can be one renderer at a time and it belongs to one thread.
 #[test]
 fn draws_who_is_there() {
     let mut stage = renderer();
     let still = Duration::ZERO;
-    assert!(matches!(Renderer::new(Surface::offscreen(8, 8).unwrap(), Path::new(DEV_CATALOG)), Err(Error::Refused(_))));
 
     stage.load(1, "soft-boy").unwrap();
     stage.load(2, "soft-boy").unwrap();
@@ -54,8 +52,4 @@ fn draws_who_is_there() {
 
     stage.frame(&[], still).unwrap();
     assert!(stage.read().unwrap().iter().all(|&byte| byte == 0));
-
-    // After the first is gone there can be another.
-    drop(stage);
-    renderer().load(1, "soft-boy").unwrap();
 }

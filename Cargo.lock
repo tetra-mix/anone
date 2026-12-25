@@ -46,9 +46,6 @@ dependencies = [
 [[package]]
 name = "ambit"
 version = "0.1.0"
-dependencies = [
- "cmake",
-]
 
 [[package]]
 name = "android_system_properties"
