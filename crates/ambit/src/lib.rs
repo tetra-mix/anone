@@ -1,5 +1,5 @@
 //! Characters of Ambit, drawn natively. Everything belongs to one thread, on macOS the main thread, which the types see to:
-//! none of them can be sent. There can be one [`Renderer`] at a time.
+//! none of them can be sent.
 
 mod ffi;
 
