@@ -5,6 +5,7 @@ use crate::{
     director::Director,
     gesture::Gesture,
     input::Felt,
+    ledge::FEET,
     marks::Mark,
     trip::{Ground, Roams},
     window::Window,
@@ -368,9 +369,12 @@ impl Picture {
         self.cast.renderer().resize(edge(SIZE.0), edge(SIZE.1))?;
         let place = |place| {
             let (right, up) = director.shift(place, now);
-            let (left, top) = (left(place) + right, TOP - up);
+            // It grows from its feet.
+            let side = SIDE * director.body(place).size();
+            let (left, top) =
+                (left(place) + right - (side - SIDE) / 2.0, TOP - up - (FEET - TOP) * (side / SIDE - 1.0));
             let (x, y) = (edge(left), edge(top));
-            Rect { x, y, width: edge(left + SIDE) - x, height: edge(top + SIDE) - y }
+            Rect { x, y, width: edge(left + side) - x, height: edge(top + side) - y }
         };
         let step = self.drawn.map_or(Duration::ZERO, |drawn| now - drawn);
         let props = director.props(now).into_iter().map(|prop| {

@@ -7,10 +7,10 @@ use anone_behavior::Traits;
 /// From one small turn of the eyes to the next.
 const GAZES: (f32, f32) = (10.0, 30.0);
 
-/// How one that sits down to rest falls asleep: until when, how far its lids are closed, how low its head hangs, and which way
+/// How one that sits down to rest falls asleep, after a yawn: until when, how far its lids are closed, how low its head hangs, and which way
 /// it looks. In the middle it starts up.
 const NODS: [(u64, f64, f32, f32); 6] = [
-    (1500, 0.5, 4.0, 0.0),
+    (1500, 0.0, -4.0, 0.0),
     (3600, 0.95, 13.0, 0.0),
     (4300, 0.0, -5.0, 0.0),
     (5200, 0.0, 0.0, 18.0),
@@ -21,6 +21,7 @@ const STARTS_UP: std::ops::Range<Duration> = ms(3600)..ms(4300);
 /// Out of 100 times.
 const NODS_OFF: f32 = 60.0;
 const HUMS: f32 = 25.0;
+const THINKS: f32 = 45.0;
 const WONDERS: f32 = 30.0;
 const BUMPS: f32 = 50.0;
 
@@ -104,10 +105,15 @@ impl Director {
             return;
         }
         let Some(member) = self.seat(place) else { return };
+        let has_slept = member.nods.is_none() && member.body.lids() > 0.5;
         let chance = member.dice.up_to(100.0);
+        if has_slept && activity != Activity::Rest {
+            return self.wakes_up(place, now);
+        }
         match activity {
             Activity::Rest if chance < NODS_OFF => member.nods = Some(now),
             Activity::Daydream if chance < HUMS => self.sign(place, Sign::Note, now + ms(1200), ms(4400)),
+            Activity::Daydream if chance < HUMS + THINKS => self.thinks(place, now),
             Activity::Watch if chance < WONDERS => self.sign(place, Sign::Question, now + TURNS, ms(1800)),
             _ => {}
         }
@@ -230,8 +236,9 @@ impl Director {
 
     pub(super) fn pose_alone(&self, place: Place, now: Instant) -> Pose {
         let mut pose = Pose::default();
-        if let Some((_, lids, ..)) = self.nodding(place) {
+        if let Some((until, lids, ..)) = self.nodding(place) {
             pose.lids = lids;
+            pose.face = Some(if until == NODS[0].0 { Face::Yawn } else { Face::Drowsy });
             let since = self.member(place).and_then(|member| member.nods).unwrap_or(now);
             pose.surprise = if STARTS_UP.contains(&(now - since)) { 0.7 } else { 0.0 };
         }
