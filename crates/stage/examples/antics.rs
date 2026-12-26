@@ -1,5 +1,5 @@
-//! Opens the window with one mascot, and has it do what it does on the desktop, one after the other: `antics [name]...`.
-//! Without names it does all that fits. What there is to climb on, and where the pointer is, is up to whoever looks.
+//! Opens the window with one mascot, or with two, and has them do what they do on the desktop, one after the other:
+//! `antics [--two] [name]...`. Without names they do all that fits. What there is to climb on, and where the pointer is, is up to whoever looks.
 
 use anone_core::{Actor, Place, Scene};
 use anone_stage::{Options, Stage, Wishes};
@@ -13,11 +13,11 @@ use uuid::Uuid;
 /// How long to try, before the next one has its turn.
 const TRIES: Duration = Duration::from_secs(8);
 
-fn scene() -> Scene {
-    let own = Actor {
-        mascot_id: Uuid::from_u128(1 << 120),
-        place: Place::Own,
-        name: "ポポ".into(),
+fn scene(has_guest: bool) -> Scene {
+    let actor = |place, id: u128, name: &str| Actor {
+        mascot_id: Uuid::from_u128(id << 120),
+        place,
+        name: name.into(),
         look: None,
         nature: Default::default(),
         owner_name: None,
@@ -33,7 +33,11 @@ fn scene() -> Scene {
         says: None,
         cue: None,
     };
-    Scene { actors: vec![own], ..Scene::default() }
+    let mut actors = vec![actor(Place::Own, 1, "ポポ")];
+    if has_guest {
+        actors.push(Actor { owner_name: Some("アキ".into()), ..actor(Place::Guest, 2, "ミモ") });
+    }
+    Scene { actors, ..Scene::default() }
 }
 
 fn main() {
@@ -49,8 +53,12 @@ fn main() {
     #[cfg(not(feature = "ambit"))]
     let catalog = Default::default();
     let mut stage = Stage::new(Options { catalog, position: None }, |_| {}).unwrap();
-    let scene = scene();
     let mut names: VecDeque<String> = std::env::args().skip(1).collect();
+    let has_guest = names.front().is_some_and(|name| name == "--two");
+    if has_guest {
+        names.pop_front();
+    }
+    let scene = scene(has_guest);
     if names.is_empty() {
         names = Stage::antics().map(String::from).collect();
     }

@@ -1,4 +1,4 @@
-//! What a mascot does with the desktop when it is by itself. Each antic is one entry of [`ANTICS`]: who likes it, and the steps
+//! What a mascot does with the desktop, by itself or with its guest. Each antic is one entry of [`ANTICS`]: who likes it, and the steps
 //! that it takes from here, or none where it does not fit. To add one, add an entry. Nothing else has to know of it.
 //!
 //! All that an antic sees is in [`Sight`]: where windows, screens and the pointer are, and for how long the hands rest. It
@@ -52,6 +52,8 @@ pub enum Look {
     Left,
     Right,
     Pointer,
+    /// At the one beside it.
+    Other,
 }
 
 /// How it is while it stays somewhere.
@@ -82,35 +84,76 @@ const ASLEEP: Show = Show { look: Look::Down, lean: 0.0, lids: 1.0, worry: 0.0, 
 
 type Steps = Option<Vec<Step>>;
 
+/// Who does it.
+#[derive(Clone, Copy, PartialEq)]
+enum Who {
+    One,
+    Two,
+    Any,
+}
+
 pub struct Antic {
     pub name: &'static str,
+    who: Who,
     /// How likely it is against the others. 0 is never.
     likes: fn(&Traits) -> f32,
     steps: fn(&Sight, &mut Dice) -> Steps,
 }
 
-pub const ANTICS: [Antic; 14] = [
-    Antic { name: "peers over the edge of a window", likes: |t| 60.0 + 0.6 * t.curiosity, steps: peers_over },
-    Antic { name: "walks along a window", likes: |t| 50.0 + 0.5 * t.extraversion, steps: walks_along },
-    Antic { name: "naps on a window", likes: |t| 100.0 - 0.6 * t.extraversion, steps: naps_up_there },
-    Antic { name: "leaps from window to window", likes: |t| 20.0 + t.extraversion, steps: leaps_on },
+pub const ANTICS: [Antic; 16] = [
+    Antic {
+        name: "peers over the edge of a window",
+        who: Who::One,
+        likes: |t| 60.0 + 0.6 * t.curiosity,
+        steps: peers_over,
+    },
+    Antic { name: "walks along a window", who: Who::Any, likes: |t| 50.0 + 0.5 * t.extraversion, steps: walks_along },
+    Antic { name: "naps on a window", who: Who::Any, likes: |t| 100.0 - 0.6 * t.extraversion, steps: naps_up_there },
+    Antic { name: "leaps from window to window", who: Who::Any, likes: |t| 20.0 + t.extraversion, steps: leaps_on },
     // These wait for something that is rare, and come first when it is there.
-    Antic { name: "looks at a new window", likes: |t| 300.0 + 6.0 * t.curiosity, steps: looks_at_new },
-    Antic { name: "comes to the middle when nobody is there", likes: |_| 900.0, steps: takes_the_middle },
-    Antic { name: "stalks the pointer", likes: |t| 20.0 + t.curiosity, steps: stalks },
-    Antic { name: "goes after the pointer", likes: |t| 30.0 + 0.8 * t.sociability, steps: goes_after },
-    Antic { name: "sleeps beside the pointer", likes: |t| 30.0 + 0.6 * t.agreeableness, steps: sleeps_beside },
-    Antic { name: "peeks from a side", likes: |t| 30.0 + 0.6 * t.neuroticism, steps: peeks },
-    Antic { name: "goes round behind the screen", likes: |t| 10.0 + 0.6 * t.openness, steps: goes_round },
-    Antic { name: "visits another screen", likes: |t| 40.0 + t.openness, steps: visits_screen },
-    Antic { name: "naps in a corner", likes: |t| 80.0 - 0.6 * t.sociability, steps: naps_in_corner },
-    Antic { name: "looks up at a window", likes: |t| 20.0 + 0.4 * t.openness, steps: looks_up },
+    Antic { name: "looks at a new window", who: Who::Any, likes: |t| 300.0 + 6.0 * t.curiosity, steps: looks_at_new },
+    Antic {
+        name: "comes to the middle when nobody is there",
+        who: Who::One,
+        likes: |_| 900.0,
+        steps: takes_the_middle,
+    },
+    Antic { name: "stalks the pointer", who: Who::One, likes: |t| 20.0 + t.curiosity, steps: stalks },
+    Antic { name: "goes after the pointer", who: Who::One, likes: |t| 30.0 + 0.8 * t.sociability, steps: goes_after },
+    Antic {
+        name: "sleeps beside the pointer",
+        who: Who::One,
+        likes: |t| 30.0 + 0.6 * t.agreeableness,
+        steps: sleeps_beside,
+    },
+    Antic { name: "peeks from a side", who: Who::One, likes: |t| 30.0 + 0.6 * t.neuroticism, steps: peeks },
+    Antic {
+        name: "goes round behind the screen",
+        who: Who::One,
+        likes: |t| 10.0 + 0.6 * t.openness,
+        steps: goes_round,
+    },
+    Antic { name: "visits another screen", who: Who::One, likes: |t| 40.0 + t.openness, steps: visits_screen },
+    Antic { name: "naps in a corner", who: Who::One, likes: |t| 80.0 - 0.6 * t.sociability, steps: naps_in_corner },
+    Antic { name: "looks up at a window", who: Who::Any, likes: |t| 20.0 + 0.4 * t.openness, steps: looks_up },
+    Antic {
+        name: "sits on a window together",
+        who: Who::Two,
+        likes: |t| 120.0 + 0.6 * t.agreeableness,
+        steps: sits_together,
+    },
+    Antic {
+        name: "shows the other one the pointer",
+        who: Who::Two,
+        likes: |t| 40.0 + 0.8 * t.curiosity,
+        steps: shows_pointer,
+    },
 ];
 
 /// What it does now, if anything fits. `last` is what it did before, which it does not do again right away.
 pub fn pick(sight: &Sight, traits: &Traits, last: Option<&str>, dice: &mut Dice) -> Option<(&'static str, Vec<Step>)> {
     let mut fits = Vec::new();
-    for antic in ANTICS.iter().filter(|antic| last != Some(antic.name)) {
+    for antic in ANTICS.iter().filter(|antic| sight.fits(antic.who) && last != Some(antic.name)) {
         let likes = (antic.likes)(traits).max(0.0);
         if let Some(steps) = (antic.steps)(sight, dice).filter(|_| likes > 0.0) {
             fits.push((antic.name, likes, steps));
@@ -127,7 +170,7 @@ pub fn pick(sight: &Sight, traits: &Traits, last: Option<&str>, dice: &mut Dice)
 
 /// One of them by its name, if it fits.
 pub fn named(sight: &Sight, name: &str, dice: &mut Dice) -> Option<(&'static str, Vec<Step>)> {
-    let antic = ANTICS.iter().find(|antic| antic.name == name)?;
+    let antic = ANTICS.iter().find(|antic| antic.name == name && sight.fits(antic.who))?;
     Some((antic.name, (antic.steps)(sight, dice)?))
 }
 
@@ -176,6 +219,16 @@ fn stay(seconds: f32, show: impl Into<Show>) -> Step {
 }
 
 impl Sight<'_> {
+    fn fits(&self, who: Who) -> bool {
+        let is_pair = self.desk.feet.len() > 1;
+        who == Who::Any || is_pair == (who == Who::Two)
+    }
+
+    /// From the first one of them to the last one.
+    fn apart(&self) -> f64 {
+        self.desk.feet.last().map_or(0.0, |last| last * self.desk.units - self.feet())
+    }
+
     /// Where it stands.
     fn foot(&self) -> f64 {
         self.at.0 + self.feet()
@@ -212,7 +265,7 @@ impl Sight<'_> {
             return self.is_free_to(&ledge, self.at.0, x).then_some(x);
         }
         let (area, half) = (self.screen()?, HALF * self.desk.units);
-        Some(x.clamp(self.window(area.x + half), self.window(area.x + area.width - half)))
+        Some(x.clamp(self.window(area.x + half), self.window(area.x + area.width - half - self.apart())))
     }
 
     /// Whether nothing is in front of a window from one place on it to another.
@@ -495,6 +548,30 @@ fn looks_up(sight: &Sight, dice: &mut Dice) -> Steps {
     Some(vec![Step::Walk(to), Step::Stay(seconds(dice, 6.0, 14.0), Look::Up.into()), stay(2.0, Look::Person)])
 }
 
+/// Side by side, with a look at each other now and then. Up there they talk and play as they do below.
+fn sits_together(sight: &Sight, dice: &mut Dice) -> Steps {
+    let (mut steps, ..) = sight.up()?;
+    steps.push(stay(2.0, Show::from(Look::Other).with(Sign::Note)));
+    for _ in 0..2 {
+        steps.extend([Step::Stay(seconds(dice, 20.0, 50.0), Look::Down.into()), stay(3.0, Look::Other)]);
+    }
+    Some(steps)
+}
+
+fn shows_pointer(sight: &Sight, dice: &mut Dice) -> Steps {
+    let pointer = sight.pointer_at_rest(1.0)?;
+    // The one that is nearer to it has to keep away from it too.
+    let far = BESIDE + if pointer.0 > sight.foot() { sight.apart() / sight.desk.units } else { 0.0 };
+    let to = sight.short_of(pointer.0, far)?;
+    Some(vec![
+        stay(1.5, Look::Other),
+        Step::Walk(to),
+        stay(3.0, Show::from(Look::Pointer).with(Sign::Question)),
+        Step::Stay(seconds(dice, 6.0, 15.0), Look::Pointer.into()),
+        stay(2.5, Look::Other),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -524,6 +601,30 @@ mod tests {
         }
     }
 
+    fn pair(sight: Sight) -> Sight {
+        Sight { desk: Desk { feet: &[83.0, 247.0], ..sight.desk }, ..sight }
+    }
+
+    #[test]
+    fn two_go_where_both_have_room() {
+        let ledges = [ledge(1, 1000.0, 450.0, 420.0), ledge(2, 450.0, 300.0, 600.0), ledge(3, 100.0, 500.0, 150.0)];
+        let sight = pair(sight(&ledges, &[SCREEN]));
+        for mascot in 1..400 {
+            let mut dice = Dice::new(Uuid::from_u128(mascot), 1);
+            let (name, steps) = pick(&sight, &traits(mascot), None, &mut dice).unwrap();
+            for step in steps {
+                match step {
+                    Step::Walk(x) => assert!(x + 83.0 >= HALF && x + 247.0 <= 1600.0 - HALF, "{name}: {x}"),
+                    Step::Leap(_, ledge) => assert_ne!(ledge.unwrap().id, 3, "{name}"),
+                    _ => {}
+                }
+            }
+        }
+        let steps = shows_pointer(&sight, &mut Dice::new(Uuid::nil(), 1)).unwrap();
+        let Step::Walk(x) = steps[1] else { panic!("{steps:?}") };
+        assert!([83.0, 247.0].iter().all(|foot| (x + foot - 900.0).abs() >= BESIDE), "{x}");
+    }
+
     fn traits(mascot: u128) -> Traits {
         Traits::of(Uuid::from_u128(mascot * 7919), &Nature::default())
     }
@@ -544,6 +645,7 @@ mod tests {
         all.extend(seen(&sight(&ledges, &[SCREEN, NEXT])));
         all.extend(seen(&Sight { new: Some(ledges[0]), ..sight(&ledges, &[SCREEN]) }));
         all.extend(seen(&Sight { idle: AWAY, ..sight(&ledges, &[SCREEN]) }));
+        all.extend(seen(&pair(sight(&ledges, &[SCREEN]))));
         let missing: Vec<_> = ANTICS.iter().map(|antic| antic.name).filter(|name| !all.contains(name)).collect();
         assert!(missing.is_empty(), "{missing:?}");
     }
