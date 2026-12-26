@@ -1,3 +1,5 @@
+import { dayOf, startOf } from '../src/growth.ts'
+
 interface Runner {
   import(url: string): Promise<unknown>
 }
@@ -11,3 +13,9 @@ moduleRunner.import = async (url) => {
   if (!loaded.has(url)) loaded.set(url, await load(url))
   return loaded.get(url)
 }
+
+// Many tests let hours go by, and a mascot does other things on a new day. So it is always an hour after a day has begun,
+// whenever they run. The clock is ahead and never behind, or the alarms would go off by themselves.
+const now = Date.now
+const ahead = startOf(dayOf(now()) + 1) + 3_600_000 - now()
+Date.now = () => now() + ahead

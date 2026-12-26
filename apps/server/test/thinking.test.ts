@@ -2,7 +2,7 @@ import type { Errand, Lease } from '@anone/contracts'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, test, vi } from 'vitest'
 import { homeOf, mascotOf } from '../src/env.ts'
-import { dayOf, nothing, startOf } from '../src/growth.ts'
+import { nothing } from '../src/growth.ts'
 import type { Mascot } from '../src/mascot.ts'
 import type { Decision, ThinkInput, Thinker } from '../src/thinker.ts'
 import type { Goal } from '../src/thoughts.ts'
@@ -188,12 +188,6 @@ describe('thinking', () => {
 
   test.each(['deny', 'rest', 'cross', 'twice'])('what it has in mind is no reason to go where it may not: %s', async (why) => {
     const { aki, ren } = await yesterday()
-    // On a new day it may go out again. So none begins while this runs, whenever that is.
-    await inside(aki, (mascot) => {
-      const now = mascot.now()
-      const isLate = startOf(dayOf(now) + 1) - now < 4 * HOUR
-      if (isLate) mascot.now = () => now + 4 * HOUR
-    })
     const before = (await visitsOf(aki)).length
     await thinksWith(aki, visitThem({ afterMinutes: 0 }))
     if (why === 'deny') await ren.ok('PATCH', `/v1/friends/${aki.id}`, { receive: 'deny' })
