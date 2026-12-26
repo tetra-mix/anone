@@ -85,6 +85,8 @@ pnpm --filter @anone/server run deploy
 pnpm --filter @anone/server exec wrangler secret put SIGNUP_CODE    # 初回だけ。長い乱数にする
 ```
 
+返事を OpenAI に作らせるときは、`OPENAI_API_KEY` も同じように `secret put` で入れます。入れないと、決まった文を返します。
+
 `SIGNUP_CODE` を知っている人は、招待なしで始められます。本番には `PACE` を入れません。
 
 公開先にはみんなのデータがあります。次の二つを守ります。

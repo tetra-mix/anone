@@ -27,7 +27,7 @@ const FOND: f32 = 62.0;
 const GLAD: f32 = 42.0;
 
 /// The middle of a head, in logical pixels of the window.
-fn head(place: Place) -> (f64, f64) {
+pub(super) fn head(place: Place) -> (f64, f64) {
     let (left, right) = box_of(place);
     ((left + right) / 2.0, HEAD)
 }
@@ -201,7 +201,7 @@ impl Director {
     /// Notices the pointer, or does not.
     fn eye(&mut self, place: Place, now: Instant) {
         let far = self.pointer.map_or(f64::MAX, |(x, y)| (x - head(place).0).hypot(y - head(place).1));
-        let is_free = self.is_free(place) && !self.hushed && self.regards(place).is_none();
+        let is_free = self.is_free(place) && self.regards(place).is_none();
         let Some(member) = self.seat(place) else { return };
         let eyed = &mut member.eyed;
         eyed.until.take_if(|until| now >= *until || far > OUT_OF_SIGHT || !is_free);
@@ -289,6 +289,7 @@ impl Director {
                     },
                 ),
                 worry: taken.map_or(0.0, |(_, flurry, enjoys)| if enjoys { 0.0 } else { (1.3 * flurry).min(1.0) }),
+                face: taken.is_some_and(|(_, _, enjoys)| enjoys).then_some(Face::Sparkle),
                 ..Pose::default()
             };
         }
@@ -302,11 +303,16 @@ impl Director {
         {
             pose.lean = 7.0 * self.toward_pointer(place).0;
             let time = now - petted.since;
+            pose.blush = if self.is_glad(place) && time >= DELIGHTED { 1.0 } else { 0.0 };
             (pose.smile, pose.lids) = match () {
                 () if petted.is_asleep => (0.0, 1.0),
                 () if time >= DROWSY => (0.0, 0.8),
                 () if self.is_glad(place) => (1.0, 0.0),
-                () => (0.0, 0.4),
+                () => {
+                    // It only bears it.
+                    pose.face = Some(Face::Flat);
+                    (0.0, 0.0)
+                }
             };
         }
         pose
@@ -513,7 +519,8 @@ mod tests {
         assert!(shows.contains(&(Own, "Dislike")) && !shows.contains(&(Own, "Enjoy")), "{shows:?}");
         play.strokes(500);
         assert_eq!((play.yaw(Own), play.signs()), (AWAY, Some(Sign::Anger)), "away from the middle");
-        assert!(play.director.body(Own).lids() < 0.3);
+        let body = play.director.body(Own);
+        assert!(body.lids() < 0.3 && body.faces().iter().any(|weight| *weight > 0.8) && body.size() > 1.05, "it pouts");
         // It can still be moved, and spoken to.
         play.director.touch(Own, Touch::Grab, play.now());
         play.goes_on(500);
@@ -528,10 +535,9 @@ mod tests {
     fn it_follows_the_pointer_when_it_feels_like_it() {
         let mut noticed = 0;
         for mascot in 1..100 {
-            let looks = |hushed| {
+            let looks = {
                 let mut play = Play::alone(mascot);
                 play.step();
-                play.director.hushed = hushed;
                 play.director.set_pointer(Some((330.0, 120.0)), None);
                 play.step();
                 let is_noticed = play.director.member(Own).unwrap().eyed.until.is_some();
@@ -546,18 +552,20 @@ mod tests {
                 }
                 is_noticed
             };
-            noticed += usize::from(looks(false));
-            assert!(!looks(true), "a hand that works only passes by");
+            noticed += usize::from(looks);
         }
         assert!((25..75).contains(&noticed), "{noticed}");
     }
 
     #[test]
-    fn one_that_freezes_closes_its_eyes_later() {
+    fn one_that_freezes_shows_what_it_thinks_of_it_later() {
         let mut play = with(Habit::Freeze, true, Play::alone);
         play.goes_on(1000);
         play.strokes(1000);
-        let closed = |play: &Play| play.director.body(Own).lids() + play.director.body(Own).smile();
+        let closed = |play: &Play| {
+            let body = play.director.body(Own);
+            body.lids() + body.smile() + body.faces().iter().sum::<f64>()
+        };
         assert_eq!(closed(&play), 0.0);
         play.strokes(1000);
         let is_averse = play.director.room.mind(Own).unwrap().is_offended();

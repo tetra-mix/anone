@@ -778,6 +778,7 @@ mod tests {
             loose: false,
             rest_until: None,
             remembers: None,
+            answers_by: None,
         };
         let mut core = Core::default();
         run(&mut core, &away, at(0));

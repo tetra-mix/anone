@@ -245,8 +245,8 @@ async fn give_pin(app: State<'_, App>, mascot: Uuid, visit: Uuid, pin: Pin) -> A
 }
 
 #[tauri::command]
-async fn say(app: State<'_, App>, mascot: Uuid, text: String) -> Answer {
-    engine(&app)?.say(mascot, text).await.map(drop).map_err(code)
+async fn say(app: State<'_, App>, mascot: Uuid, text: String, sent_to: Option<String>) -> Answer {
+    engine(&app)?.say(mascot, text, sent_to).await.map(drop).map_err(code)
 }
 
 #[tauri::command]

@@ -376,6 +376,9 @@ pub struct Me {
     /// Whether mascots recall earlier conversations with this person. None: the server cannot say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remembers: Option<bool>,
+    /// The company that makes the answers, and gets what is said for that. None: it stays on the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -469,6 +472,9 @@ pub struct SendTurn {
     pub mascot_id: Uuid,
     pub epoch: u64,
     pub text: String,
+    /// The company that the person has been told this goes to. Without it, nothing goes there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_to: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

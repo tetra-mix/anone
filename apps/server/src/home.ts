@@ -21,7 +21,8 @@ import { dayOf, newborn, startOf } from './growth.ts'
 import { asksToKeep, conversations } from './hearsay.ts'
 import type { Audience } from './mascot.ts'
 import type { Dice } from './outing.ts'
-import { type Hearsay, type Responder, ScriptedResponder, innocent } from './responder.ts'
+import { OpenAiResponder } from './openai.ts'
+import { type Hearsay, type Line, type Responder, ScriptedResponder, innocent } from './responder.ts'
 import { type Result, fail, ok } from './result.ts'
 import { upgrade } from './schema.ts'
 import { digest, homeIdOf, makeCode } from './secret.ts'
@@ -69,6 +70,11 @@ export interface Person {
   look: Look | null
 }
 
+interface Told {
+  company: string
+  since: number
+}
+
 interface Room {
   visitId: string
   until: number
@@ -92,7 +98,7 @@ type TurnRow = {
 export class Home extends DurableObject<Env> {
   private readonly sql = this.ctx.storage.sql
   /** Tests replace these. */
-  responder: Responder = new ScriptedResponder()
+  responder: Responder = this.env.OPENAI_API_KEY ? new OpenAiResponder(this.env.OPENAI_API_KEY) : new ScriptedResponder()
   dice: Dice = Math.random
   /** Tests replace it. */
   now = () => Date.now()
@@ -156,6 +162,7 @@ export class Home extends DurableObject<Env> {
         loose: isLoose(traitsOf(me.mascotId, nature)),
         restUntil: this.restUntil(),
         remembers: this.remembers(),
+        ...(this.responder.company && { answersBy: this.responder.company }),
       },
       friends: this.friends(),
       visits: rows<Visit>('select data from visits order by updated_at, id'),
@@ -478,14 +485,30 @@ export class Home extends DurableObject<Env> {
     }
     const before = this.history(row.mascot_id, row.visit_id, CONTEXT_TURNS)
     const current = conversations([...before, row]).at(-1)!
+    const { company } = this.responder
+    if (company && input.sentTo === company) this.isTold(company, now)
+    const responder = !company || input.sentTo === company ? this.responder : new ScriptedResponder()
     const history = (this.remembers() ? before : current.slice(0, -1))
-      .filter((t) => t.status === 'done')
+      .filter((t) => t.status === 'done' && t.at >= this.mayLeaveSince())
       .map(({ prompt, answer }) => ({ prompt, answer }))
     this.sql.exec('insert into turns values (?, ?, ?, ?, ?, ?, ?, ?, ?)', ...Object.values(row))
     row.secret = this.keepSecret(row, asksToKeep(row.prompt)) ? 1 : 0
     await this.schedule()
-    this.ctx.waitUntil(this.reply(row, audience, history, input.epoch))
+    this.ctx.waitUntil(this.reply(row, audience, history, input.epoch, responder))
     return ok(toTurn(row))
+  }
+
+  /** The person knows from now on that what they say goes to this company. What they said before that never does. */
+  private isTold(company: string, now: number) {
+    if (this.ctx.storage.kv.get<Told>('told')?.company !== company) this.ctx.storage.kv.put<Told>('told', { company, since: now })
+  }
+
+  /** From when on what was said here may be given to whoever makes the answers. */
+  private mayLeaveSince(): number {
+    const { company } = this.responder
+    if (!company) return 0
+    const told = this.ctx.storage.kv.get<Told>('told')
+    return told?.company === company ? told.since : Infinity
   }
 
   /** When something was said. It is kept apart from the turns, because to clear them must not begin the count anew. */
@@ -557,14 +580,14 @@ export class Home extends DurableObject<Env> {
     return conversations(turns)
       .filter((turns) => !turns.some((turn) => turn.secret) && turns.at(-1)!.at <= now - CONVERSATION_MS)
       .flat()
-      .filter((turn) => turn.loose && turn.at > now - HEARSAY_MS)
+      .filter((turn) => turn.loose && turn.at > now - HEARSAY_MS && turn.at >= this.mayLeaveSince())
       .slice(-MOST_HEARSAY)
       .map(({ prompt }) => ({ by: this.me()!.name, text: prompt }))
   }
 
   /** What the mascot has heard elsewhere and may let slip here. One that keeps things to itself is not even given it. */
-  private async heardElsewhere(row: TurnRow, { ownerId, traits }: Audience): Promise<Hearsay[]> {
-    if (!this.responder.letsSlip || !isLoose(traits)) return []
+  private async heardElsewhere(row: TurnRow, { ownerId, traits }: Audience, responder: Responder): Promise<Hearsay[]> {
+    if (!responder.letsSlip || !isLoose(traits)) return []
     const others = row.visit_id
       ? [ownerId]
       : this.sql
@@ -579,13 +602,13 @@ export class Home extends DurableObject<Env> {
     return heard.flat().slice(-MOST_HEARSAY)
   }
 
-  private async reply(row: TurnRow, audience: Audience, history: { prompt: string; answer: string }[], epoch: number) {
+  private async reply(row: TurnRow, audience: Audience, history: Line[], epoch: number, answers: Responder) {
     const signal = AbortSignal.timeout(REPLY_MS)
     const { mascotName, traits, habits } = audience
     // It says that now and then, whether there is something or not. So nobody learns anything from it.
     const plays = isLoose(traits) && !history.length && this.dice() < INNOCENT
-    const responder = plays ? innocent : this.responder
-    const hearsay = plays ? [] : await this.heardElsewhere(row, audience).catch(() => [])
+    const responder = plays ? innocent : answers
+    const hearsay = plays ? [] : await this.heardElsewhere(row, audience, answers).catch(() => [])
     const common = { mascotName, character: { traits, habits }, hearsay, prompt: row.prompt }
     const conversation = row.visit_id
       ? { ...common, place: 'visit' as const, hostTurns: history }
@@ -602,8 +625,10 @@ export class Home extends DurableObject<Env> {
       }
       const still = await mascotOf(this.env, row.mascot_id).audience(this.me()!.userId, epoch)
       if (!signal.aborted && answer && (!row.visit_id || still?.visitId === row.visit_id)) status = 'done'
-    } catch {
-      // The answer stays failed. The person can ask again.
+    } catch (error) {
+      // The answer stays failed. The person can ask again. The log gets nothing of what was said.
+      const { name, status, code } = error as { name?: string; status?: number; code?: string }
+      console.error('no answer', { name, status, code })
     }
     // Cleared in the meantime: there is nothing to answer any more.
     const [final] = this.sql

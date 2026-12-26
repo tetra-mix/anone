@@ -10,6 +10,8 @@ export interface Env {
   PACE?: string
   /** `off`: no mascot thinks or does what it has in mind. All else goes on. */
   THINKING?: string
+  /** Lets a model of OpenAI answer. When it is not set, the mascots only say fixed lines. */
+  OPENAI_API_KEY?: string
   /** How often one address may try a code. */
   CODE_TRIES: RateLimit
 }

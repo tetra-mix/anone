@@ -1,13 +1,21 @@
 use crate::{
-    SIZE, Wishes, cast::Cast, director::Director, gesture::Gesture, input::Felt, marks::Mark, trip::Ground,
+    SIZE, Wishes,
+    antics::Show,
+    cast::Cast,
+    director::Director,
+    gesture::Gesture,
+    input::Felt,
+    ledge::FEET,
+    marks::Mark,
+    trip::{Ground, Roams},
     window::Window,
 };
 use ambit::{Error, Rect, Renderer};
-use anone_behavior::Heard;
+use anone_behavior::{Dice, Heard, Traits};
 use anone_core::{Place, Scene};
 use std::{
     path::PathBuf,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const IDLE: Duration = Duration::from_millis(66);
@@ -58,7 +66,10 @@ struct Picture {
 
 impl Artist {
     pub fn new(catalog: PathBuf) -> Self {
-        Self { catalog, picture: None, director: Director::default(), luck: Luck::default(), trouble: None }
+        let mut director = Director::default();
+        let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
+        director.begins_with(clock as usize % 10_000);
+        Self { catalog, picture: None, director, luck: Luck::default(), trouble: None }
     }
 
     /// After several failures in a row, someone else has to draw the mascots, until it works again.
@@ -121,19 +132,51 @@ impl Artist {
         self.director.was_let_go()
     }
 
-    /// Whether the own mascot would like to be on something higher, since the last call.
-    pub fn wants_up(&mut self, now: Instant) -> bool {
-        self.director.wants_up(now)
+    /// Whether nobody wants anything of the own mascot, and it is alone.
+    pub fn may_play(&self) -> bool {
+        !self.has_given_up() && self.director.may_play()
     }
 
-    /// There is nothing up there, so it goes for a walk.
-    pub fn stays_down(&mut self) {
-        self.director.stays_down(Instant::now());
+    /// Whether it is awake too, and has nothing else to do.
+    pub fn wants_to_play(&self) -> bool {
+        self.director.wants_to_play()
     }
 
-    /// Whether nobody has anything to do with anyone.
-    pub fn is_free(&self) -> bool {
-        self.director.is_idle()
+    /// Whether they talk or play. What they do on the desktop goes on after that.
+    pub fn is_engrossed(&self) -> bool {
+        self.director.is_engrossed()
+    }
+
+    pub fn roams(&self) -> Roams {
+        self.director.roams()
+    }
+
+    /// What it is like, and chance for one time.
+    pub fn temper(&mut self) -> Option<(Traits, Dice)> {
+        self.director.temper()
+    }
+
+    pub fn is_seen(&self) -> bool {
+        self.director.is_seen()
+    }
+
+    /// Whether it is busy with something of its own on the desktop, and whether that is to get away from the pointer.
+    pub fn plays(&mut self, plays: bool, flees: bool) {
+        self.director.plays(plays, flees);
+    }
+
+    /// How it is while it stays somewhere.
+    pub fn shows(&mut self, show: Option<Show>) {
+        self.director.shows(show, Instant::now());
+    }
+
+    /// Whether it sets off to there, in logical pixels.
+    pub fn walks_to(&mut self, x: f64) -> bool {
+        self.director.walks_to(x, Instant::now())
+    }
+
+    pub fn walks(&self) -> bool {
+        self.director.walks()
     }
 
     /// They fall, or leap to the right or the left, which `leaps` says.
@@ -326,12 +369,20 @@ impl Picture {
         self.cast.renderer().resize(edge(SIZE.0), edge(SIZE.1))?;
         let place = |place| {
             let (right, up) = director.shift(place, now);
-            let (left, top) = (left(place) + right, TOP - up);
+            // It grows from its feet.
+            let side = SIDE * director.body(place).size();
+            let (left, top) =
+                (left(place) + right - (side - SIDE) / 2.0, TOP - up - (FEET - TOP) * (side / SIDE - 1.0));
             let (x, y) = (edge(left), edge(top));
-            Rect { x, y, width: edge(left + SIDE) - x, height: edge(top + SIDE) - y }
+            Rect { x, y, width: edge(left + side) - x, height: edge(top + side) - y }
         };
         let step = self.drawn.map_or(Duration::ZERO, |drawn| now - drawn);
-        match self.cast.draw(place, step, now) {
+        let props = director.props(now).into_iter().map(|prop| {
+            let (left, top) = (prop.at.0 - prop.side / 2.0, prop.at.1 - prop.side / 2.0);
+            let (x, y) = (edge(left), edge(top));
+            (prop, Rect { x, y, width: edge(left + prop.side) - x, height: edge(top + prop.side) - y })
+        });
+        match self.cast.draw(place, &props.collect::<Vec<_>>(), step, now) {
             Ok(()) => {
                 window.show_picture(self.cast.renderer())?;
                 self.lost = None;

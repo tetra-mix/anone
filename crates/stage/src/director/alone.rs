@@ -1,15 +1,16 @@
 //! What a mascot does for itself, so that it is alive also when nothing happens.
 
 use super::*;
+use crate::antics::{self, Look};
+use anone_behavior::Traits;
 
-/// From one small turn of the eyes to the next, and how much longer it is while the person works.
+/// From one small turn of the eyes to the next.
 const GAZES: (f32, f32) = (10.0, 30.0);
-const HUSHED: f32 = 2.0;
 
-/// How one that sits down to rest falls asleep: until when, how far its lids are closed, how low its head hangs, and which way
+/// How one that sits down to rest falls asleep, after a yawn: until when, how far its lids are closed, how low its head hangs, and which way
 /// it looks. In the middle it starts up.
 const NODS: [(u64, f64, f32, f32); 6] = [
-    (1500, 0.5, 4.0, 0.0),
+    (1500, 0.0, -4.0, 0.0),
     (3600, 0.95, 13.0, 0.0),
     (4300, 0.0, -5.0, 0.0),
     (5200, 0.0, 0.0, 18.0),
@@ -20,6 +21,7 @@ const STARTS_UP: std::ops::Range<Duration> = ms(3600)..ms(4300);
 /// Out of 100 times.
 const NODS_OFF: f32 = 60.0;
 const HUMS: f32 = 25.0;
+const THINKS: f32 = 45.0;
 const WONDERS: f32 = 30.0;
 const BUMPS: f32 = 50.0;
 
@@ -51,25 +53,35 @@ pub(super) struct Hiding {
     pub out: f64,
 }
 
+/// What it does with the desktop, of which only the stage knows.
+#[derive(Default)]
+pub(super) struct Playing {
+    pub is_on: bool,
+    /// It walks although the pointer is near: that is why.
+    pub flees: bool,
+    pub show: Option<Show>,
+    /// Where it could go if no pointer was near.
+    pub ground: Option<Ground>,
+    times: u64,
+}
+
 fn between(dice: &mut Dice, (from, to): (f32, f32)) -> f32 {
     from + dice.up_to(to - from)
 }
 
 impl Director {
     pub(super) fn pass_time(&mut self, now: Instant) {
-        let is_hushed = self.hushed;
         for place in BOTH {
             let is_free = self.regards(place).is_none();
             let Some(member) = self.seat(place) else { continue };
             member.nods.take_if(|from| !is_free || now >= *from + ms(NODS[NODS.len() - 1].0));
             let (gaze, dice) = (&mut member.gaze, &mut member.dice);
-            let pause =
-                |dice: &mut Dice| Duration::from_secs_f32(between(dice, GAZES) * if is_hushed { HUSHED } else { 1.0 });
+            let pause = |dice: &mut Dice| Duration::from_secs_f32(between(dice, GAZES));
             let next = *gaze.next.get_or_insert_with(|| now + pause(dice));
             if now < next {
                 continue;
             }
-            if gaze.follows == 0 && !is_hushed && dice.up_to(10.0) < 3.0 {
+            if gaze.follows == 0 && dice.up_to(10.0) < 3.0 {
                 gaze.follows = 4 + dice.up_to(4.0) as u32;
             }
             if gaze.follows > 0 {
@@ -89,16 +101,115 @@ impl Director {
 
     /// What it shows when it begins something.
     pub(super) fn turns_to(&mut self, place: Place, activity: Activity, now: Instant) {
-        if self.hushed || self.unseen {
+        if self.unseen || self.playing.is_on {
             return;
         }
         let Some(member) = self.seat(place) else { return };
+        let has_slept = member.nods.is_none() && member.body.lids() > 0.5;
         let chance = member.dice.up_to(100.0);
+        if has_slept && activity != Activity::Rest {
+            return self.wakes_up(place, now);
+        }
         match activity {
             Activity::Rest if chance < NODS_OFF => member.nods = Some(now),
             Activity::Daydream if chance < HUMS => self.sign(place, Sign::Note, now + ms(1200), ms(4400)),
+            Activity::Daydream if chance < HUMS + THINKS => self.thinks(place, now),
             Activity::Watch if chance < WONDERS => self.sign(place, Sign::Question, now + TURNS, ms(1800)),
             _ => {}
+        }
+    }
+
+    /// Whether nobody wants anything of the own mascot, nor of its guest.
+    pub fn may_play(&self) -> bool {
+        let is_up = |member: &Member| !member.asleep;
+        self.own.as_ref().is_some_and(is_up)
+            && self.guest.as_ref().is_none_or(is_up)
+            && !self.room.is_cross()
+            && self.heeded.is_none()
+            && self.held.is_none()
+            && !self.is_read
+            && !self.still
+            && self.roams.pause().is_some()
+            && self.walkers().iter().all(|place| self.room.mind(*place).is_some_and(|mind| !mind.is_offended()))
+    }
+
+    /// Whether they talk or play. What they do on the desktop goes on after that.
+    pub fn is_engrossed(&self) -> bool {
+        self.line.is_some() || self.round.is_some() || BOTH.into_iter().any(|place| self.room.is_engaged(place))
+    }
+
+    /// Whether it is awake too, and has nothing else to do.
+    pub fn wants_to_play(&self) -> bool {
+        self.may_play()
+            && !self.is_engrossed()
+            && !self.is_moving()
+            && !self.goes_home
+            && self.hiding.out == 0.0
+            && self.walkers().iter().all(|place| {
+                self.member(*place).is_some_and(|member| member.petted.is_none())
+                    && self.room.mind(*place).is_some_and(|mind| mind.activity() != Activity::Rest)
+            })
+    }
+
+    pub fn roams(&self) -> Roams {
+        self.roams
+    }
+
+    pub fn is_seen(&self) -> bool {
+        !self.unseen
+    }
+
+    /// What the own mascot is like, and chance for one time. It is not the same after each start.
+    pub fn temper(&mut self) -> Option<(Traits, Dice)> {
+        let own = self.own.as_ref()?.mascot;
+        let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
+        self.playing.times += 1;
+        Some((self.room.mind(Place::Own)?.traits, Dice::new(own, clock ^ (self.playing.times << 40))))
+    }
+
+    pub fn plays(&mut self, plays: bool, flees: bool) {
+        (self.playing.is_on, self.playing.flees) = (plays, flees);
+    }
+
+    pub fn shows(&mut self, show: Option<Show>, now: Instant) {
+        if std::mem::replace(&mut self.playing.show, show) == show {
+            return;
+        }
+        self.last_beat = Some(now);
+        if show.is_some() {
+            for member in [&mut self.own, &mut self.guest].into_iter().flatten() {
+                (member.nods, member.sign) = (None, None);
+            }
+        }
+    }
+
+    /// Whether it sets off to there. It does not run from a hand that reaches for it, except when that is the point.
+    pub fn walks_to(&mut self, x: f64, now: Instant) -> bool {
+        let ground = if self.near && !self.playing.flees { None } else { self.playing.ground };
+        self.trip = ground.and_then(|ground| Trip::to(x, ground, self.walkers(), now));
+        self.trip.is_some()
+    }
+
+    pub fn walks(&self) -> bool {
+        self.trip.is_some()
+    }
+
+    /// What someone shows of what they do on the desktop. Two who talk up there look at each other.
+    pub(super) fn show_of(&self, place: Place) -> Option<Show> {
+        self.playing.show.filter(|_| self.guest.is_none() || self.regards(place).is_none())
+    }
+
+    fn looks(&self, look: Look, place: Place) -> (f32, f32) {
+        match look {
+            Look::Person => (0.0, 0.0),
+            Look::Down => (0.0, 14.0),
+            Look::Up => (0.0, -14.0),
+            Look::Left => (-WATCH, 0.0),
+            Look::Right => (WATCH, 0.0),
+            Look::Other => (TALK * inward(place), 0.0),
+            Look::Pointer => {
+                self.pointer.map_or((0.0, 0.0), |(x, y)| antics::toward(touch::head(place), (x, y), FARTHEST))
+            }
         }
     }
 
@@ -113,6 +224,9 @@ impl Director {
     }
 
     pub(super) fn face_alone(&self, place: Place) -> Option<(f32, f32)> {
+        if let Some(show) = self.show_of(place) {
+            return Some(self.looks(show.look, place));
+        }
         if let Some((_, _, down, side)) = self.nodding(place).filter(|_| self.regards(place).is_none()) {
             return Some((side, down));
         }
@@ -122,18 +236,26 @@ impl Director {
 
     pub(super) fn pose_alone(&self, place: Place, now: Instant) -> Pose {
         let mut pose = Pose::default();
-        if let Some((_, lids, ..)) = self.nodding(place) {
+        if let Some((until, lids, ..)) = self.nodding(place) {
             pose.lids = lids;
+            pose.face = Some(if until == NODS[0].0 { Face::Yawn } else { Face::Drowsy });
             let since = self.member(place).and_then(|member| member.nods).unwrap_or(now);
             pose.surprise = if STARTS_UP.contains(&(now - since)) { 0.7 } else { 0.0 };
         }
         if place == Place::Own && self.hiding.until.is_some() {
             pose.lean = -12.0;
         }
+        if let Some(show) = self.show_of(place) {
+            let Show { lean, lids, worry, face, stretch, shivers, munch, .. } = show;
+            pose = Pose { lean, lids, worry, face, stretch, shivers, munch, ..Pose::default() };
+        }
         pose
     }
 
     pub(super) fn sign_alone(&self, place: Place, now: Instant) -> Option<Sign> {
+        if let Some(show) = self.show_of(place) {
+            return show.sign;
+        }
         let since = self.member(place)?.nods?;
         STARTS_UP.contains(&now.saturating_duration_since(since)).then_some(Sign::Alert)
     }
@@ -146,7 +268,7 @@ impl Director {
             let end = if right { ground.ends.1 } else { ground.ends.0 };
             (x - end).abs() <= AT_EDGE
         });
-        if !at_edge || self.hushed || self.unseen || self.still {
+        if !at_edge || self.unseen || self.still {
             return;
         }
         let Some(member) = self.seat(place).as_mut().filter(|member| !member.asleep) else { return };
@@ -165,7 +287,7 @@ impl Director {
         let can = is_edge
             && self.guest.is_none()
             && !self.still
-            && !self.hushed
+            && !self.playing.is_on
             && !self.unseen
             && self.roams.pause().is_some()
             && self.is_free(Place::Own)
@@ -211,26 +333,20 @@ mod tests {
     use Place::Own;
 
     #[test]
-    fn its_eyes_wander_and_less_while_the_person_works() {
-        let turns = |hushed| {
-            let mut turns = 0;
-            for mascot in 1..20 {
-                let mut play = Play::alone(mascot);
-                play.director.hushed = hushed;
-                let mut last = (0.0, 0.0);
-                for _ in 0..6000 {
-                    play.step();
-                    let gaze = play.director.member(Own).unwrap().gaze.at;
-                    assert!(gaze.0.abs() <= 20.0 && gaze.1.abs() <= 9.0);
-                    let face = play.director.face(Own);
-                    assert!(face.0.abs() <= FARTHEST.0 && face.1.abs() <= FARTHEST.1, "{face:?}");
-                    turns += usize::from(std::mem::replace(&mut last, gaze) != gaze);
-                }
+    fn its_eyes_wander() {
+        let mut turns = 0;
+        for mascot in 1..20 {
+            let mut play = Play::alone(mascot);
+            let mut last = (0.0, 0.0);
+            for _ in 0..6000 {
+                play.step();
+                let gaze = play.director.member(Own).unwrap().gaze.at;
+                let face = play.director.face(Own);
+                assert!(face.0.abs() <= FARTHEST.0 && face.1.abs() <= FARTHEST.1, "{face:?}");
+                turns += usize::from(std::mem::replace(&mut last, gaze) != gaze);
             }
-            turns / 19
-        };
-        let (free, hushed) = (turns(false), turns(true));
-        assert!((20..80).contains(&free) && (5..15).contains(&hushed), "{free} and {hushed} in five minutes");
+        }
+        assert!((20..80).contains(&(turns / 19)), "{turns} in 19 times five minutes");
     }
 
     #[test]
@@ -269,7 +385,7 @@ mod tests {
         play.goes_on(3000);
         assert_eq!(play.director.hiding.out, PEEKS);
         play.near = false;
-        play.director.set_hushed(true, play.now());
+        play.heeds(Own);
         play.goes_on(3000);
         assert_eq!(play.director.hiding.out, 0.0);
     }

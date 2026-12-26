@@ -1,8 +1,10 @@
 use crate::{
-    body::Body,
+    body::{Body, Face},
+    director::things::Prop,
     gesture::{Gesture, Reaction},
 };
 use ambit::{Error, Rect, Renderer, Result};
+use anone_behavior::Thing;
 use anone_core::{
     Actor, Place, Scene,
     types::{CHARACTER, Look},
@@ -15,8 +17,9 @@ const FIRST_LOOK: &str =
 /// How long a motion may wait for the one before it to end. Later it would no longer fit what happened.
 const PLAY_WAITS: Duration = Duration::from_secs(2);
 
-/// Those of human-v1 that are held, and both of its lids.
-const EXPRESSIONS: [&str; 4] = ["surprise", "worry", "smile", "eyelids"];
+/// Those of human-v1 that are held, and both of its lids. After them come those of [`Face::ALL`].
+const EXPRESSIONS: [&str; 6] = ["surprise", "worry", "smile", "eyelids", "blush", "munch"];
+const HELD: usize = EXPRESSIONS.len() + Face::ALL.len();
 /// Less than this is nothing, and lets the face do something else.
 const FAINT: f64 = 0.02;
 
@@ -24,7 +27,12 @@ const FAINT: f64 = 0.02;
 pub struct Cast {
     renderer: Renderer,
     members: Vec<Member>,
+    /// The things that have been brought so far. None could not be, and they do without it.
+    things: Vec<(u64, Option<Held>)>,
 }
+
+/// How a thing was last turned, leaned and pressed.
+type Held = ((f32, f32), (f64, f64));
 
 struct Member {
     place: Place,
@@ -35,8 +43,8 @@ struct Member {
     reduced_motion: bool,
     face: (f32, f32),
     bend: (f64, f64),
-    /// How strong each of [`EXPRESSIONS`] is held.
-    held: [Option<f64>; 4],
+    /// How strong each expression is held.
+    held: [Option<f64>; HELD],
     gestures: bool,
     /// What has not started yet, and until when it may.
     waiting: Option<(Gesture, Instant)>,
@@ -50,9 +58,24 @@ fn number(place: Place) -> u64 {
     }
 }
 
+/// There is one for each thing in each seat, after those of the mascots.
+fn number_of(prop: &Prop) -> u64 {
+    10 + 4 * prop.seat as u64 + prop.thing as u64
+}
+
+/// As the catalog calls it.
+fn name(thing: Thing) -> &'static str {
+    match thing {
+        Thing::Ball => "ball",
+        Thing::Book => "book",
+        Thing::Computer => "laptop",
+        Thing::Magnifier => "magnifier",
+    }
+}
+
 impl Cast {
     pub fn new(renderer: Renderer) -> Self {
-        Self { renderer, members: Vec::new() }
+        Self { renderer, members: Vec::new(), things: Vec::new() }
     }
 
     pub fn renderer(&mut self) -> &mut Renderer {
@@ -135,8 +158,9 @@ impl Cast {
             self.renderer.bend(number, bend.0, bend.1)?;
             member.bend = bend;
         }
-        let weights = [body.surprise(), body.worry(), body.smile(), body.lids()];
-        for ((name, held), weight) in EXPRESSIONS.into_iter().zip(&mut member.held).zip(weights) {
+        let weights = [body.surprise(), body.worry(), body.smile(), body.lids(), body.blush(), body.munch()];
+        let all = EXPRESSIONS.into_iter().zip(weights).chain(Face::ALL.map(expression).into_iter().zip(body.faces()));
+        for ((name, weight), held) in all.zip(&mut member.held) {
             let weight = (weight > FAINT).then_some(weight.min(1.0));
             if *held != weight {
                 match self.renderer.express(number, name, weight) {
@@ -153,8 +177,44 @@ impl Cast {
         Ok(())
     }
 
-    /// Moves everyone on and draws them, the own mascot in front.
-    pub fn draw(&mut self, place: impl Fn(Place) -> Rect, step: Duration, now: Instant) -> Result {
+    /// Gets something ready to be drawn, and says whether it can be.
+    fn bring(&mut self, prop: &Prop) -> Result<bool> {
+        let number = number_of(prop);
+        let index = match self.things.iter().position(|(known, _)| *known == number) {
+            Some(index) => index,
+            None => {
+                let loaded = self.renderer.load(number, name(prop.thing));
+                let held = match loaded.and_then(|()| self.renderer.set_gestures(number, false)) {
+                    Ok(()) => Some(((0.0, 0.0), (0.0, 1.0))),
+                    Err(error) => {
+                        eprintln!("a thing cannot be shown: {error}");
+                        None
+                    }
+                };
+                self.things.push((number, held));
+                self.things.len() - 1
+            }
+        };
+        let Some((face, bend)) = &mut self.things[index].1 else { return Ok(false) };
+        if *face != prop.face {
+            self.renderer.face(number, prop.face.0.into(), prop.face.1.into())?;
+            *face = prop.face;
+        }
+        if *bend != (prop.roll, prop.stretch) {
+            self.renderer.bend(number, prop.roll, prop.stretch)?;
+            *bend = (prop.roll, prop.stretch);
+        }
+        Ok(true)
+    }
+
+    /// Moves everyone on and draws them, the own mascot in front of the guest, and what they have before both.
+    pub fn draw(
+        &mut self,
+        place: impl Fn(Place) -> Rect,
+        props: &[(Prop, Rect)],
+        step: Duration,
+        now: Instant,
+    ) -> Result {
         for member in &mut self.members {
             // It may have waited where nothing was drawn.
             member.waiting.take_if(|(_, until)| now >= *until);
@@ -173,7 +233,27 @@ impl Cast {
         }
         let mut placements: Vec<_> = self.members.iter().map(|m| (number(m.place), place(m.place))).collect();
         placements.sort_by_key(|(number, _)| std::cmp::Reverse(*number));
+        for (prop, rect) in props {
+            if self.bring(prop)? {
+                placements.push((number_of(prop), *rect));
+            }
+        }
         self.renderer.frame(&placements, step)
+    }
+}
+
+/// As human-v1 calls it.
+fn expression(face: Face) -> &'static str {
+    match face {
+        Face::Sparkle => "sparkle",
+        Face::Proud => "proud",
+        Face::Scared => "scared",
+        Face::Sly => "sly",
+        Face::Drowsy => "drowsy",
+        Face::Pout => "pout",
+        Face::Flat => "flat",
+        Face::Teary => "teary",
+        Face::Yawn => "yawn",
     }
 }
 
@@ -199,7 +279,7 @@ impl Member {
             reduced_motion: false,
             face: (0.0, 0.0),
             bend: (0.0, 1.0),
-            held: [None; 4],
+            held: [None; HELD],
             gestures: true,
             waiting: None,
         }
@@ -243,13 +323,15 @@ mod tests {
 
     struct Show {
         cast: Cast,
+        props: Vec<(Prop, Rect)>,
         now: Instant,
     }
 
     impl Show {
         fn new() -> Self {
             let surface = Surface::offscreen(200, 100).unwrap();
-            Self { cast: Cast::new(Renderer::new(surface, Path::new(DEV_CATALOG)).unwrap()), now: Instant::now() }
+            let cast = Cast::new(Renderer::new(surface, Path::new(DEV_CATALOG)).unwrap());
+            Self { cast, props: Vec::new(), now: Instant::now() }
         }
 
         fn frames(&mut self, actors: &[Actor], count: usize) -> Vec<u8> {
@@ -257,7 +339,7 @@ mod tests {
             for _ in 0..count {
                 self.now += STEP;
                 self.cast.set(&scene, false).unwrap();
-                self.cast.draw(at, STEP, self.now).unwrap();
+                self.cast.draw(at, &self.props, STEP, self.now).unwrap();
             }
             self.cast.renderer.read().unwrap()
         }
@@ -288,6 +370,16 @@ mod tests {
         assert!(seen(&show.frames(&[own.clone(), other.clone()], 1), Place::Guest));
         let left = show.frames(std::slice::from_ref(&other), 1);
         assert!(!seen(&left, Place::Own) && seen(&left, Place::Guest));
+        assert!(show.frames(&[], 1).iter().all(|&byte| byte == 0));
+        // What they have is drawn where it is, also when nobody is behind it, and goes again.
+        for (seat, thing) in [Thing::Ball, Thing::Book, Thing::Computer, Thing::Magnifier].into_iter().enumerate() {
+            let prop =
+                Prop { thing, seat: seat % 3, at: (0.0, 0.0), side: 60.0, face: (0.0, 5.0), roll: 8.0, stretch: 0.9 };
+            show.props = vec![(prop, Rect { x: 20, y: 20, width: 60, height: 60 })];
+            let shown = show.frames(&[], 1);
+            assert!(seen(&shown, Place::Guest) && !seen(&shown, Place::Own), "{thing:?}");
+        }
+        show.props.clear();
         assert!(show.frames(&[], 1).iter().all(|&byte| byte == 0));
         drop(show);
 

@@ -1,7 +1,7 @@
 //! What the mascots say. To each other they only talk about what both of them see right now: never about their owners, what
 //! was said to one of them, or a message that one carries. That stays so when a model writes the lines.
 
-use anone_behavior::{Activity, Heard, Subject, Temper, Topic};
+use anone_behavior::{Activity, Game, Heard, Subject, Temper, Thing, Topic};
 use anone_core::types::{Tale, TaleKind};
 
 /// Said by turns. The first line is by the one who begins.
@@ -15,11 +15,33 @@ pub fn of(subject: Subject) -> Lines {
         Subject::Topic(Topic::LeavesSoon) => &[LEAVES, "え、もう？", "また来る！"],
         Subject::Topic(Topic::CameBack) => &["あ、来てたの？", "おじゃましてるよ", "ゆっくりしてって"],
         Subject::Topic(Topic::MadeUp) => &["このまえは、ごめん", "もういいよ", "へへ"],
-        Subject::Topic(Topic::Quarrel { count }) => QUARRELS[count % QUARRELS.len()],
-        Subject::Topic(Topic::Played { count }) => AFTER_PLAY[count % AFTER_PLAY.len()],
-        Subject::Topic(Topic::Chased { count }) => AFTER_CHASE[count % AFTER_CHASE.len()],
-        Subject::Small(count) => SMALL_TALK[count % SMALL_TALK.len()],
+        Subject::Topic(Topic::Quarrel { count }) => by_turns(QUARRELS, count),
+        Subject::Topic(Topic::Played { game, count }) => by_turns(after(game), count),
+        Subject::Topic(Topic::About { thing, count }) => by_turns(about(thing), count),
+        Subject::Small(count) => by_turns(SMALL_TALK, count),
     }
+}
+
+fn by_turns<T: Copy>(all: &[T], count: usize) -> T {
+    all[count % all.len()]
+}
+
+/// To the other one, to play.
+pub fn invite(game: Game, count: usize) -> &'static str {
+    let lines: &[&str] = match game {
+        Game::Hop => &["ジャンプしよ！", "どっちが高いかな"],
+        Game::Chase => &["おいかけっこしよ！", "つかまえてみて！"],
+        Game::With(Thing::Ball) => &["ボールしよ！", "いくよー！", "落としたら負けね"],
+        Game::With(Thing::Book) => &["いっしょに読も", "この本、見て"],
+        Game::With(Thing::Computer) => &["これ見て見て", "いいもの見つけた"],
+        Game::With(Thing::Magnifier) => &["ちょっと見せて", "じっとしてて"],
+    };
+    by_turns(lines, count)
+}
+
+/// Not now, and nobody has to mind.
+pub fn decline(count: usize) -> &'static str {
+    by_turns(&["いまはいいや", "あとでね", "んー、また今度"], count)
 }
 
 /// What a mascot says to itself when it begins something, if it says anything.
@@ -29,6 +51,10 @@ pub fn mutter(about: Activity) -> &'static str {
         Activity::Daydream | Activity::Beside => "ぼーっとしよ",
         Activity::Watch => "画面、広いね",
         Activity::Wander => "すみっこ、いいね",
+        Activity::With(Thing::Ball) => "ころころ…",
+        Activity::With(Thing::Book) => "つづき読も",
+        Activity::With(Thing::Computer) => "カタカタしよ",
+        Activity::With(Thing::Magnifier) => "なにかないかな",
     }
 }
 
@@ -79,13 +105,66 @@ pub fn answer(heard: Heard, count: usize) -> &'static str {
     } else {
         &["うん", "へえ", "そっか"]
     };
-    lines[count % lines.len()]
+    by_turns(lines, count)
 }
 
-const AFTER_PLAY: &[Lines] =
-    &[&["高くとべた！", "見てた！"], &["ぴったり！", "もう一回！"], &["目がまわる…", "だいじょうぶ？"]];
+fn after(game: Game) -> &'static [Lines] {
+    match game {
+        Game::Hop => &[
+            &["高くとべた！", "見てた！"],
+            &["ぴったり！", "もう一回！"],
+            &["目がまわる…", "だいじょうぶ？", "だいじょばない"],
+        ],
+        Game::Chase => {
+            &[&["はやい！", "へへ"], &["つかれた…", "ひとやすみ"], &["つかまえた！", "ずるい！", "ずるくない！"]]
+        }
+        Game::With(Thing::Ball) => &[
+            &["つづいたね！", "あとちょっとだった", "もう一回やる？"],
+            &["あー、落ちた！", "いまの高すぎ！", "ごめんごめん"],
+            &["ナイス！", "そっちもナイス！"],
+            &["おでこ痛い…", "まるくなった？", "もとからまるい"],
+        ],
+        Game::With(Thing::Book) => &[
+            &["つづき、気になる", "次のページいい？", "まだ読んでる！"],
+            &["この絵、かわいい", "どれどれ", "これ！", "ほんとだ"],
+            &["むずかしいね", "字が多いね", "絵だけ見よ"],
+            &["犯人、だれだと思う？", "このひと", "えー、うそだ"],
+        ],
+        Game::With(Thing::Computer) => &[
+            &["これ、どうやるの？", "ここ押すんだよ", "おおー"],
+            &["ねこの動画だ", "もう一回見よ", "もう一回ね"],
+            &["いまの消えた？", "なにも押してないよ", "押したでしょ"],
+            &["ゲームしよ", "先にやっていいよ", "やった！"],
+        ],
+        Game::With(Thing::Magnifier) => &[
+            &["目、おっきい！", "そっちもだよ！"],
+            &["まつげ、発見！", "それだけ？", "それだけ！"],
+            &["ほっぺ、ぷにぷに", "近い近い！", "へへ"],
+        ],
+    }
+}
 
-const AFTER_CHASE: &[Lines] = &[&["はやい！", "へへ"], &["つかれた…", "ひとやすみ"]];
+/// To the one who has it.
+fn about(thing: Thing) -> &'static [Lines] {
+    match thing {
+        Thing::Ball => &[&["いいボールだね", "でしょ"]],
+        Thing::Book => &[
+            &["なに読んでるの？", "ぼうけんの話", "いいなあ"],
+            &["おもしろい？", "いまいいところ", "あとで教えて"],
+            &["それ、何ページ？", "3ページめ", "まだまだだね"],
+        ],
+        Thing::Computer => &[
+            &["なにしてるの？", "カタカタしてる", "かっこいい"],
+            &["お仕事？", "ごっこ", "ごっこかー"],
+            &["それ、おもしろい？", "見る？", "あとで見る"],
+        ],
+        Thing::Magnifier => &[
+            &["なに見てるの？", "ほこり", "ほこりかー"],
+            &["探しもの？", "うん、なにか", "なにかって？", "なにか！"],
+            &["名探偵だ", "事件はどこかな", "ここは平和だよ"],
+        ],
+    }
+}
 
 /// About nothing, and either of them could begin it.
 const QUARRELS: &[Lines] = &[
@@ -95,10 +174,30 @@ const QUARRELS: &[Lines] = &[
 ];
 
 const SMALL_TALK: &[Lines] = &[
-    &["すみっこ、いいね", "わかる"],
+    &["すみっこ、いいね", "わかる", "おちつくよね"],
+    &["しりとりしよ", "いいよ、りんご", "ごりら", "らっこ", "こあら", "また「ら」だ！"],
     &["なに考えてた？", "なんにも", "いいね"],
-    &["画面、広いね", "はしっこ遠いよ"],
-    &["髪さわっていい？", "だめ！"],
-    &["ねむい…", "ぼーっとしよ"],
-    &["にらめっこしよ", "…", "負けた！"],
+    &["じゃんけんしよ", "手がないよ", "じゃあ顔で", "ぐー！"],
+    &["画面、広いね", "はしっこ遠いよ", "いつか行こ"],
+    &["髪さわっていい？", "だめ！", "ちょっとだけ", "ちょっとならいい"],
+    &["にらめっこしよ", "いいよ", "…", "…ぷっ", "勝った！"],
+    &["ねむい…", "ぼーっとしよ", "うん"],
+    &["雲、食べてみたいな", "わたあめ味かな", "ぜったいそう"],
+    &["まる、さんかく", "しかく！", "正解！"],
+    &["好きな食べもの、なに？", "プリン", "わかる", "そっちは？", "プリン！"],
+    &["ひみつ基地つくろ", "どこに？", "このへん", "もう見えてるよ"],
+    &["ものまねします", "どうぞ", "…ねこ！", "似てる！"],
+    &["あっちむいて…", "ほい！", "あ、つられた"],
+    &["もし飛べたら？", "上から見る", "なにを？", "ここ！"],
+    &["なぞなぞです", "はい", "まるくて動くもの", "わたし！", "正解！"],
+    &["せーので言お", "なにを？", "せーの", "え、待って"],
+    &["いま何時だろ", "おやつの時間", "いつもそれ"],
+    &["静かだね", "しゃべっちゃった", "ほんとだ"],
+    &["ねえねえ", "なに？", "呼んだだけ", "もう！"],
+    &["背、のびた？", "わかる？", "気のせいかも"],
+    &["いち、に", "さん、し", "ご！", "そろった！"],
+    &["カーソル、はやいね", "つかまえられる？", "むり"],
+    &["うた、うたお", "ららら", "るるる", "いい感じ"],
+    &["海、見たことある？", "画面でなら", "青いよね", "青い"],
+    &["いまのだれの声？", "きみの", "そっか"],
 ];

@@ -5,7 +5,7 @@ use crate::{Frame, SIZE, overlay::HEAD};
 use std::time::{Duration, Instant};
 
 /// The feet of a mascot, from the top of its window in logical pixels, and how much room its head needs above them.
-const FEET: f64 = 231.0;
+pub const FEET: f64 = 231.0;
 const TALL: f64 = FEET - HEAD + 58.0;
 /// How far from the end of an edge someone can still stand.
 const SAFE: f64 = 22.0;
@@ -13,7 +13,8 @@ const SAFE: f64 = 22.0;
 const DROPS: f64 = 110.0;
 const REACHES_OVER: f64 = 45.0;
 /// How far one can leap, to the side and up, and from where on that is worth it.
-const LEAPS: (f64, f64) = (420.0, 460.0);
+/// Most windows begin near the top of the screen.
+const LEAPS: (f64, f64) = (420.0, 1000.0);
 const WORTH_IT: f64 = 70.0;
 
 /// In logical pixels and seconds.
@@ -117,6 +118,20 @@ impl Desk<'_> {
             .collect();
         ways.sort_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()));
         ways.first().copied()
+    }
+
+    /// Another window that one can leap to from the one it stands on: up, down or across, as near as it goes.
+    pub fn reaches(&self, (x, y): (f64, f64), from: &Ledge) -> Option<(Ledge, f64)> {
+        let units = self.units;
+        let ways = self.ledges.iter().filter(|ledge| ledge.id != from.id).filter_map(|ledge| {
+            let up = (y - self.y_on(ledge)) / units;
+            let (left, right) = self.span(ledge);
+            let (left, right) = (left + SAFE * units, right - SAFE * units);
+            let to = (left <= right).then(|| x.clamp(left, right))?;
+            let is_near = (-LEAPS.1..=LEAPS.1).contains(&up) && (to - x).abs() / units <= LEAPS.0;
+            (is_near && self.holds(ledge, to)).then_some((*ledge, to))
+        });
+        ways.min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
     }
 
     /// From where to where the window may go so that everyone stays on a ledge.
