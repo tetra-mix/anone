@@ -155,6 +155,9 @@ impl Stage {
             return;
         };
         self.play.last = Some(name);
+        if let Some(what) = antics::pastime(name) {
+            self.artist.has_fun(what);
+        }
         self.play.next = Some(now + Duration::from_secs_f32(60.0 * (minutes.0 + dice.up_to(minutes.1 - minutes.0))));
         self.play.begin(self.scene.actors.len(), steps);
     }
@@ -307,6 +310,7 @@ impl Stage {
                 rests,
                 idle: if self.artist.is_seen() { idle } else { idle.min(AWAY / 2) },
                 new,
+                into: self.artist.taken_with(),
             })
         })
     }

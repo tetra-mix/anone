@@ -1,4 +1,4 @@
-import type { Habit } from '@anone/contracts'
+import type { Habit, Pastime } from '@anone/contracts'
 import type { Traits } from './traits.ts'
 
 /**
@@ -16,6 +16,8 @@ export type Conversation = {
 export interface Character {
   traits: Traits
   habits: Habit[]
+  /** What it is taken with right now. */
+  into?: Pastime[]
 }
 
 /** Something that a friend of the listener has said to the mascot in another home. */

@@ -3,7 +3,7 @@
 use anone_behavior::*;
 use anone_core::{
     Place::{self, Guest, Own},
-    types::{Bond, Deed, Errand, ErrandEnd, ErrandKind, Fondness, Habit, Mood, Nature, Shifts},
+    types::{Bond, Deed, Errand, ErrandEnd, ErrandKind, Fondness, Habit, Mood, Nature, Pastime, Shifts},
 };
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -314,7 +314,7 @@ fn extreme(shift: i8) -> impl Iterator<Item = Day> {
     (1..=MANY).map(move |mascot| {
         let mut day = Day::alone(mascot);
         day.room.set(Own, None);
-        let nature = Nature { shifts: shifts[mascot as usize % shifts.len()], habits: Vec::new() };
+        let nature = Nature { shifts: shifts[mascot as usize % shifts.len()], ..Nature::default() };
         day.room.set(Own, Some((Uuid::from_u128(mascot * 7919), &nature)));
         day
     })
@@ -541,6 +541,25 @@ fn whoever_it_has_in_mind_may_not_want_to() {
         }
     }
     assert!(ends.iter().all(|count| *count > 5), "{ends:?}");
+}
+
+#[test]
+fn it_does_more_of_what_it_is_taken_with() {
+    let times = |what, into: &[Pastime]| -> usize {
+        let count = |mascot| {
+            let mut day = Day::alone(mascot);
+            day.room
+                .set(Own, Some((Uuid::from_u128(mascot * 7919), &Nature { into: into.to_vec(), ..Nature::default() })));
+            day.until(seconds(4 * 3600));
+            day.room.deeds().iter().filter(|(_, deed)| *deed == Deed::Fun(what)).count()
+        };
+        (1..=MANY).map(count).sum()
+    };
+    for what in [Pastime::Book, Pastime::Computer, Pastime::Magnifier, Pastime::Walk, Pastime::Watch] {
+        let (before, after) = (times(what, &[]), times(what, &[what]));
+        println!("{what:?}: {before} and {after}");
+        assert!(before > 0 && after * 10 > before * 13, "{what:?}: {before} and {after}");
+    }
 }
 
 #[test]

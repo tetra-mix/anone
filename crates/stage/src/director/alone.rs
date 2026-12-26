@@ -3,6 +3,7 @@
 use super::*;
 use crate::antics::{self, Look};
 use anone_behavior::Traits;
+use anone_core::types::Pastime;
 
 /// From one small turn of the eyes to the next.
 const GAZES: (f32, f32) = (10.0, 30.0);
@@ -131,6 +132,16 @@ impl Director {
             && !self.still
             && self.roams.pause().is_some()
             && self.walkers().iter().all(|place| self.room.mind(*place).is_some_and(|mind| !mind.is_offended()))
+    }
+
+    pub fn taken_with(&self) -> &[Pastime] {
+        self.room.mind(Place::Own).map_or(&[], |mind| mind.taken_with())
+    }
+
+    pub fn has_fun(&mut self, what: Pastime) {
+        for place in self.walkers() {
+            self.room.has_fun(*place, what);
+        }
     }
 
     /// Whether they talk or play. What they do on the desktop goes on after that.
