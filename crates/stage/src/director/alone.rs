@@ -246,7 +246,8 @@ impl Director {
             pose.lean = -12.0;
         }
         if let Some(show) = self.show_of(place) {
-            pose = Pose { lean: show.lean, lids: show.lids, worry: show.worry, ..Pose::default() };
+            let Show { lean, lids, worry, face, stretch, shivers, munch, .. } = show;
+            pose = Pose { lean, lids, worry, face, stretch, shivers, munch, ..Pose::default() };
         }
         pose
     }
