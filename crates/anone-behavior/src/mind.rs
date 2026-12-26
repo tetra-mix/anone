@@ -2,7 +2,7 @@ use crate::{
     room::Topic,
     traits::{Traits, habits},
 };
-use anone_core::types::{Bond, Habit, Mood, Nature};
+use anone_core::types::{Bond, Habit, Mood, Nature, Pastime};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -61,6 +61,17 @@ pub enum Thing {
     Book,
     Computer,
     Magnifier,
+}
+
+impl Thing {
+    pub fn pastime(self) -> Pastime {
+        match self {
+            Self::Ball => Pastime::Ball,
+            Self::Book => Pastime::Book,
+            Self::Computer => Pastime::Computer,
+            Self::Magnifier => Pastime::Magnifier,
+        }
+    }
 }
 
 /// What a mascot is up to. It goes back to it after someone has spoken to it.
@@ -152,6 +163,9 @@ const PUT_AWAY: Duration = Duration::from_secs(150);
 /// After this long it is more for one with each minute, up to so much.
 const MISSED: Duration = Duration::from_secs(40 * 60);
 const MOST_MISSED: f32 = 7.0;
+/// What it is taken with: how much more it has a mind to do that, and how much more likely it is among others.
+const DRAWN: f32 = 8.0;
+const FAVORS: f32 = 3.0;
 /// How much more it is for a talk with each minute without one, at most.
 const SILENCE: f32 = 8.0;
 const MOST_SILENCE: f32 = 16.0;
@@ -170,6 +184,7 @@ pub struct Mind {
     /// Nobody could say how it feels, so `drives` began as a guess.
     guessed: bool,
     habits: Vec<Habit>,
+    into: Vec<Pastime>,
     activity: Activity,
     side: f32,
     /// In steps.
@@ -194,6 +209,7 @@ impl Mind {
             drives: Drives::default(),
             guessed: true,
             habits: habits(mascot, nature),
+            into: nature.into.clone(),
             activity: Activity::Daydream,
             side: 0.0,
             age: 0,
@@ -221,6 +237,26 @@ impl Mind {
     pub(crate) fn grow(&mut self, mascot: Uuid, nature: &Nature) {
         self.traits = Traits::of(mascot, nature);
         self.habits = habits(mascot, nature);
+        self.into = nature.into.clone();
+    }
+
+    /// What it is taken with right now.
+    pub fn taken_with(&self) -> &[Pastime] {
+        &self.into
+    }
+
+    fn is_into(&self, what: Pastime) -> bool {
+        self.into.contains(&what)
+    }
+
+    /// How much more it has a mind to do something.
+    fn drawn_to(&self, what: Pastime) -> f32 {
+        if self.is_into(what) { DRAWN } else { 0.0 }
+    }
+
+    /// How much more likely it is to choose something among others like it.
+    pub(crate) fn favors(&self, what: Pastime) -> f32 {
+        if self.is_into(what) { FAVORS } else { 1.0 }
     }
 
     pub fn has(&self, habit: Habit) -> bool {
@@ -294,7 +330,8 @@ impl Mind {
             (Thing::Computer, 30.0 + 0.6 * openness),
             (Thing::Magnifier, curiosity),
         ];
-        things[self.picks(&things.map(|(_, weight)| weight))].0
+        let weights = things.map(|(thing, weight)| weight * self.favors(thing.pastime()));
+        things[self.picks(&weights)].0
     }
 
     /// The number of one of them, by how much each weighs.
@@ -328,13 +365,17 @@ impl Mind {
         let mut wishes = vec![
             (Wish::Begin(Activity::Rest), 100.0 - energy - chances.keeps_awake()),
             (Wish::Begin(Activity::Daydream), if chances.together { 42.0 } else { 46.0 }),
-            (Wish::Begin(Activity::Watch), 22.0 + 0.4 * curiosity + 0.1 * curious),
-            (Wish::Begin(Activity::With(thing)), sits + 0.3 * curiosity + 0.05 * curious + misses),
+            (Wish::Begin(Activity::Watch), 22.0 + 0.4 * curiosity + 0.1 * curious + self.drawn_to(Pastime::Watch)),
+            (
+                Wish::Begin(Activity::With(thing)),
+                sits + 0.3 * curiosity + 0.05 * curious + misses + self.drawn_to(thing.pastime()),
+            ),
         ];
         if let Some(pause) = chances.wander.filter(|pause| self.since_walk >= steps(*pause)) {
             let often = if pause < Duration::from_secs(120) { 10.0 } else { 0.0 };
             let back = if chances.away { 15.0 } else { 0.0 };
-            wishes.push((Wish::Begin(Activity::Wander), 15.0 + 0.4 * curiosity + 0.2 * energy + often + back));
+            let likes = self.drawn_to(Pastime::Walk);
+            wishes.push((Wish::Begin(Activity::Wander), 15.0 + 0.4 * curiosity + 0.2 * energy + often + back + likes));
         }
         if chances.together {
             wishes.push((Wish::Begin(Activity::Beside), 27.0 + 0.3 * company + 0.2 * sociability + near));

@@ -102,6 +102,9 @@ pub struct Nature {
     pub shifts: Shifts,
     /// The oldest first.
     pub habits: Vec<Habit>,
+    /// What it is taken with right now, the oldest first. It shows in what it does, and may come up in a talk.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub into: Vec<Pastime>,
 }
 
 /// How far each of the Big Five has moved, from -15 to 15.
@@ -136,6 +139,62 @@ pub enum Habit {
     LookAfter,
 }
 
+/// What a mascot does for fun.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pastime {
+    /// The first three with another one, and the others also when it is alone.
+    Hop,
+    Chase,
+    Ball,
+    Book,
+    Computer,
+    Magnifier,
+    Walk,
+    Watch,
+    /// Up on windows.
+    Climb,
+    Pointer,
+}
+
+/// How often it has done each of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "BTreeMap<Pastime, u32>", into = "BTreeMap<Pastime, u32>")]
+pub struct Pastimes([u32; Pastime::ALL.len()]);
+
+impl Pastime {
+    pub const ALL: [Self; 10] = [
+        Self::Hop,
+        Self::Chase,
+        Self::Ball,
+        Self::Book,
+        Self::Computer,
+        Self::Magnifier,
+        Self::Walk,
+        Self::Watch,
+        Self::Climb,
+        Self::Pointer,
+    ];
+}
+
+impl Pastimes {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl From<BTreeMap<Pastime, u32>> for Pastimes {
+    fn from(map: BTreeMap<Pastime, u32>) -> Self {
+        Self(Pastime::ALL.map(|what| map.get(&what).copied().unwrap_or(0)))
+    }
+}
+
+impl From<Pastimes> for BTreeMap<Pastime, u32> {
+    fn from(Pastimes(times): Pastimes) -> Self {
+        Pastime::ALL.into_iter().zip(times).filter(|(_, times)| *times > 0).collect()
+    }
+}
+
 /// Something that leaves a trace in a mascot when it happens day after day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
@@ -154,6 +213,7 @@ pub enum Deed {
     Nap,
     /// The person where it is a guest has work to do.
     Busy,
+    Fun(Pastime),
 }
 
 /// How often each of them has happened.
@@ -168,6 +228,8 @@ pub struct Deeds {
     pub moves: u32,
     pub naps: u32,
     pub busy: u32,
+    #[serde(default, skip_serializing_if = "Pastimes::is_empty")]
+    pub pastimes: Pastimes,
 }
 
 impl Deeds {
@@ -182,6 +244,7 @@ impl Deeds {
             Deed::Move => &mut self.moves,
             Deed::Nap => &mut self.naps,
             Deed::Busy => &mut self.busy,
+            Deed::Fun(what) => &mut self.pastimes.0[what as usize],
         };
         // The server takes no more than this.
         *count = (*count + 1).min(100_000);

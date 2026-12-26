@@ -57,8 +57,8 @@ export const HABITS = [
   'look_after',
 ] as const
 export const habit = z.enum(HABITS)
-/** What a mascot does for fun: the first three with another one, and those from `book` on also when it is alone. */
-export const PASTIMES = ['hop', 'chase', 'ball', 'book', 'computer', 'magnifier', 'walk', 'watch'] as const
+/** What a mascot does for fun: the first three with another one, and the others also when it is alone. `climb` is up on windows. */
+export const PASTIMES = ['hop', 'chase', 'ball', 'book', 'computer', 'magnifier', 'walk', 'watch', 'climb', 'pointer'] as const
 export const pastime = z.enum(PASTIMES)
 const shift = z.number().int().min(-15).max(15)
 /** What has become of a mascot since it was born. What it was born with follows from its ID, in every app the same way. */
@@ -72,7 +72,7 @@ export const nature = z.object({
     conscientiousness: shift,
   }),
   habits: z.array(habit),
-  /** What it is taken with right now, the oldest first. It shows in what it does, and nobody is told. */
+  /** What it is taken with right now, the oldest first. It shows in what it does, and may come up in a talk. */
   into: z.array(pastime).optional(),
 })
 
@@ -251,7 +251,7 @@ export const deeds = z.strictObject({
   /** Only for a guest, and only whether it was so: the mascot that lives there slept, and the person had work to do. */
   naps: times,
   busy: times,
-  /** What it has done for fun, and has gone on with until it was over. */
+  /** What it has done for fun. */
   pastimes: z.partialRecord(pastime, times).optional(),
 })
 const drive = z.number().int().min(0).max(100)

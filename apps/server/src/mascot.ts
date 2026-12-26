@@ -79,6 +79,7 @@ export interface Audience {
   visitId: string | null
   traits: Traits
   habits: Habit[]
+  into: Pastime[]
 }
 
 /** The same one, when nothing of it has changed. */
@@ -286,7 +287,8 @@ export class Mascot extends DurableObject<Env> {
     if (!this.isWith(userId) || held.epoch !== epoch || held.until <= this.now()) return null
     this.plan({ spoken: this.now() })
     const { mascotName, ownerId } = self
-    return { mascotName, ownerId, visitId: this.away()?.id ?? null, traits: this.traits(), habits: self.nature.habits }
+    const { habits, into = [] } = self.nature
+    return { mascotName, ownerId, visitId: this.away()?.id ?? null, traits: this.traits(), habits, into }
   }
 
   async alarm() {

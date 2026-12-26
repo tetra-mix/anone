@@ -604,12 +604,12 @@ export class Home extends DurableObject<Env> {
 
   private async reply(row: TurnRow, audience: Audience, history: Line[], epoch: number, answers: Responder) {
     const signal = AbortSignal.timeout(REPLY_MS)
-    const { mascotName, traits, habits } = audience
+    const { mascotName, traits, habits, into } = audience
     // It says that now and then, whether there is something or not. So nobody learns anything from it.
     const plays = isLoose(traits) && !history.length && this.dice() < INNOCENT
     const responder = plays ? innocent : answers
     const hearsay = plays ? [] : await this.heardElsewhere(row, audience, answers).catch(() => [])
-    const common = { mascotName, character: { traits, habits }, hearsay, prompt: row.prompt }
+    const common = { mascotName, character: { traits, habits, into }, hearsay, prompt: row.prompt }
     const conversation = row.visit_id
       ? { ...common, place: 'visit' as const, hostTurns: history }
       : { ...common, place: 'home' as const, turns: history }

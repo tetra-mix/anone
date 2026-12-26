@@ -11,6 +11,7 @@ use crate::{
     marks::{Idea, Sign},
 };
 use anone_behavior::{Dice, Traits};
+use anone_core::types::Pastime;
 use std::time::Duration;
 
 /// What there is to see. All places are as in a [`Frame`], and those of the mascot are the ones of its window.
@@ -28,6 +29,8 @@ pub struct Sight<'a> {
     pub idle: Duration,
     /// A window that was not there before.
     pub new: Option<Ledge>,
+    /// What it is taken with right now.
+    pub into: &'a [Pastime],
 }
 
 /// From when nobody has touched anything until they seem to have gone.
@@ -108,6 +111,8 @@ enum Who {
 pub struct Antic {
     pub name: &'static str,
     who: Who,
+    /// What it counts as, if one can be taken with that.
+    what: Option<Pastime>,
     /// How likely it is against the others. 0 is never.
     likes: fn(&Traits) -> f32,
     steps: fn(&Sight, &mut Dice) -> Steps,
@@ -117,63 +122,133 @@ pub const ANTICS: [Antic; 17] = [
     Antic {
         name: "peers over the edge of a window",
         who: Who::One,
+        what: Some(Pastime::Climb),
         likes: |t| 60.0 + 0.6 * t.curiosity,
         steps: peers_over,
     },
-    Antic { name: "walks along a window", who: Who::Any, likes: |t| 50.0 + 0.5 * t.extraversion, steps: walks_along },
-    Antic { name: "naps on a window", who: Who::Any, likes: |t| 100.0 - 0.6 * t.extraversion, steps: naps_up_there },
-    Antic { name: "leaps from window to window", who: Who::Any, likes: |t| 20.0 + t.extraversion, steps: leaps_on },
+    Antic {
+        name: "walks along a window",
+        who: Who::Any,
+        what: Some(Pastime::Climb),
+        likes: |t| 50.0 + 0.5 * t.extraversion,
+        steps: walks_along,
+    },
+    Antic {
+        name: "naps on a window",
+        who: Who::Any,
+        what: Some(Pastime::Climb),
+        likes: |t| 100.0 - 0.6 * t.extraversion,
+        steps: naps_up_there,
+    },
+    Antic {
+        name: "leaps from window to window",
+        who: Who::Any,
+        what: Some(Pastime::Climb),
+        likes: |t| 20.0 + t.extraversion,
+        steps: leaps_on,
+    },
     // These wait for something that is rare, and come first when it is there.
-    Antic { name: "looks at a new window", who: Who::Any, likes: |t| 300.0 + 6.0 * t.curiosity, steps: looks_at_new },
+    Antic {
+        name: "looks at a new window",
+        who: Who::Any,
+        what: None,
+        likes: |t| 300.0 + 6.0 * t.curiosity,
+        steps: looks_at_new,
+    },
     Antic {
         name: "comes to the middle when nobody is there",
         who: Who::One,
+        what: None,
         likes: |_| 900.0,
         steps: takes_the_middle,
     },
-    Antic { name: "stalks the pointer", who: Who::One, likes: |t| 20.0 + t.curiosity, steps: stalks },
-    Antic { name: "goes after the pointer", who: Who::One, likes: |t| 30.0 + 0.8 * t.sociability, steps: goes_after },
+    Antic {
+        name: "stalks the pointer",
+        who: Who::One,
+        what: Some(Pastime::Pointer),
+        likes: |t| 20.0 + t.curiosity,
+        steps: stalks,
+    },
+    Antic {
+        name: "goes after the pointer",
+        who: Who::One,
+        what: Some(Pastime::Pointer),
+        likes: |t| 30.0 + 0.8 * t.sociability,
+        steps: goes_after,
+    },
     Antic {
         name: "sleeps beside the pointer",
         who: Who::One,
+        what: Some(Pastime::Pointer),
         likes: |t| 30.0 + 0.6 * t.agreeableness,
         steps: sleeps_beside,
     },
-    Antic { name: "peeks from a side", who: Who::One, likes: |t| 30.0 + 0.6 * t.neuroticism, steps: peeks },
+    Antic { name: "peeks from a side", who: Who::One, what: None, likes: |t| 30.0 + 0.6 * t.neuroticism, steps: peeks },
     Antic {
         name: "goes round behind the screen",
         who: Who::One,
+        what: Some(Pastime::Walk),
         likes: |t| 10.0 + 0.6 * t.openness,
         steps: goes_round,
     },
-    Antic { name: "visits another screen", who: Who::One, likes: |t| 40.0 + t.openness, steps: visits_screen },
-    Antic { name: "naps in a corner", who: Who::One, likes: |t| 80.0 - 0.6 * t.sociability, steps: naps_in_corner },
-    Antic { name: "looks up at a window", who: Who::Any, likes: |t| 20.0 + 0.4 * t.openness, steps: looks_up },
+    Antic {
+        name: "visits another screen",
+        who: Who::One,
+        what: Some(Pastime::Walk),
+        likes: |t| 40.0 + t.openness,
+        steps: visits_screen,
+    },
+    Antic {
+        name: "naps in a corner",
+        who: Who::One,
+        what: None,
+        likes: |t| 80.0 - 0.6 * t.sociability,
+        steps: naps_in_corner,
+    },
+    Antic {
+        name: "looks up at a window",
+        who: Who::Any,
+        what: None,
+        likes: |t| 20.0 + 0.4 * t.openness,
+        steps: looks_up,
+    },
     Antic {
         name: "has a snack on a window",
         who: Who::Any,
+        what: Some(Pastime::Climb),
         likes: |t| 100.0 - 0.4 * t.conscientiousness,
         steps: has_a_snack,
     },
     Antic {
         name: "sits on a window together",
         who: Who::Two,
+        what: Some(Pastime::Climb),
         likes: |t| 120.0 + 0.6 * t.agreeableness,
         steps: sits_together,
     },
     Antic {
         name: "shows the other one the pointer",
         who: Who::Two,
+        what: Some(Pastime::Pointer),
         likes: |t| 40.0 + 0.8 * t.curiosity,
         steps: shows_pointer,
     },
 ];
 
+/// How much more likely something is that it is taken with.
+const FAVORS: f32 = 3.0;
+
+/// What the antic with that name counts as.
+pub fn pastime(name: &str) -> Option<Pastime> {
+    ANTICS.iter().find(|antic| antic.name == name)?.what
+}
+
 /// What it does now, if anything fits. `last` is what it did before, which it does not do again right away.
 pub fn pick(sight: &Sight, traits: &Traits, last: Option<&str>, dice: &mut Dice) -> Option<(&'static str, Vec<Step>)> {
     let mut fits = Vec::new();
     for antic in ANTICS.iter().filter(|antic| sight.fits(antic.who) && last != Some(antic.name)) {
-        let likes = (antic.likes)(traits).max(0.0);
+        let favors = if antic.what.is_some_and(|what| sight.into.contains(&what)) { FAVORS } else { 1.0 };
+        let likes = favors * (antic.likes)(traits).max(0.0);
         if let Some(steps) = (antic.steps)(sight, dice).filter(|_| likes > 0.0) {
             fits.push((antic.name, likes, steps));
         }
@@ -645,11 +720,25 @@ mod tests {
             rests: Duration::from_secs(50),
             idle: Duration::ZERO,
             new: None,
+            into: &[],
         }
     }
 
     fn pair(sight: Sight) -> Sight {
         Sight { desk: Desk { feet: &[83.0, 247.0], ..sight.desk }, ..sight }
+    }
+
+    #[test]
+    fn it_does_more_of_what_it_is_taken_with() {
+        let ledges = [ledge(1, 1000.0, 450.0, 420.0), ledge(2, 450.0, 300.0, 600.0)];
+        let times = |into| {
+            let sight = Sight { into, ..sight(&ledges, &[SCREEN]) };
+            let picks = (1..1000)
+                .filter_map(|mascot| pick(&sight, &traits(mascot), None, &mut Dice::new(Uuid::from_u128(mascot), 1)));
+            picks.filter(|(name, _)| pastime(name) == Some(Pastime::Pointer)).count()
+        };
+        let (before, after) = (times(&[]), times(&[Pastime::Pointer]));
+        assert!(before > 50 && after > before * 3 / 2 && after < 900, "{before} and {after}");
     }
 
     #[test]

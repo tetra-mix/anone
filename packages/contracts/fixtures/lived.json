@@ -9,7 +9,11 @@
     "talks": 5,
     "moves": 0,
     "naps": 1,
-    "busy": 0
+    "busy": 0,
+    "pastimes": {
+      "book": 3,
+      "climb": 1
+    }
   },
   "mood": {
     "energy": 31,

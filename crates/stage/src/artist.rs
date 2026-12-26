@@ -12,7 +12,7 @@ use crate::{
 };
 use ambit::{Error, Rect, Renderer};
 use anone_behavior::{Dice, Heard, Traits};
-use anone_core::{Place, Scene};
+use anone_core::{Place, Scene, types::Pastime};
 use std::{
     path::PathBuf,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -140,6 +140,16 @@ impl Artist {
     /// Whether it is awake too, and has nothing else to do.
     pub fn wants_to_play(&self) -> bool {
         self.director.wants_to_play()
+    }
+
+    /// What the own mascot is taken with right now.
+    pub fn taken_with(&self) -> &[Pastime] {
+        self.director.taken_with()
+    }
+
+    /// They do something for fun on the desktop.
+    pub fn has_fun(&mut self, what: Pastime) {
+        self.director.has_fun(what);
     }
 
     /// Whether they talk or play. What they do on the desktop goes on after that.

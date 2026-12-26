@@ -1,7 +1,7 @@
 use crate::mind::{Activity, Chances, Feeling, Mind, Reply, STEP, Thing, Touch, Wish, steps};
 use anone_core::{
     Place,
-    types::{Bond, Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Fondness, Mood, Nature},
+    types::{Bond, Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Fondness, Mood, Nature, Pastime},
 };
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -76,6 +76,16 @@ pub enum Game {
     Chase,
     /// They keep the ball in the air, or look at the same thing. Whoever has the glass looks at the other one.
     With(Thing),
+}
+
+impl Game {
+    pub fn pastime(self) -> Pastime {
+        match self {
+            Self::Hop => Pastime::Hop,
+            Self::Chase => Pastime::Chase,
+            Self::With(thing) => thing.pastime(),
+        }
+    }
 }
 
 /// What a talk of the two is about.
@@ -349,6 +359,22 @@ impl Room {
         self.mind_mut(place).is_some_and(|mind| mind.notices(is_new))
     }
 
+    /// A mascot takes up something of its own accord.
+    fn begins(&mut self, place: Place, activity: Activity, acts: &mut Vec<Act>) {
+        acts.push(Act::Begins(place, activity));
+        match activity {
+            Activity::Watch => self.has_fun(place, Pastime::Watch),
+            Activity::Wander => self.has_fun(place, Pastime::Walk),
+            Activity::With(thing) => self.has_fun(place, thing.pastime()),
+            _ => {}
+        }
+    }
+
+    /// A mascot does something for fun that only the stage knows of.
+    pub fn has_fun(&mut self, place: Place, what: Pastime) {
+        self.leaves_trace(place, Deed::Fun(what));
+    }
+
     fn leaves_trace(&mut self, place: Place, deed: Deed) {
         let mascot = self.seat(place).as_ref().map(|(mascot, _)| *mascot);
         self.deeds.extend(mascot.map(|mascot| (mascot, deed)));
@@ -442,6 +468,9 @@ impl Room {
                     mind.has_played();
                 }
                 self.leaves_trace(place, Deed::Play);
+                if let Topic::Played { game, .. } = topic {
+                    self.leaves_trace(place, Deed::Fun(game.pastime()));
+                }
             }
             let is_free = self.talk.is_none()
                 && !around.is_loud
@@ -644,7 +673,7 @@ impl Room {
             match wish {
                 Wish::Begin(wish) => {
                     let activity = self.mind_mut(place).map_or(wish, |mind| mind.follow(wish, chances));
-                    acts.push(Act::Begins(place, activity));
+                    self.begins(place, activity, acts);
                     if activity == Activity::Wander {
                         return;
                     }
@@ -698,7 +727,7 @@ impl Room {
             (Some(begins), _) => {
                 if activity != begins {
                     let begun = self.mind_mut(place).map_or(begins, |mind| mind.follow(begins, chances));
-                    acts.push(Act::Begins(place, begun));
+                    self.begins(place, begun, acts);
                 }
                 ErrandEnd::Done
             }
@@ -735,7 +764,8 @@ impl Room {
             (Game::With(Thing::Computer), 3.0),
             (Game::With(Thing::Magnifier), 3.0),
         ];
-        let weights = games.map(|(game, weight)| if last == Some(game) { 0.0 } else { weight });
+        let weights =
+            games.map(|(game, weight)| if last == Some(game) { 0.0 } else { weight * mind.favors(game.pastime()) });
         games[mind.picks(&weights)].0
     }
 

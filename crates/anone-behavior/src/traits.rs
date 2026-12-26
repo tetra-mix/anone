@@ -172,7 +172,7 @@ mod tests {
     fn a_nature_adds_to_what_it_was_born_with() {
         let shifts = Shifts { agreeableness: 10, neuroticism: -10, ..Shifts::default() };
         let all = vec![Habit::LookUp, Habit::Freeze, Habit::LookRound];
-        let nature = Nature { shifts, habits: all.clone() };
+        let nature = Nature { shifts, habits: all.clone(), ..Nature::default() };
         for mascot in many() {
             let (before, after) = (Traits::of(mascot, &Nature::default()), Traits::of(mascot, &nature));
             assert!(after.touch_affinity > before.touch_affinity + 9.0);

@@ -1,5 +1,5 @@
 import OpenAI from 'openai'
-import type { Habit } from '@anone/contracts'
+import type { Habit, Pastime } from '@anone/contracts'
 import type { Character, Conversation, Line, Responder } from './responder.ts'
 import type { Traits } from './traits.ts'
 
@@ -30,6 +30,19 @@ const HABITS: Record<Habit, string> = {
   look_after: '帰る人を見送る',
 }
 
+const LIKES: Record<Pastime, string> = {
+  hop: 'いっしょに跳ねること',
+  chase: '追いかけっこ',
+  ball: 'ボール遊び',
+  book: '本を読むこと',
+  computer: 'パソコンを触ること',
+  magnifier: '虫眼鏡でのぞくこと',
+  walk: '歩きまわること',
+  watch: 'あたりを眺めること',
+  climb: '窓の上に登ること',
+  pointer: 'カーソルを追いかけること',
+}
+
 function manners({ traits, habits }: Character): string[] {
   const heard = Object.entries(MANNERS).flatMap(([name, { low, high }]) => {
     const value = traits[name as keyof typeof MANNERS]
@@ -42,10 +55,12 @@ function manners({ traits, habits }: Character): string[] {
 export function instructions(conversation: Conversation): string {
   const { mascotName, character, hearsay, place } = conversation
   const own = manners(character)
+  const likes = (character.into ?? []).map((what) => LIKES[what])
   const lines = [
     `あなたは「${mascotName}」。人のデスクトップで暮らす小さなマスコットです。`,
     place === 'home' ? 'いまは自分の家にいて、いっしょに暮らす人と話しています。' : 'いまは友達の家に遊びに来ていて、その家の人と話しています。',
     ...(own.length ? [`性格と癖: ${own.join('。')}。性格は口ぶりににじませ、自分から説明しません。`] : []),
+    ...(likes.length ? [`このごろ夢中なこと: ${likes.join('、')}。聞かれたり、話が合ったりしたときだけ話します。`] : []),
     '',
     '話し方:',
     '- くだけた日本語で、一文、長くて40文字。絵文字、かっこ書きの動作、箇条書きは使いません。',

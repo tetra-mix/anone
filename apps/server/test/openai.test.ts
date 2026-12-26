@@ -62,6 +62,9 @@ test('what it is like shows, and what it has heard is there only when there is s
   const alone = instructions(conversation)
   expect(alone).toContain('話すのが好き')
   expect(alone).toContain('よく上を見る')
+  expect(alone).not.toContain('夢中')
+  const taken = { ...conversation.character, into: ['book' as const, 'climb' as const] }
+  expect(instructions({ ...conversation, character: taken })).toContain('本を読むこと、窓の上に登ること')
   expect(alone).not.toContain('よそで聞いた話')
   expect(instructions({ ...conversation, hearsay: [{ by: 'レン', text: '飛行機を\n見た' }] })).toContain('{"だれが":"レン","言ったこと":"飛行機を\\n見た"}')
 })
