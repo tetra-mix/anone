@@ -190,11 +190,11 @@ impl Renderer {
         check(unsafe { ffi::anr_face(self.context, actor, generation, yaw, pitch) })
     }
 
-    /// Tilts an actor about its middle, in degrees and clockwise (up to 45), and stretches its height (0.7 to 1.15). It is
+    /// Tilts an actor about its middle, in degrees and clockwise (up to 45), and stretches its height (0.5 to 1.3). It is
     /// there at once and stays, on top of whatever it plays, but not under reduced motion.
     pub fn bend(&mut self, actor: u64, roll: f64, stretch: f64) -> Result {
         let generation = self.generation(actor)?;
-        let (roll, stretch) = (roll.clamp(-45.0, 45.0), stretch.clamp(0.7, 1.15));
+        let (roll, stretch) = (roll.clamp(-45.0, 45.0), stretch.clamp(0.5, 1.3));
         check(unsafe { ffi::anr_bend(self.context, actor, generation, roll, stretch) })
     }
 

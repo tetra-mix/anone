@@ -5,7 +5,7 @@ use crate::{Frame, SIZE, overlay::HEAD};
 use std::time::{Duration, Instant};
 
 /// The feet of a mascot, from the top of its window in logical pixels, and how much room its head needs above them.
-const FEET: f64 = 231.0;
+pub const FEET: f64 = 231.0;
 const TALL: f64 = FEET - HEAD + 58.0;
 /// How far from the end of an edge someone can still stand.
 const SAFE: f64 = 22.0;

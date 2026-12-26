@@ -1,5 +1,5 @@
 use crate::{
-    body::Body,
+    body::{Body, Face},
     director::things::Prop,
     gesture::{Gesture, Reaction},
 };
@@ -17,8 +17,9 @@ const FIRST_LOOK: &str =
 /// How long a motion may wait for the one before it to end. Later it would no longer fit what happened.
 const PLAY_WAITS: Duration = Duration::from_secs(2);
 
-/// Those of human-v1 that are held, and both of its lids.
-const EXPRESSIONS: [&str; 4] = ["surprise", "worry", "smile", "eyelids"];
+/// Those of human-v1 that are held, and both of its lids. After them come those of [`Face::ALL`].
+const EXPRESSIONS: [&str; 6] = ["surprise", "worry", "smile", "eyelids", "blush", "munch"];
+const HELD: usize = EXPRESSIONS.len() + Face::ALL.len();
 /// Less than this is nothing, and lets the face do something else.
 const FAINT: f64 = 0.02;
 
@@ -42,8 +43,8 @@ struct Member {
     reduced_motion: bool,
     face: (f32, f32),
     bend: (f64, f64),
-    /// How strong each of [`EXPRESSIONS`] is held.
-    held: [Option<f64>; 4],
+    /// How strong each expression is held.
+    held: [Option<f64>; HELD],
     gestures: bool,
     /// What has not started yet, and until when it may.
     waiting: Option<(Gesture, Instant)>,
@@ -157,8 +158,9 @@ impl Cast {
             self.renderer.bend(number, bend.0, bend.1)?;
             member.bend = bend;
         }
-        let weights = [body.surprise(), body.worry(), body.smile(), body.lids()];
-        for ((name, held), weight) in EXPRESSIONS.into_iter().zip(&mut member.held).zip(weights) {
+        let weights = [body.surprise(), body.worry(), body.smile(), body.lids(), body.blush(), body.munch()];
+        let all = EXPRESSIONS.into_iter().zip(weights).chain(Face::ALL.map(expression).into_iter().zip(body.faces()));
+        for ((name, weight), held) in all.zip(&mut member.held) {
             let weight = (weight > FAINT).then_some(weight.min(1.0));
             if *held != weight {
                 match self.renderer.express(number, name, weight) {
@@ -240,6 +242,21 @@ impl Cast {
     }
 }
 
+/// As human-v1 calls it.
+fn expression(face: Face) -> &'static str {
+    match face {
+        Face::Sparkle => "sparkle",
+        Face::Proud => "proud",
+        Face::Scared => "scared",
+        Face::Sly => "sly",
+        Face::Drowsy => "drowsy",
+        Face::Pout => "pout",
+        Face::Flat => "flat",
+        Face::Teary => "teary",
+        Face::Yawn => "yawn",
+    }
+}
+
 fn felt(reaction: Reaction) -> ambit::Reaction {
     match reaction {
         Reaction::Enjoy => ambit::Reaction::Enjoy,
@@ -262,7 +279,7 @@ impl Member {
             reduced_motion: false,
             face: (0.0, 0.0),
             bend: (0.0, 1.0),
-            held: [None; 4],
+            held: [None; HELD],
             gestures: true,
             waiting: None,
         }

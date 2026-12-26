@@ -388,7 +388,7 @@ fn pin_shape(pin: Pin) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::marks::Sign;
+    use crate::marks::{Idea, Sign};
     use uuid::Uuid;
 
     fn actor(place: Place, name: &str) -> Actor {
@@ -470,7 +470,7 @@ mod tests {
     fn every_sign_is_beside_the_head_and_inside() {
         let painter = Painter::new();
         for place in [Place::Own, Place::Guest] {
-            for sign in Sign::ALL {
+            for sign in Sign::ALL.into_iter().chain(Idea::ALL.map(Sign::Thought)) {
                 for frame in (0..40).step_by(3).chain([sign.still()]) {
                     // Without the name, only the sign is left.
                     let mark = Mark { place, sign, frame, shift: (0, 16) };

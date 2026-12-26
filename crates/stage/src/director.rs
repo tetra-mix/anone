@@ -1,18 +1,20 @@
 mod air;
 mod alone;
+mod feels;
 pub mod things;
 mod touch;
 
 use self::{
     air::Air,
     alone::{Gaze, Hiding, Playing},
+    feels::Posed,
     things::{Round, SEATS},
     touch::{Eyed, Held, Petted},
 };
 use crate::{
     Heed, SIZE,
     antics::Show,
-    body::{Body, Manner, Pose},
+    body::{Body, Face, Manner, Pose},
     gesture::{Gesture, Reaction},
     lines,
     marks::{Mark, Sign},
@@ -227,6 +229,7 @@ struct Member {
     gaze: Gaze,
     body: Body,
     sign: Option<Shown>,
+    posed: Option<Posed>,
     /// What is beside its head right now, and since when.
     mark: Option<(Sign, Instant)>,
     /// For what makes no difference to anyone else.
@@ -344,6 +347,7 @@ impl Director {
                     gaze: Gaze::default(),
                     body: Body::default(),
                     sign: None,
+                    posed: None,
                     mark: None,
                     dice: Dice::new(a.mascot_id, 7),
                     engaged: None,
@@ -624,6 +628,11 @@ impl Director {
                 self.room.comes_home(place);
                 let is_glad = entrance == Entrance::BringsPin && !self.still;
                 let first = if is_glad { "PerkLittleHop" } else { "SlowNod" };
+                if is_glad {
+                    // Look what it has.
+                    let proud = Pose { face: Some(Face::Proud), ..Pose::default() };
+                    self.poses(place, proud, now + ms(900), ms(4000));
+                }
                 match self.fondness {
                     // Straight to the person.
                     Fondness::Close => {
@@ -1116,20 +1125,15 @@ impl Director {
         let (passed, still) = (self.passed, self.still);
         for place in BOTH {
             let (touched, alone) = (self.pose_of_touch(place, now), self.pose_alone(place, now));
+            let felt = self.feels(place, now);
             let dozes = self.dozes(place);
             let sign = self.sign_at(place, now);
             let air = self.air.pose(now, self.member(place).map_or(0.0, |member| member.body.flurry()));
             let Some(member) = self.seat(place) else { continue };
             // One whose lids are closed already does not open them to sleep.
             let sleeps = if dozes && member.body.lids() > 0.3 { 1.0 } else { 0.0 };
-            let pose = Pose {
-                rides: air.rides,
-                worry: touched.worry.max(air.worry),
-                lean: touched.lean + alone.lean,
-                surprise: touched.surprise.max(alone.surprise).max(air.surprise),
-                lids: touched.lids.max(alone.lids).max(sleeps),
-                ..touched
-            };
+            let sleeps = Pose { lids: sleeps, ..Pose::default() };
+            let pose = touched.with(air).with(alone).with(felt).with(sleeps);
             member.body.advance(&pose, went, passed, still);
             if member.mark.map(|(shown, _)| shown) != sign {
                 member.mark = sign.map(|sign| (sign, now));
