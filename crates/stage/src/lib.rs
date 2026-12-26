@@ -1,6 +1,9 @@
 //! The mascots on the desktop: a transparent window above all others, with nothing of the web in it. Everything belongs to
 //! the main thread.
 
+#[cfg(any(test, feature = "ambit"))]
+#[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+mod antics;
 #[cfg(feature = "ambit")]
 mod artist;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
@@ -52,6 +55,11 @@ pub struct Frame {
 }
 
 impl Frame {
+    #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
+    pub(crate) fn has(&self, (x, y): (f64, f64)) -> bool {
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
+
     pub fn contains(&self, other: &Frame) -> bool {
         other.x >= self.x
             && other.y >= self.y

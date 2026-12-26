@@ -1,5 +1,5 @@
 //! Standing on the windows of other apps. The mascots never move those, and only look where they are while it matters: when
-//! someone is let go, stands on one, or has a mind to leap up.
+//! someone is let go, stands on one, or could do something with them.
 
 use super::*;
 use crate::ledge::{Desk, Flight, Ledge};
@@ -11,8 +11,6 @@ const LOOKS: Duration = Duration::from_millis(120);
 const FOLLOWS: Duration = Duration::from_millis(16);
 /// How long a window that has just moved is likely to go on.
 const GOES_ON: Duration = Duration::from_millis(600);
-/// How long someone who has leapt up there by itself stays.
-const STAYS: [u64; 4] = [150, 240, 120, 300];
 /// From when it has fallen until it goes home.
 const GETS_UP: Duration = Duration::from_secs(4);
 /// After so many falls in a day, one has had enough of leaping up.
@@ -27,7 +25,6 @@ pub(super) struct Climb {
     drops: Option<(Instant, bool)>,
     /// When to go home after a fall.
     returns: Option<Instant>,
-    leaps: usize,
     fell: Vec<Instant>,
 }
 
@@ -35,8 +32,8 @@ struct Perch {
     ledge: Ledge,
     looks_at: Instant,
     moved: Option<Instant>,
-    /// Until when it stays, if it has come by itself.
-    until: Option<Instant>,
+    /// It has come by itself.
+    is_visit: bool,
 }
 
 struct Air {
@@ -62,6 +59,14 @@ impl Climb {
         self.perch.is_some()
     }
 
+    pub fn stands_on(&self) -> Option<Ledge> {
+        self.perch.as_ref().map(|perch| perch.ledge)
+    }
+
+    pub fn is_wary(&self, now: Instant) -> bool {
+        self.fell.iter().filter(|at| now.saturating_duration_since(**at) < DAY).count() >= FALLS
+    }
+
     /// Soon looks for something to stand on at the place where it is.
     fn settles(&mut self, now: Instant) {
         self.drops = Some((now + LET_GO, false));
@@ -71,7 +76,7 @@ impl Climb {
     pub fn is_put_away(&mut self) -> bool {
         let air = self.air.take();
         let perch = self.perch.take();
-        let is_visit = perch.as_ref().is_some_and(|perch| perch.until.is_some())
+        let is_visit = perch.as_ref().is_some_and(|perch| perch.is_visit)
             || air.as_ref().is_some_and(|air| !air.is_home)
             || self.returns.take().is_some();
         if perch.is_some() || air.is_some() {
@@ -84,13 +89,13 @@ impl Climb {
 
 impl Stage {
     /// Where the mascots stand, from the left of the window.
-    fn feet(&self) -> Vec<f64> {
+    pub(super) fn feet(&self) -> Vec<f64> {
         let mut places: Vec<_> = self.scene.actors.iter().map(|actor| box_of(actor.place)).collect();
         places.sort_by(|a, b| a.0.total_cmp(&b.0));
         places.into_iter().map(|(left, right)| (left + right) / 2.0).collect()
     }
 
-    fn on_desk<T>(&self, look: impl FnOnce(Desk) -> T) -> T {
+    pub(super) fn on_desk<T>(&self, look: impl FnOnce(Desk) -> T) -> T {
         let (ledges, areas, feet) = (self.window.others(), self.window.areas(), self.feet());
         look(Desk { ledges: &ledges, areas: &areas, units: self.window.units(), feet: &feet })
     }
@@ -104,7 +109,7 @@ impl Stage {
 
     /// Whether they are where the person has put them, or have only gone there.
     pub(super) fn is_visiting(&self) -> bool {
-        self.climb.perch.as_ref().is_some_and(|perch| perch.until.is_some())
+        self.climb.perch.as_ref().is_some_and(|perch| perch.is_visit)
     }
 
     /// Climbs, stands and falls. Says when to look again.
@@ -112,8 +117,9 @@ impl Stage {
         let now = Instant::now();
         let was_let_go = self.artist.was_let_go();
         if self.artist.is_held() {
-            self.climb =
-                Climb { fell: std::mem::take(&mut self.climb.fell), leaps: self.climb.leaps, ..Climb::default() };
+            self.climb = Climb { fell: std::mem::take(&mut self.climb.fell), ..Climb::default() };
+            self.play.is_over();
+            self.artist.shows(None);
             return None;
         }
         if self.cushion.is_some() || self.scene.actors.is_empty() {
@@ -128,23 +134,21 @@ impl Stage {
         if self.climb.air.is_some() {
             return Some(self.fly(now));
         }
-        if self.artist.wants_up(now) {
-            self.leap_up(now);
-        }
         self.stand(now);
-        if self.climb.returns.take_if(|at| now >= *at).is_some() {
-            self.leap_home(now);
-        }
+        // One that has fallen sits there for a moment, and then goes home.
+        let gets_up = self.climb.returns.take_if(|at| now >= *at).is_some();
+        let plays = if self.climb.returns.is_none() || gets_up { self.play(now) } else { None };
         if self.climb.air.is_some() {
             return Some(FOLLOWS);
         }
         let perch = self.climb.perch.as_ref().map(|perch| perch.looks_at.saturating_duration_since(now));
         let drops = self.climb.drops.map(|(at, _)| at.saturating_duration_since(now));
-        perch.into_iter().chain(drops).min()
+        let returns = self.climb.returns.map(|at| at.saturating_duration_since(now));
+        [perch, drops, returns, plays].into_iter().flatten().min()
     }
 
     /// Where they are, or are about to be.
-    fn spot(&self) -> (f64, f64) {
+    pub(super) fn spot(&self) -> (f64, f64) {
         self.way.as_ref().filter(|way| Instant::now() < way.until).map_or(self.place, |way| way.to)
     }
 
@@ -177,12 +181,8 @@ impl Stage {
                 // Which is to be kept like any other place.
                 self.moved = self.moved.map(|_| now);
             }
-            self.climb.perch = air.ledge.map(|ledge| Perch {
-                ledge,
-                looks_at: now,
-                moved: None,
-                until: (!air.is_home).then(|| now + Duration::from_secs(STAYS[self.climb.leaps % STAYS.len()])),
-            });
+            self.climb.perch =
+                air.ledge.map(|ledge| Perch { ledge, looks_at: now, moved: None, is_visit: !air.is_home });
             if air.is_fall && !air.is_home && self.climb.perch.is_none() {
                 self.climb.returns = Some(now + GETS_UP);
             }
@@ -215,16 +215,13 @@ impl Stage {
         }
         let goes_on = perch.moved.is_some_and(|at| now < at + GOES_ON);
         perch.looks_at = now + if goes_on { FOLLOWS } else { LOOKS };
-        let is_over = perch.until.is_some_and(|until| now >= until || self.is_hushed);
         if has_moved {
-            if perch.until.is_none() {
+            if !perch.is_visit {
                 self.home = (self.home.0 + went.0, self.home.1 + went.1);
             }
             let units = self.window.units();
             self.artist.rides((went.0 / units, went.1 / units));
             self.move_to(to);
-        } else if is_over && self.artist.is_free() {
-            self.leap_home(now);
         }
     }
 
@@ -236,31 +233,20 @@ impl Stage {
         let flight = Flight::fall(at, y, self.window.units(), now);
         self.climb.fell.retain(|at| now.saturating_duration_since(*at) < DAY);
         self.climb.fell.push(now);
-        self.climb.air = Some(Air { flight, ledge, is_home: perch.until.is_none(), is_fall: true });
+        self.climb.air = Some(Air { flight, ledge, is_home: !perch.is_visit, is_fall: true });
+        self.play.stops();
+        self.artist.shows(None);
         self.artist.is_in_the_air(true, None);
     }
 
-    fn leap_up(&mut self, now: Instant) {
-        self.climb.fell.retain(|at| now.saturating_duration_since(*at) < DAY);
-        let is_bold = self.climb.fell.len() < FALLS && self.climb.perch.is_none() && self.cushion.is_none();
-        let at = self.spot();
-        let found =
-            is_bold.then(|| self.on_desk(|desk| desk.invites(at).map(|(ledge, x)| (ledge, (x, desk.y_on(&ledge))))));
-        let Some((ledge, to)) = found.flatten() else {
-            self.artist.stays_down();
-            return;
-        };
-        self.climb.leaps += 1;
-        self.leap(to, Some(ledge), now);
+    /// Whether one could still stand on a window as it was seen before.
+    pub(super) fn is_still_there(&self, ledge: &Ledge, x: f64) -> bool {
+        self.on_desk(|desk| desk.ledges.contains(ledge) && desk.holds(ledge, x))
     }
 
-    fn leap_home(&mut self, now: Instant) {
-        self.climb.perch = None;
-        self.leap(self.home, None, now);
-    }
-
-    fn leap(&mut self, to: (f64, f64), ledge: Option<Ledge>, now: Instant) {
+    pub(super) fn leap(&mut self, to: (f64, f64), ledge: Option<Ledge>, now: Instant) {
         let flight = Flight::leap(self.spot(), to, self.window.units(), now);
+        self.climb.perch = None;
         self.artist.is_in_the_air(false, Some(flight.goes_right()));
         self.climb.air = Some(Air { flight, ledge, is_home: false, is_fall: false });
     }

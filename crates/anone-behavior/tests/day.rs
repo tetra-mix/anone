@@ -544,16 +544,14 @@ fn whoever_it_has_in_mind_may_not_want_to() {
 }
 
 #[test]
-fn what_it_has_in_mind_waits_while_the_person_works() {
+fn at_work_it_does_what_it_has_in_mind_but_talks_later() {
     for mascot in 1..=MANY {
         let mut day = Day::pair(mascot);
         day.around.is_hushed = true;
-        for kind in [ErrandKind::Play, ErrandKind::Talk] {
-            assert_eq!(day.runs(Own, errand(kind, Some(mascot * 104_729)), 5), []);
-        }
+        assert_eq!(day.runs(Own, errand(ErrandKind::Talk, Some(mascot * 104_729)), 5), []);
         let mut day = Day::alone(mascot);
         day.around.is_hushed = true;
-        assert_eq!(day.runs(Own, errand(ErrandKind::Explore, None), 10), []);
+        assert_eq!(day.runs(Own, errand(ErrandKind::Explore, None), 10), [ErrandEnd::Done]);
     }
 }
 

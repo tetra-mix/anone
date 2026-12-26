@@ -1,5 +1,7 @@
 #[cfg(feature = "ambit")]
 mod perch;
+#[cfg(feature = "ambit")]
+mod play;
 
 use crate::{
     Event, Frame, SIZE,
@@ -88,9 +90,8 @@ pub struct Stage {
     way: Option<Way>,
     #[cfg(feature = "ambit")]
     climb: perch::Climb,
-    /// The person is at work.
     #[cfg(feature = "ambit")]
-    is_hushed: bool,
+    play: play::Play,
     #[cfg(feature = "ambit")]
     hands: anone_behavior::Hands,
     #[cfg(feature = "ambit")]
@@ -181,7 +182,7 @@ impl Stage {
             #[cfg(feature = "ambit")]
             climb: perch::Climb::settling(),
             #[cfg(feature = "ambit")]
-            is_hushed: false,
+            play: Default::default(),
             #[cfg(feature = "ambit")]
             hands: Default::default(),
             #[cfg(feature = "ambit")]
@@ -293,9 +294,12 @@ impl Stage {
                 #[cfg(feature = "ambit")]
                 {
                     self.window.clear_picture();
-                    if self.climb.is_put_away() {
+                    // Before the other one, which has to be asked in any case.
+                    if self.climb.is_put_away() | self.play.is_out {
                         self.place = self.home;
                     }
+                    self.play.is_over();
+                    self.artist.shows(None);
                 }
                 self.shown = false;
             }
@@ -364,8 +368,8 @@ impl Stage {
     #[cfg(feature = "ambit")]
     fn live(&mut self, wishes: Wishes, answers: Option<Place>) -> Option<Duration> {
         let is_ours = wishes.writing || wishes.heed.is_some_and(|heed| heed.at.elapsed() < WITH_THEM);
-        self.is_hushed = self.hands.look(Instant::now(), is_ours, || self.window.idle());
-        self.artist.set_hushed(self.is_hushed);
+        let is_hushed = self.hands.look(Instant::now(), is_ours, || self.window.idle());
+        self.artist.set_hushed(is_hushed);
         let ground = self.ground().filter(|_| !wishes.writing);
         self.artist.draw(&self.window, &self.scene, wishes, answers, ground)
     }
@@ -442,7 +446,6 @@ impl Stage {
                 min: logical((home - far).max(from)),
                 max: logical((home + far).min(to)),
                 home: logical(home),
-                side: logical(frame.x),
                 ends: (f64::NEG_INFINITY, f64::INFINITY),
             });
         }
@@ -452,7 +455,6 @@ impl Stage {
             max: logical((home + far).min(end)),
             home: logical(home),
             ends: (logical(area.x), logical(end)),
-            side: logical(if frame.x - area.x < end - frame.x { area.x } else { end }.clamp(home - far, home + far)),
         })
     }
 

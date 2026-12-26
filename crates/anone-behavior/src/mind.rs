@@ -122,8 +122,6 @@ pub(crate) struct Chances {
     pub away: bool,
     /// How it gets along with the other one.
     pub bond: Bond,
-    /// The person is at work, so it keeps to itself.
-    pub hushed: bool,
     /// Steps since the two last talked, and since one of them last asked the other to play.
     pub silent: u32,
     pub unplayed: u32,
@@ -132,7 +130,7 @@ pub(crate) struct Chances {
 impl Chances {
     /// How much less it is for a rest.
     fn keeps_awake(self) -> f32 {
-        if self.together && !self.hushed { AWAKE } else { 0.0 }
+        if self.together { AWAKE } else { 0.0 }
     }
 }
 
@@ -146,9 +144,6 @@ const AVERSE: f32 = 38.0;
 /// How much of its interest in the pointer goes each time that it looks at it, and comes back in a minute.
 const BORES: f32 = 25.0;
 const RECOVERS: f32 = 3.0;
-/// How much more it is for a rest, and for a book, while the person works.
-const HUSHED: f32 = 5.0;
-const READS: f32 = 10.0;
 /// How much less it is for a rest while it has a friend beside it.
 const AWAKE: f32 = 25.0;
 /// How much less it is for the next thing when it has only just put one away.
@@ -270,7 +265,7 @@ impl Mind {
         }
         self.review_later(chances.together);
         let mut best = (None, self.keeps_on(chances) + WORTH_IT);
-        let thing = self.picks_a_thing(chances.hushed);
+        let thing = self.picks_a_thing();
         for (wish, score) in self.wishes(chances, thing) {
             let score = score + self.dice.up_to(6.0);
             if score >= best.1 && wish != Wish::Begin(self.activity) {
@@ -291,13 +286,13 @@ impl Mind {
         }
     }
 
-    /// What it would take up now. A glass is moved about, so not while the person works.
-    fn picks_a_thing(&mut self, is_hushed: bool) -> Thing {
+    /// What it would take up now.
+    fn picks_a_thing(&mut self) -> Thing {
         let Traits { curiosity, sociability, conscientiousness, openness, .. } = self.traits;
         let things = [
             (Thing::Book, 20.0 + 0.6 * conscientiousness + 0.4 * (100.0 - sociability)),
             (Thing::Computer, 30.0 + 0.6 * openness),
-            (Thing::Magnifier, if is_hushed { 0.0 } else { curiosity }),
+            (Thing::Magnifier, curiosity),
         ];
         things[self.picks(&things.map(|(_, weight)| weight))].0
     }
@@ -317,7 +312,6 @@ impl Mind {
     fn wishes(&self, chances: Chances, thing: Thing) -> Vec<(Wish, f32)> {
         let Drives { energy, curiosity, company, space } = self.drives;
         let Traits { curiosity: curious, sociability, .. } = self.traits;
-        let (calm, reads) = if chances.hushed { (HUSHED, READS) } else { (0.0, 0.0) };
         let sits = if chances.together { 32.0 } else { 31.0 };
         let misses = if self.since_thing < steps(PUT_AWAY) {
             -HAD_ONE
@@ -332,10 +326,10 @@ impl Mind {
             Bond::Distant => (-12.0, -12.0, -15.0),
         };
         let mut wishes = vec![
-            (Wish::Begin(Activity::Rest), 100.0 - energy + calm - chances.keeps_awake()),
+            (Wish::Begin(Activity::Rest), 100.0 - energy - chances.keeps_awake()),
             (Wish::Begin(Activity::Daydream), if chances.together { 42.0 } else { 46.0 }),
             (Wish::Begin(Activity::Watch), 22.0 + 0.4 * curiosity + 0.1 * curious),
-            (Wish::Begin(Activity::With(thing)), sits + 0.3 * curiosity + 0.05 * curious + reads + misses),
+            (Wish::Begin(Activity::With(thing)), sits + 0.3 * curiosity + 0.05 * curious + misses),
         ];
         if let Some(pause) = chances.wander.filter(|pause| self.since_walk >= steps(*pause)) {
             let often = if pause < Duration::from_secs(120) { 10.0 } else { 0.0 };

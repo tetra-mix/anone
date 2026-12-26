@@ -1,9 +1,16 @@
 use crate::{
-    SIZE, Wishes, cast::Cast, director::Director, gesture::Gesture, input::Felt, marks::Mark, trip::Ground,
+    SIZE, Wishes,
+    antics::Show,
+    cast::Cast,
+    director::Director,
+    gesture::Gesture,
+    input::Felt,
+    marks::Mark,
+    trip::{Ground, Roams},
     window::Window,
 };
 use ambit::{Error, Rect, Renderer};
-use anone_behavior::Heard;
+use anone_behavior::{Dice, Heard, Traits};
 use anone_core::{Place, Scene};
 use std::{
     path::PathBuf,
@@ -124,19 +131,46 @@ impl Artist {
         self.director.was_let_go()
     }
 
-    /// Whether the own mascot would like to be on something higher, since the last call.
-    pub fn wants_up(&mut self, now: Instant) -> bool {
-        self.director.wants_up(now)
+    /// Whether nobody wants anything of the own mascot, and it is alone.
+    pub fn may_play(&self) -> bool {
+        !self.has_given_up() && self.director.may_play()
     }
 
-    /// There is nothing up there, so it goes for a walk.
-    pub fn stays_down(&mut self) {
-        self.director.stays_down(Instant::now());
+    /// Whether it is awake too, and has nothing else to do.
+    pub fn wants_to_play(&self) -> bool {
+        self.director.wants_to_play()
     }
 
-    /// Whether nobody has anything to do with anyone.
-    pub fn is_free(&self) -> bool {
-        self.director.is_idle()
+    pub fn roams(&self) -> Roams {
+        self.director.roams()
+    }
+
+    /// What it is like, and chance for one time.
+    pub fn temper(&mut self) -> Option<(Traits, Dice)> {
+        self.director.temper()
+    }
+
+    pub fn is_seen(&self) -> bool {
+        self.director.is_seen()
+    }
+
+    /// Whether it is busy with something of its own on the desktop, and whether that is to get away from the pointer.
+    pub fn plays(&mut self, plays: bool, flees: bool) {
+        self.director.plays(plays, flees);
+    }
+
+    /// How it is while it stays somewhere.
+    pub fn shows(&mut self, show: Option<Show>) {
+        self.director.shows(show, Instant::now());
+    }
+
+    /// Whether it sets off to there, in logical pixels.
+    pub fn walks_to(&mut self, x: f64) -> bool {
+        self.director.walks_to(x, Instant::now())
+    }
+
+    pub fn walks(&self) -> bool {
+        self.director.walks()
     }
 
     /// They fall, or leap to the right or the left, which `leaps` says.

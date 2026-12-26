@@ -38,9 +38,8 @@ const COMES: f64 = 0.26;
 const GOES: f64 = 0.16;
 /// How soon it is where it belongs.
 const FOLLOWS_IN: f64 = 0.18;
-/// How often one that has something moves with it, by turns, and how much less while the person works.
+/// How often one that has something moves with it, by turns.
 const FIDGETS: [u64; 4] = [7000, 11_000, 9000, 13_000];
-const HUSHED: u32 = 2;
 
 /// A thing as it is to be drawn: its middle in the window and the side of its square in logical pixels, which way it is turned
 /// in degrees to the right and down, how it leans, and how it gives way.
@@ -238,6 +237,7 @@ impl Director {
             && member.petted.is_none()
             && self.trip.is_none()
             && !self.air.is_up()
+            && !self.playing.is_on
             && self.heeded.is_none_or(|(heeded, _)| heeded != place)
             && self.steps_out.is_none_or(|from| self.advanced.is_none_or(|now| now >= from + STEPS_OUT));
         is_free.then_some(thing)
@@ -316,13 +316,13 @@ impl Director {
     fn fidget(&mut self, now: Instant) {
         for place in BOTH {
             let thing = self.own_thing(place).filter(|_| self.common().is_none() && self.regards(place).is_none());
-            let (is_hushed, still) = (self.hushed, self.still);
+            let still = self.still;
             let Some(member) = self.seat(place) else { continue };
             let Some(thing) = thing else {
                 member.fidgets_at = None;
                 continue;
             };
-            let pause = ms(FIDGETS[member.fidgets % FIDGETS.len()]) * if is_hushed { HUSHED } else { 1 };
+            let pause = ms(FIDGETS[member.fidgets % FIDGETS.len()]);
             // The first time soon after it has begun.
             let at = *member.fidgets_at.get_or_insert(now + ms(1500));
             if now >= at {
@@ -508,20 +508,20 @@ mod tests {
     }
 
     #[test]
-    fn while_the_person_works_they_read_and_do_not_play() {
-        let mut had = 0;
+    fn while_the_person_works_they_play_and_say_nothing() {
+        let (mut had, mut played) = (0, 0);
         for mascot in 1..10 {
             let mut play = Play::pair(mascot, None);
             play.goes_on(1000);
             play.director.set_hushed(true, play.now());
-            play.goes_on(60_000);
+            play.goes_on(20_000);
             for _ in 0..600 {
                 play.goes_on(1000);
-                assert!(play.director.common().is_none());
-                assert!(!seen(&play).contains(&Thing::Ball));
+                assert_eq!(play.director.line(), None);
+                played += usize::from(play.director.common().is_some());
                 had += usize::from(!seen(&play).is_empty());
             }
         }
-        assert!(had > 500, "{had}");
+        assert!(had > 500 && played > 50, "{had} and {played}");
     }
 }
