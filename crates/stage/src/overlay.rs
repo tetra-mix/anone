@@ -4,7 +4,7 @@
 use crate::{
     SIZE,
     input::{Hit, Target},
-    marks::Mark,
+    marks::{Mark, Sign},
     theme::Theme,
 };
 use anone_core::{
@@ -34,8 +34,9 @@ pub fn box_of(place: Place) -> (f64, f64) {
     (box_left(place), box_left(place) + BOX_WIDTH)
 }
 
-/// The middle of a head, from the top of the window.
+/// The middle of a head, from the top of the window, and the top of it. What is above that may be off the screen.
 pub const HEAD: f64 = 179.0;
+pub const HEAD_TOP: f64 = HEAD - 58.0;
 
 /// Around a surface, for a wall behind the window that has the same color.
 const EDGE: f64 = 1.0;
@@ -52,8 +53,20 @@ const SPEECH_TIP: f64 = 124.0;
 const SPEECH_TAIL: f64 = 8.0;
 const SPEECH_FONT: f64 = 14.0;
 const SPEECH_ROW: f64 = 21.0;
-const SPEECH_ROWS: usize = 4;
+pub const SPEECH_ROWS: usize = 4;
 const SPEECH_PADDING: f64 = 15.0;
+/// Where the tallest bubble above a head begins. With less than that on the screen, bubbles are below the head.
+pub const SPEECH_TOP: f64 = SPEECH_TIP - SPEECH_TAIL - bubble_height(SPEECH_ROWS);
+/// Where a bubble below a head ends, and how many rows fit there without covering the face.
+const LOW_BOTTOM: f64 = SIZE.1 - 1.0;
+pub const LOW_ROWS: usize = 1;
+/// How much lower the signs are then: a thought reaches the furthest up.
+const LOW_THOUGHT: f64 = 42.0;
+const LOW_SIGN: f64 = 18.0;
+
+const fn bubble_height(rows: usize) -> f64 {
+    rows as f64 * SPEECH_ROW + 16.0
+}
 
 /// What a mascot says.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,6 +76,19 @@ pub struct Words {
     pub text: String,
     /// Whether it is to the person, who can click it to answer.
     pub to_person: bool,
+}
+
+/// How to paint it, besides what there is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Style {
+    /// Whether the cushion tells where the mascot is.
+    pub asked: bool,
+    /// Physical pixels for each logical one.
+    pub scale: f64,
+    /// Whether to draw the mascots too.
+    pub bodies: bool,
+    /// Whether what is above the heads is off the screen.
+    pub is_high: bool,
 }
 
 pub struct Overlay {
@@ -93,26 +119,18 @@ impl Painter {
         }
     }
 
-    /// `asked` says whether the cushion tells where the mascot is, `scale` is physical pixels for each logical one, and
-    /// `bodies` says whether to draw the mascots too.
-    pub fn paint(
-        &self,
-        scene: &Scene,
-        words: Option<&Words>,
-        marks: &[Mark],
-        asked: bool,
-        scale: f64,
-        bodies: bool,
-    ) -> Overlay {
+    pub fn paint(&self, scene: &Scene, words: Option<&Words>, marks: &[Mark], style: Style) -> Overlay {
+        let scale = style.scale;
         let (width, height) = ((SIZE.0 * scale).round() as u32, (SIZE.1 * scale).round() as u32);
-        let Sheet { svg, hits, .. } = self.sheet(scene, words, marks, asked, bodies);
+        let Sheet { svg, hits, .. } = self.sheet(scene, words, marks, style);
         let mut pixmap = Pixmap::new(width, height).expect("the window has a size");
         let tree = self.parse(&svg);
         resvg::render(&tree, Transform::from_scale(scale as f32, scale as f32), &mut pixmap.as_mut());
         Overlay { width, height, pixels: pixmap.take(), hits }
     }
 
-    fn sheet(&self, scene: &Scene, words: Option<&Words>, marks: &[Mark], asked: bool, bodies: bool) -> Sheet<'_> {
+    fn sheet(&self, scene: &Scene, words: Option<&Words>, marks: &[Mark], style: Style) -> Sheet<'_> {
+        let Style { asked, bodies, is_high, .. } = style;
         let mut sheet = Sheet { painter: self, svg: String::new(), hits: Vec::new() };
         for actor in &scene.actors {
             sheet.mascot(actor, bodies);
@@ -122,13 +140,13 @@ impl Painter {
         }
         // What is said tells more than a sign, and is in the same place.
         for mark in marks.iter().filter(|mark| words.is_none_or(|words| words.place != mark.place)) {
-            sheet.mark(mark);
+            sheet.mark(mark, is_high);
         }
         // Last, so that it is above a mascot that it reaches.
         if let Some(words) = words {
             let speaker = scene.actors.iter().find(|actor| actor.place == words.place);
             let answers = speaker.filter(|_| words.to_person).map(|actor| actor.mascot_id);
-            sheet.speech(words, answers);
+            sheet.speech(words, answers, is_high);
         }
         sheet
     }
@@ -147,14 +165,14 @@ impl Painter {
         tree.node_by_id("t").and_then(|node| node.abs_bounding_box()).map_or(0.0, |area| f64::from(area.width()))
     }
 
-    /// Breaks what a mascot says into bubbles, with a line break after each line.
-    pub fn bubbles(&self, text: &str) -> Vec<String> {
+    /// Breaks what a mascot says into bubbles of at most `rows` lines, with a line break after each line.
+    pub fn bubbles(&self, text: &str, rows: usize) -> Vec<String> {
         const WIDEST: f64 = SIZE.0 - 2.0 * MARGIN - 2.0 * SPEECH_PADDING;
         let lines: Vec<_> = text.lines().flat_map(|line| self.wrap(line, SPEECH_FONT, WIDEST, usize::MAX)).collect();
         if lines.is_empty() {
             return vec!["…".into()];
         }
-        lines.chunks(SPEECH_ROWS).map(|lines| lines.join("\n")).collect()
+        lines.chunks(rows).map(|lines| lines.join("\n")).collect()
     }
 
     /// Breaks a text into at most `lines` lines that are no wider than `width`. What does not fit ends in an ellipsis.
@@ -193,7 +211,7 @@ pub fn drawing(scene: &Scene, words: Option<&Words>, asked: bool) -> String {
         format!("#0000{:02x}", names.len())
     });
     let painter = Painter { theme, ..Painter::new() };
-    let tree = painter.parse(&painter.sheet(scene, words, &[], asked, false).svg);
+    let tree = painter.parse(&painter.sheet(scene, words, &[], Style { asked, ..Style::default() }).svg);
     let svg = tree.to_string(&usvg::WriteOptions {
         indent: usvg::Indent::None,
         coordinates_precision: 2,
@@ -258,8 +276,14 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    fn mark(&mut self, mark: &Mark) {
-        let (x, y) = (box_left(mark.place) + BOX_WIDTH / 2.0 + f64::from(mark.shift.0), HEAD - f64::from(mark.shift.1));
+    fn mark(&mut self, mark: &Mark, is_high: bool) {
+        let low = match mark.sign {
+            _ if !is_high => 0.0,
+            Sign::Thought(_) => LOW_THOUGHT,
+            _ => LOW_SIGN,
+        };
+        let x = box_left(mark.place) + BOX_WIDTH / 2.0 + f64::from(mark.shift.0);
+        let y = HEAD + low - f64::from(mark.shift.1);
         let shape = mark.sign.draw(mark.frame, &self.painter.theme);
         self.add(format_args!(r#"<g transform="translate({x} {y})">{shape}</g>"#));
     }
@@ -340,21 +364,26 @@ impl<'a> Sheet<'a> {
         self.hit(left, LABEL_TOP, width, LABEL_HEIGHT, Target::Cushion);
     }
 
-    fn speech(&mut self, words: &Words, answers: Option<uuid::Uuid>) {
+    fn speech(&mut self, words: &Words, answers: Option<uuid::Uuid>, is_high: bool) {
         let lines: Vec<_> = words.text.lines().collect();
         let widest = lines.iter().map(|line| self.painter.width(line, SPEECH_FONT)).fold(0.0, f64::max);
         let width = (widest + 2.0 * SPEECH_PADDING).max(48.0);
-        let height = lines.len() as f64 * SPEECH_ROW + 16.0;
+        let height = bubble_height(lines.len());
         let tip = box_left(words.place) + BOX_WIDTH / 2.0;
         let left = (tip - width / 2.0).clamp(MARGIN, SIZE.0 - MARGIN - width);
-        let (right, bottom) = (left + width, SPEECH_TIP - SPEECH_TAIL);
+        let (right, bottom) = (left + width, if is_high { LOW_BOTTOM } else { SPEECH_TIP - SPEECH_TAIL });
         let top = bottom - height;
         let Theme { paper, ink, edge, .. } = &self.painter.theme;
         let (l, r, t, b) = (left + ROUND, right - ROUND, top + ROUND, bottom - ROUND);
         let (from, to) = (tip + 7.0, tip - 7.0);
         // One path, so that no line is between the bubble and its tail.
+        let (above, below) = if is_high {
+            (format!("H{to}L{tip} {}L{from} {top}", top - SPEECH_TAIL), String::new())
+        } else {
+            (String::new(), format!("H{from}L{tip} {SPEECH_TIP}L{to} {bottom}"))
+        };
         self.add(format_args!(
-            r##"<path d="M{l} {top}H{r}A{ROUND} {ROUND} 0 0 1 {right} {t}V{b}A{ROUND} {ROUND} 0 0 1 {r} {bottom}H{from}L{tip} {SPEECH_TIP}L{to} {bottom}H{l}A{ROUND} {ROUND} 0 0 1 {left} {b}V{t}A{ROUND} {ROUND} 0 0 1 {l} {top}Z" fill="{paper}" stroke="{edge}" stroke-width="{EDGE}"/>"##,
+            r##"<path d="M{l} {top}{above}H{r}A{ROUND} {ROUND} 0 0 1 {right} {t}V{b}A{ROUND} {ROUND} 0 0 1 {r} {bottom}{below}H{l}A{ROUND} {ROUND} 0 0 1 {left} {b}V{t}A{ROUND} {ROUND} 0 0 1 {l} {top}Z" fill="{paper}" stroke="{edge}" stroke-width="{EDGE}"/>"##,
         ));
         for (row, line) in lines.iter().enumerate() {
             self.text(line, left + SPEECH_PADDING, top + 23.0 + row as f64 * SPEECH_ROW, SPEECH_FONT, ink);
@@ -388,7 +417,7 @@ fn pin_shape(pin: Pin) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::marks::{Idea, Sign};
+    use crate::marks::Idea;
     use uuid::Uuid;
 
     fn actor(place: Place, name: &str) -> Actor {
@@ -423,7 +452,7 @@ mod tests {
         let painter = Painter::new();
         let paint = |name: &str| {
             let scene = Scene { actors: vec![actor(Place::Own, name)], ..Scene::default() };
-            painter.paint(&scene, None, &[], false, 2.0, false)
+            painter.paint(&scene, None, &[], Style { scale: 2.0, ..Style::default() })
         };
         assert_eq!((paint("ミモ").width, paint("ミモ").height), (660, 560));
         // The outline of the label is dark too.
@@ -447,7 +476,9 @@ mod tests {
 
         let scene =
             Scene { cushion: Some(Cushion { host_name: long, called: Some(Called::Staying) }), ..Scene::default() };
-        for hit in painter.paint(&scene, None, &[], true, 1.0, true).hits {
+        for hit in
+            painter.paint(&scene, None, &[], Style { asked: true, scale: 1.0, bodies: true, is_high: false }).hits
+        {
             assert!(hit.x >= 0.0 && hit.x + hit.width <= SIZE.0 && hit.y + hit.height <= SIZE.1, "{hit:?}");
         }
     }
@@ -455,14 +486,33 @@ mod tests {
     #[test]
     fn what_is_said_stays_inside() {
         let painter = Painter::new();
-        let bubbles = painter.bubbles(&"とてもながいはなしをするよ。\n".repeat(9));
+        let bubbles = painter.bubbles(&"とてもながいはなしをするよ。\n".repeat(9), SPEECH_ROWS);
         assert_eq!(bubbles.iter().map(|b| b.lines().count()).collect::<Vec<_>>(), [4, 4, 1]);
         for place in [Place::Own, Place::Guest] {
             let scene = Scene { actors: vec![actor(place, "ミモ")], ..Scene::default() };
-            let words = Words { place, text: painter.bubbles(&"あ".repeat(200))[0].clone(), to_person: true };
-            let overlay = painter.paint(&scene, Some(&words), &[], false, 1.0, false);
-            let hit = overlay.hits.last().unwrap();
-            assert!(hit.x >= 0.0 && hit.y >= 0.0 && hit.x + hit.width <= SIZE.0, "{hit:?}");
+            for (rows, is_high) in [(SPEECH_ROWS, false), (LOW_ROWS, true)] {
+                let text = painter.bubbles(&"あ".repeat(200), rows)[0].clone();
+                let words = Words { place, text, to_person: true };
+                let overlay =
+                    painter.paint(&scene, Some(&words), &[], Style { scale: 1.0, is_high, ..Style::default() });
+                let hit = overlay.hits.last().unwrap();
+                assert!(hit.x >= 0.0 && hit.x + hit.width <= SIZE.0, "{hit:?}");
+                // Above the head, or below the face of someone who is at the top of the screen.
+                let (from, to) = if is_high { (HEAD + 50.0, SIZE.1) } else { (SPEECH_TOP, HEAD_TOP) };
+                assert!(hit.y >= from && hit.y + hit.height <= to, "{hit:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn signs_are_on_the_screen_when_the_head_is_at_the_top_of_it() {
+        let painter = Painter::new();
+        let scene = Scene { actors: vec![actor(Place::Own, "")], ..Scene::default() };
+        for sign in Sign::ALL {
+            let mark = Mark { place: Place::Own, sign, frame: sign.still(), shift: (0, 0) };
+            let overlay = painter.paint(&scene, None, &[mark], Style { scale: 1.0, is_high: true, ..Style::default() });
+            let first = overlay.pixels.chunks(4).position(|pixel| pixel[3] > 0).unwrap() / SIZE.0 as usize;
+            assert!(first as f64 >= HEAD_TOP, "{sign:?}: {first}");
         }
     }
 
@@ -475,7 +525,8 @@ mod tests {
                     // Without the name, only the sign is left.
                     let mark = Mark { place, sign, frame, shift: (0, 16) };
                     let scene = Scene { actors: vec![actor(place, "")], ..Scene::default() };
-                    let paint = |marks: &[Mark]| painter.paint(&scene, None, marks, false, 1.0, false);
+                    let paint =
+                        |marks: &[Mark]| painter.paint(&scene, None, marks, Style { scale: 1.0, ..Style::default() });
                     let seen: Vec<_> = paint(&[mark]).pixels.chunks(4).map(|pixel| pixel[3] > 0).collect();
                     let width = SIZE.0 as usize;
                     let (left, right) = box_of(place);

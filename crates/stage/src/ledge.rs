@@ -1,12 +1,12 @@
 //! The upper edges of other windows, which the mascots can stand on, and the way there. All that is known of a window is where
 //! it is and what is in front of it.
 
-use crate::{Frame, SIZE, overlay::HEAD};
+use crate::{Frame, SIZE, overlay::HEAD_TOP};
 use std::time::{Duration, Instant};
 
 /// The feet of a mascot, from the top of its window in logical pixels, and how much room its head needs above them.
 pub const FEET: f64 = 231.0;
-const TALL: f64 = FEET - HEAD + 58.0;
+const TALL: f64 = FEET - HEAD_TOP;
 /// How far from the end of an edge someone can still stand.
 const SAFE: f64 = 22.0;
 /// An edge this far below the feet is where someone who is let go lands, and one that they already reach over.

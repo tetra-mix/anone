@@ -1,6 +1,10 @@
 //! A panel with two views: the picture in a Metal layer, and the overlay in front of it.
 
-use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
+use crate::{
+    Event, Frame, SIZE,
+    input::Input,
+    overlay::{HEAD_TOP, Overlay},
+};
 use muda::{ContextMenu, Menu};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 use objc2_app_kit::{
@@ -25,6 +29,23 @@ struct Inner {
     #[cfg(feature = "ambit")]
     picture: Picture,
 }
+
+define_class!(
+    // SAFETY: NSPanel has no rules for its subclasses that this one breaks, and it does not implement Drop.
+    #[unsafe(super(NSPanel))]
+    #[thread_kind = MainThreadOnly]
+    struct Panel;
+
+    unsafe impl NSObjectProtocol for Panel {}
+
+    impl Panel {
+        /// The system would keep all of the window below the menu bar, also the empty part above the heads.
+        #[unsafe(method(constrainFrameRect:toScreen:))]
+        fn constrain(&self, frame: CGRect, _screen: Option<&NSScreen>) -> CGRect {
+            frame
+        }
+    }
+);
 
 struct Ivars {
     input: Rc<Input>,
@@ -75,7 +96,9 @@ define_class!(
                 drag.set(Some((CGPoint::new(pointer.x - x, pointer.y + y), window.frame().origin)));
             }
             if let Some((from, origin)) = drag.get() {
-                window.setFrameOrigin(CGPoint::new(origin.x + pointer.x - from.x, origin.y + pointer.y - from.y));
+                let y = origin.y + pointer.y - from.y;
+                let y = highest(pointer, self.mtm()).map_or(y, |highest| y.min(highest));
+                window.setFrameOrigin(CGPoint::new(origin.x + pointer.x - from.x, y));
             }
         }
 
@@ -109,13 +132,18 @@ impl Window {
     pub fn new(tell: Box<dyn Fn(Event)>) -> Result<Self, String> {
         let main = MainThreadMarker::new().ok_or("this is not the main thread")?;
         let frame = CGRect::new(CGPoint::ZERO, CGSize::new(SIZE.0, SIZE.1));
-        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-            NSPanel::alloc(main),
-            frame,
-            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-            NSBackingStoreType::Buffered,
-            false,
-        );
+        let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+        // SAFETY: this is how a panel is made.
+        let panel: Retained<Panel> = unsafe {
+            msg_send![
+                super(Panel::alloc(main).set_ivars(())),
+                initWithContentRect: frame,
+                styleMask: style,
+                backing: NSBackingStoreType::Buffered,
+                defer: false,
+            ]
+        };
+        let panel = panel.into_super();
         // SAFETY: `Retained` lets go of it, so closing must not do that too.
         unsafe { panel.setReleasedWhenClosed(false) };
         panel.setTitle(&NSString::from_str("anone"));
@@ -243,6 +271,19 @@ fn without_animation(change: impl FnOnce()) {
 /// The height of the screen whose bottom left is where AppKit counts from.
 fn main_height(main: MainThreadMarker) -> f64 {
     NSScreen::screens(main).firstObject().map_or(0.0, |screen| screen.frame().size.height)
+}
+
+/// How far up the window may be while the pointer is on a screen, so that the heads stay below the menu bar.
+fn highest(pointer: CGPoint, main: MainThreadMarker) -> Option<f64> {
+    let screen = NSScreen::screens(main).iter().find(|screen| {
+        let CGRect { origin, size } = screen.frame();
+        // At the very top the pointer is on the edge.
+        (origin.x..origin.x + size.width).contains(&pointer.x)
+            && pointer.y > origin.y
+            && pointer.y <= origin.y + size.height
+    })?;
+    let CGRect { origin, size } = screen.visibleFrame();
+    Some(origin.y + size.height + HEAD_TOP - SIZE.1)
 }
 
 fn from_top(CGRect { origin, size }: CGRect) -> Frame {
