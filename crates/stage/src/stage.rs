@@ -6,7 +6,7 @@ mod play;
 use crate::{
     Event, Frame, SIZE,
     marks::Mark,
-    overlay::{Painter, Words},
+    overlay::{HEAD, HEAD_TOP, LOW_ROWS, Painter, SPEECH_ROWS, SPEECH_TOP, Style, Words},
     speech::Speech,
     trip::Roams,
     window::Window,
@@ -148,9 +148,7 @@ struct Painted {
     scene: Scene,
     words: Option<Words>,
     marks: Vec<Mark>,
-    asked: bool,
-    scale: f64,
-    bodies: bool,
+    style: Style,
 }
 
 impl Stage {
@@ -482,12 +480,10 @@ impl Stage {
             scene: Scene { cushion: self.scene.cushion.clone(), ..Scene::default() },
             words: None,
             marks: Vec::new(),
-            asked: is_asked(asked),
-            scale,
-            bodies: false,
+            style: Style { asked: is_asked(asked), scale, bodies: false, is_high: false },
         };
         let paint = |window: &Window, painted: &Painted| {
-            window.set_overlay(self.painter.paint(&painted.scene, None, &[], painted.asked, painted.scale, false));
+            window.set_overlay(self.painter.paint(&painted.scene, None, &[], painted.style));
         };
         let now = Instant::now();
         let Some(left) = &mut self.cushion else {
@@ -520,19 +516,21 @@ impl Stage {
     }
 
     /// An answer to the person comes before what the mascots say to each other.
-    fn words(&mut self) -> Option<Words> {
-        if let Some((place, text)) = self.speech.tick(&self.scene, &self.painter, Instant::now()) {
+    fn words(&mut self, is_high: bool) -> Option<Words> {
+        let rows = if is_high { LOW_ROWS } else { SPEECH_ROWS };
+        if let Some((place, text)) = self.speech.tick(&self.scene, &self.painter, rows, Instant::now()) {
             return Some(Words { place, text: text.into(), to_person: true });
         }
         #[cfg(feature = "ambit")]
         if let Some((place, line)) = self.artist.line() {
-            let text = self.painter.bubbles(&line).swap_remove(0);
+            let text = self.painter.bubbles(&line, SPEECH_ROWS).swap_remove(0);
             return Some(Words { place, text, to_person: false });
         }
         None
     }
 
     fn paint(&mut self, asked: Option<Instant>) {
+        let is_high = is_high(&self.window);
         #[cfg_attr(not(feature = "ambit"), allow(unused_mut))]
         let mut wanted = Painted {
             scene: Scene {
@@ -540,17 +538,20 @@ impl Stage {
                 tales: Vec::new(),
                 ..self.scene.clone()
             },
-            words: self.words(),
+            words: self.words(is_high),
             #[cfg(feature = "ambit")]
             marks: self.artist.marks(),
             #[cfg(not(feature = "ambit"))]
             marks: Vec::new(),
-            asked: is_asked(asked),
-            scale: self.window.scale(),
-            #[cfg(feature = "ambit")]
-            bodies: self.artist.has_given_up(),
-            #[cfg(not(feature = "ambit"))]
-            bodies: true,
+            style: Style {
+                asked: is_asked(asked),
+                scale: self.window.scale(),
+                #[cfg(feature = "ambit")]
+                bodies: self.artist.has_given_up(),
+                #[cfg(not(feature = "ambit"))]
+                bodies: true,
+                is_high,
+            },
         };
         #[cfg(feature = "ambit")]
         if self.climb.is_up() {
@@ -565,9 +566,7 @@ impl Stage {
                 &wanted.scene,
                 wanted.words.as_ref(),
                 &wanted.marks,
-                wanted.asked,
-                wanted.scale,
-                wanted.bodies,
+                wanted.style,
             ));
             self.painted = Some(wanted);
         }
@@ -583,9 +582,20 @@ fn is_asked(at: Option<Instant>) -> bool {
     at.is_some_and(|at| at.elapsed() < TELLS)
 }
 
+/// Whether the mascots are. What is above their heads need not be, so that they can go up to the top.
 fn is_on_screen(window: &Window) -> bool {
-    let frame = window.frame();
+    let Frame { x, y, width, height } = window.frame();
+    let above = HEAD_TOP * window.units();
+    let frame = Frame { x, y: y + above, width, height: height - above };
     window.areas().iter().any(|area| area.contains(&frame))
+}
+
+/// Whether the mascots are so close to the top of the screen that a bubble above them would not be on it.
+fn is_high(window: &Window) -> bool {
+    let (Frame { x, y, width, .. }, units) = (window.frame(), window.units());
+    let areas = window.areas();
+    let is_free = |down: f64| areas.iter().any(|area| area.has((x + width / 2.0, y + down * units)));
+    is_free(HEAD) && !is_free(SPEECH_TOP)
 }
 
 /// The bottom right of the main screen.

@@ -55,7 +55,6 @@ pub struct Frame {
 }
 
 impl Frame {
-    #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
     pub(crate) fn has(&self, (x, y): (f64, f64)) -> bool {
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
     }
