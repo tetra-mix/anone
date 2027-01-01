@@ -1,0 +1,11 @@
+[package]
+name = "anone-sense"
+description = "Looks at a window that the person allows, once and after a sign, and gets one thing out of it"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anone-mind = { path = "../anone-mind" }
+thiserror = "2"
+
