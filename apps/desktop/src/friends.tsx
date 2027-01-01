@@ -178,7 +178,7 @@ export function EnterCode({ hides, redeem, befriended }: { hides: boolean; redee
 const Address = ({ hides }: { hides: boolean }) => (
   <div className="mt-4 w-145 text-left">
     <Rows>
-      <Choice label="友達にIPアドレスを見せない" hint="オンにすると、サーバーを通してつながります。" on={hides} change={host.setRelayOnly} />
+      <Choice label="友達にIPアドレスを見せない" hint="中継のサーバーを通してつながります。オフにすると、直接つながることがあります。" on={hides} change={host.setRelayOnly} />
     </Rows>
     <p className="mt-2 text-center text-[13px] text-sub">友達の子は、突然遊びに来ます。</p>
   </div>

@@ -1,14 +1,16 @@
 use crate::{alone::Alone, types::*};
+use anone_peer::{Key, Station};
 use reqwest::{Client, Method, StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     time::Duration,
 };
+use tokio::sync::watch;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -37,7 +39,9 @@ pub struct Api {
     is_head: bool,
     /// Who answers instead of the server, for someone who has not registered.
     alone: Option<Arc<Alone>>,
-    relay_only: Arc<AtomicBool>,
+    relay_only: watch::Sender<bool>,
+    /// Where other PCs reach this one, once it has a key.
+    station: watch::Sender<Option<Station>>,
 }
 
 impl Api {
@@ -49,7 +53,8 @@ impl Api {
             revision: Arc::default(),
             is_head: false,
             alone: None,
-            relay_only: Arc::default(),
+            relay_only: watch::Sender::new(true),
+            station: watch::Sender::default(),
         }
     }
 
@@ -68,14 +73,25 @@ impl Api {
         Self { is_head: true, ..self }
     }
 
-    /// Whether other PCs are only ever reached by way of a relay, so that they do not learn the address of this one. It counts for
-    /// every connection from now on, and where there is no relay there is no visit. The server is not told.
+    /// Whether other PCs are only ever reached by way of a relay, so that they do not learn the address of this one. So it is
+    /// until this says otherwise. Connections begin anew when it changes. When the relay is out of reach there is no visit. The server
+    /// is not told.
     pub fn use_relay_only(&self, on: bool) {
-        self.relay_only.store(on, Ordering::Relaxed);
+        self.relay_only.send_if_modified(|now| std::mem::replace(now, on) != on);
     }
 
-    pub fn uses_relay_only(&self) -> bool {
-        self.relay_only.load(Ordering::Relaxed)
+    pub(crate) fn relay_only(&self) -> watch::Receiver<bool> {
+        self.relay_only.subscribe()
+    }
+
+    /// From now on this PC can be reached with iroh, by this key. The server only hears of the public half. Without a key
+    /// there are no visits.
+    pub fn use_key(&self, key: Key) {
+        self.station.send_replace(Some(Station::new(key)));
+    }
+
+    pub(crate) fn station(&self) -> watch::Receiver<Option<Station>> {
+        self.station.subscribe()
     }
 
     /// Whether a code could be used to start with. That does not use it.
@@ -158,10 +174,6 @@ impl Api {
     pub(crate) async fn ways(&self, mascot: Uuid, visit: Uuid, nonce: Uuid) -> Result<Ways, Error> {
         let path = format!("/v1/mascots/{mascot}/visits/{visit}/ways");
         self.call(Method::POST, &path, json!({ "nonce": nonce })).await
-    }
-
-    pub(crate) async fn signal(&self, mascot: Uuid, visit: Uuid, signal: &Signal) -> Result<(), Error> {
-        self.call(Method::POST, &format!("/v1/mascots/{mascot}/visits/{visit}/signal"), signal).await
     }
 
     /// Gives a guest something to say at home.

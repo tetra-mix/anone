@@ -1,86 +1,70 @@
-//! A TURN server within the test, in place of the one of Cloudflare.
+//! A relay of iroh within the test. It lets in whoever knows the word.
 
-use anone_peer::Ice;
+use iroh_relay::server::{Access, AccessControl, ClientRequest, RelayConfig, Server, ServerConfig};
 use std::{
-    net::{IpAddr, SocketAddr, UdpSocket},
+    net::{Ipv4Addr, SocketAddr},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Duration,
 };
-use turn::{
-    auth::{AuthHandler, generate_auth_key},
-    relay::relay_static::RelayAddressGeneratorStatic,
-    server::{
-        Server,
-        config::{ConnConfig, ServerConfig},
-    },
-};
-use webrtc_util::vnet::net::Net;
 
-pub const NAME: &str = "anone";
 pub const WORD: &str = "the word";
 
 pub struct Relay {
-    pub at: SocketAddr,
-    /// How often someone has asked for something with the right name.
-    asked: Arc<AtomicUsize>,
-    _server: Server,
+    #[allow(dead_code)]
+    pub url: String,
+    came: Arc<AtomicUsize>,
+    server: Server,
 }
 
+#[derive(Debug)]
 struct Door(Arc<AtomicUsize>);
 
-impl AuthHandler for Door {
-    fn auth_handle(&self, name: &str, realm: &str, _: SocketAddr) -> Result<Vec<u8>, turn::Error> {
-        if name != NAME {
-            return Err(turn::Error::ErrFakeErr);
+impl AccessControl for Door {
+    async fn on_connect(&self, request: &ClientRequest) -> Access {
+        if request.auth_token().as_deref() != Some(WORD) {
+            return Access::Deny { reason: None };
         }
         self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(generate_auth_key(name, realm, WORD))
+        Access::Allow
     }
-}
-
-/// The address of this PC in its network. Nothing is sent for that.
-pub fn own_address() -> IpAddr {
-    let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
-    socket.connect("192.0.2.1:9").unwrap();
-    socket.local_addr().unwrap().ip()
 }
 
 impl Relay {
     /// At any port that is free with 0.
     pub async fn open(port: u16) -> Self {
-        let ip = own_address();
-        let conn = Arc::new(tokio::net::UdpSocket::bind((ip, port)).await.unwrap());
-        let at = conn.local_addr().unwrap();
-        let asked = Arc::new(AtomicUsize::new(0));
-        let relay_addr_generator = Box::new(RelayAddressGeneratorStatic {
-            relay_address: ip,
-            address: ip.to_string(),
-            net: Arc::new(Net::new(None)),
+        let came = Arc::new(AtomicUsize::new(0));
+        let mut relay = RelayConfig::new(SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
+        relay.access = Arc::new(Door(came.clone()));
+        let mut config = ServerConfig::default();
+        config.relay = Some(relay);
+        let server = Server::spawn(config).await.unwrap();
+        Self { url: format!("http://{}", server.http_addr().unwrap()), came, server }
+    }
+
+    /// For all tests of this process. It lasts longer than the runtime of any of them.
+    #[allow(dead_code)]
+    pub fn stays(port: u16) -> Self {
+        let (opened, relay) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+            runtime.block_on(async {
+                opened.send(Self::open(port).await).unwrap();
+                std::future::pending::<()>().await;
+            });
         });
-        let config = ServerConfig {
-            conn_configs: vec![ConnConfig { conn, relay_addr_generator }],
-            realm: "anone.test".into(),
-            auth_handler: Arc::new(Door(asked.clone())),
-            channel_bind_timeout: Duration::ZERO,
-            alloc_close_notify: None,
-        };
-        Self { at, asked, _server: Server::new(config).await.unwrap() }
+        relay.recv().unwrap()
+    }
+
+    /// How often someone has come in.
+    #[allow(dead_code)]
+    pub fn came(&self) -> usize {
+        self.came.load(Ordering::Relaxed)
     }
 
     #[allow(dead_code)]
-    pub fn ice(&self, word: &str) -> Ice {
-        let urls = ["turn:{}?transport=udp", "turn:{}?transport=tcp", "turns:{}?transport=tcp"];
-        Ice {
-            urls: urls.map(|url| url.replace("{}", &self.at.to_string())).into(),
-            username: Some(NAME.into()),
-            credential: Some(word.into()),
-        }
-    }
-
-    pub fn asked(&self) -> usize {
-        self.asked.load(Ordering::Relaxed)
+    pub async fn close(self) {
+        self.server.shutdown().await.unwrap();
     }
 }

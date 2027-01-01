@@ -76,7 +76,7 @@ export const snapshot: Snapshot = {
   unreadable: false,
   drawnSimply: false,
   ownHead: true,
-  relayOnly: false,
+  relayOnly: true,
   goesByItself: true,
   newborn: null,
   online: true,

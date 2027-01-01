@@ -1,4 +1,7 @@
-use crate::{api::Api, types::Event};
+use crate::{
+    api::Api,
+    types::{Event, PEER_HEADER},
+};
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
 use tokio::{
@@ -29,7 +32,9 @@ pub async fn listen(api: Api, out: Sender<Notice>) {
     let mut wait = Duration::from_secs(1);
     while !out.is_closed() {
         let started = Instant::now();
-        let _ = connection(&api, &out).await;
+        if let Ok(Ended::WithAnotherKey) = connection(&api, &out).await {
+            continue;
+        }
         if out.send(Notice::Offline).await.is_err() {
             return;
         }
@@ -41,11 +46,21 @@ pub async fn listen(api: Api, out: Sender<Notice>) {
     }
 }
 
-async fn connection(api: &Api, out: &Sender<Notice>) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+enum Ended {
+    Cut,
+    /// The server only hears of a key when the app connects.
+    WithAnotherKey,
+}
+
+async fn connection(api: &Api, out: &Sender<Notice>) -> Result<Ended, Box<dyn std::error::Error + Send + Sync>> {
     let mut request = api.events_url().into_client_request()?;
     request.headers_mut().insert("authorization", api.authorization().parse()?);
     if let Some((name, value)) = api.brain() {
         request.headers_mut().insert(name, value.parse()?);
+    }
+    let mut station = api.station();
+    if let Some(station) = &*station.borrow_and_update() {
+        request.headers_mut().insert(PEER_HEADER, station.id().parse()?);
     }
     let (mut socket, _) = tokio::time::timeout(Duration::from_secs(10), connect_async(request)).await??;
     out.send(Notice::Online).await?;
@@ -56,15 +71,16 @@ async fn connection(api: &Api, out: &Sender<Notice>) -> Result<(), Box<dyn std::
         let next = timeout_at(Instant::now() + PING_EVERY, socket.next());
         let message = tokio::select! {
             next = next => next,
-            () = out.closed() => return Ok(()),
+            () = out.closed() => return Ok(Ended::Cut),
+            Ok(()) = station.changed() => return Ok(Ended::WithAnotherKey),
         };
         match message {
-            Err(_) if waits_for_pong => return Ok(()),
+            Err(_) if waits_for_pong => return Ok(Ended::Cut),
             Err(_) => {
                 socket.send(Message::text("ping")).await?;
                 waits_for_pong = true;
             }
-            Ok(None) => return Ok(()),
+            Ok(None) => return Ok(Ended::Cut),
             Ok(Some(message)) => {
                 waits_for_pong = false;
                 // Kinds of a newer server are no reason to stop listening.
