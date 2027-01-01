@@ -243,7 +243,8 @@ fn about(text: &str, fact: &str, wanted: &Wanted) -> Option<Fault> {
 fn is_as_long_ago(text: &str, fact: &str) -> bool {
     let fact = spoken(fact);
     let Some(did) = sentences(&fact).next().map(|one| one.trim_end_matches(['よ', 'ね'])) else { return true };
-    let text = spoken(text).replace("かった", "");
+    // たのしかった says nothing about when, and 来なかった does.
+    let text = spoken(text).replace("なかった", "ないた").replace("かった", "");
     if did.ends_with("って言ってた") {
         return text.replace("言って", "").contains("って");
     }
@@ -463,6 +464,9 @@ mod tests {
         assert_eq!(fault("ポポがボールで遊んだよ", &ball()), Some(Fault::WrongOne));
         assert_eq!(fault("ポポとボールで遊ぶんだ", &ball()), Some(Fault::OtherWay));
         assert_eq!(fault("ポポとボールで遊んだの。たのしかったなあ", &ball()), None);
+        let alone = tells("ずっとだれも来なかったよ。さみしい", None, Feeling::Lonely);
+        assert_eq!(fault("ずっとだれも来なかったの。さみしいなあ", &alone), None);
+        assert_eq!(fault("ずっとだれも来ないの。さみしいなあ", &alone), Some(Fault::OtherWay));
         let quarrel = tells("ポポとけんかしたよ。しょんぼり", None, Feeling::Sorry);
         assert_eq!(fault("ポポとけんかしたよ。たのしかった", &quarrel), Some(Fault::Adds));
     }
