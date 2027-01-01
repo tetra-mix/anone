@@ -227,6 +227,9 @@ export const host = {
   crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),
   forget: (id: number) => invoke<void>('forget', { id }),
+  /** How large the mascots are on the desktop, where 1 is as they were at first. See size.rs in crates/stage. */
+  mascotSize: () => invoke<number>('mascot_size'),
+  setMascotSize: (size: number) => invoke<void>('set_mascot_size', { size }),
   fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),
   gift: () => invoke<Gift | null>('gift'),
   /** So that the mascot stands still with it. */

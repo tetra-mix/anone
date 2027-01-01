@@ -29,6 +29,7 @@ mod marks;
 mod overlay;
 #[cfg(feature = "ambit")]
 mod shade;
+mod size;
 mod speech;
 mod stage;
 #[cfg(feature = "ambit")]
@@ -44,6 +45,7 @@ mod window;
 pub use anone_behavior::{Heard, Without};
 pub use input::{Event, Target};
 pub use overlay::{Bubble, Words, box_of, drawing};
+pub use size::Size;
 pub use stage::{Heed, Look, Moment, Options, Stage, Wishes};
 #[cfg(feature = "ambit")]
 pub use theater::{Act, Picture, Theater};

@@ -1,9 +1,13 @@
 //! GTK puts the picture and the overlay together. The picture comes through memory, which costs more than on the other
 //! systems but works without a GPU too.
 
-use crate::{Event, Frame, SIZE, WINDOW, input::Input, overlay::Overlay};
+use crate::{Event, Frame, SIZE, Size, WINDOW, input::Input, overlay::Overlay};
 use gtk::{cairo, gdk, glib, prelude::*};
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Instant,
+};
 #[cfg(feature = "ambit")]
 use {
     crate::ledge::Ledge,
@@ -18,6 +22,8 @@ struct Inner {
     window: gtk::Window,
     input: Rc<Input>,
     layers: Rc<Layers>,
+    /// How much of a logical pixel of the system one of ours is.
+    size: Rc<Cell<f64>>,
 }
 
 /// From the back to the front.
@@ -55,14 +61,16 @@ impl Window {
         });
 
         let input = Rc::new(Input::new(tell));
+        let size = Rc::new(Cell::new(1.0));
+        let ours = |(x, y): (f64, f64), size: &Cell<f64>| (x / size.get(), y / size.get());
         window.add_events(
             gdk::EventMask::BUTTON_PRESS_MASK
                 | gdk::EventMask::BUTTON_RELEASE_MASK
                 | gdk::EventMask::POINTER_MOTION_MASK,
         );
-        let on = input.clone();
+        let (on, by) = (input.clone(), size.clone());
         window.connect_button_press_event(move |_, event| {
-            let (x, y) = event.position();
+            let (x, y) = ours(event.position(), &by);
             match event.button() {
                 1 if event.event_type() == gdk::EventType::ButtonPress => on.press(x, y, Instant::now()),
                 3 => on.menu(x, y),
@@ -70,14 +78,15 @@ impl Window {
             }
             glib::Propagation::Stop
         });
-        let on = input.clone();
+        let (on, by) = (input.clone(), size.clone());
         window.connect_motion_notify_event(move |window, event| {
-            let (x, y) = event.position();
+            let (x, y) = ours(event.position(), &by);
             if on.drags() && !event.state().contains(gdk::ModifierType::BUTTON1_MASK) {
                 on.release(Instant::now());
             }
             if let Some((ahead_x, ahead_y)) = on.moved(x, y) {
                 let (x, y) = event.root();
+                let (ahead_x, ahead_y) = (ahead_x * by.get(), ahead_y * by.get());
                 window.begin_move_drag(1, (x - ahead_x) as i32, (y - ahead_y) as i32, event.time());
             }
             glib::Propagation::Stop
@@ -94,19 +103,19 @@ impl Window {
             on.tell(Event::Changed);
             false
         });
-        let on = input.clone();
+        let (on, by) = (input.clone(), size.clone());
         // Some window managers put a frame around the window, and give it the shape only if they hear of it after that.
         window.connect_map_event(move |window, _| {
-            shape(window, &on);
+            shape(window, &on, by.get());
             glib::Propagation::Proceed
         });
         window.realize();
-        Ok(Self(Rc::new(Inner { window, input, layers })))
+        Ok(Self(Rc::new(Inner { window, input, layers, size })))
     }
 
     pub fn frame(&self) -> Frame {
         let (x, y) = self.0.window.position();
-        Frame { x: x.into(), y: y.into(), width: SIZE.0, height: SIZE.1 }
+        Frame { x: x.into(), y: y.into(), width: SIZE.0 * self.units(), height: SIZE.1 * self.units() }
     }
 
     /// What is free of panels on each screen, the main one first.
@@ -127,14 +136,24 @@ impl Window {
         self.0.window.move_(x.round() as i32, y.round() as i32);
     }
 
+    pub fn resize(&self, size: Size) {
+        self.0.size.set(size.get());
+        let pixels = |length: f64| (length * size.get()).round() as i32;
+        self.0.window.set_size_request(pixels(WINDOW.0), pixels(WINDOW.1));
+        // It does not get smaller by itself.
+        self.0.window.resize(pixels(WINDOW.0), pixels(WINDOW.1));
+        // Now and not later, or the window manager would take it for a reason to find another place after the next move.
+        self.0.window.check_resize();
+    }
+
     /// Physical pixels for each logical one.
     pub fn scale(&self) -> f64 {
-        self.0.window.scale_factor().into()
+        f64::from(self.0.window.scale_factor()) * self.units()
     }
 
     /// How much of a [`Frame`] a logical pixel is.
     pub fn units(&self) -> f64 {
-        1.0
+        self.0.size.get()
     }
 
     pub fn show(&self) {
@@ -149,7 +168,7 @@ impl Window {
         let Overlay { width, height, pixels, hits } = overlay;
         self.0.layers.overlay.replace(surface(pixels, width as i32, height as i32).ok());
         self.0.input.hits.replace(hits);
-        shape(&self.0.window, &self.0.input);
+        shape(&self.0.window, &self.0.input, self.units());
         self.0.window.queue_draw();
     }
 
@@ -193,7 +212,7 @@ impl Window {
         let pointer = self.0.window.display().default_seat().and_then(|seat| seat.pointer());
         let (_, x, y) = pointer?.position();
         let frame = self.frame();
-        Some((f64::from(x) - frame.x, f64::from(y) - frame.y))
+        Some(((f64::from(x) - frame.x) / self.units(), (f64::from(y) - frame.y) / self.units()))
     }
 
     /// While the window manager moves the window, it keeps to itself when the button comes up.
@@ -304,10 +323,11 @@ impl Drop for Inner {
 }
 
 /// Clicks outside of what takes them go to what is behind the window.
-fn shape(window: &gtk::Window, input: &Input) {
+fn shape(window: &gtk::Window, input: &Input, size: f64) {
+    let pixels = |length: f64| (length * size) as i32;
     let region = cairo::Region::create();
     for hit in input.hits.borrow().iter() {
-        let area = cairo::RectangleInt::new(hit.x as i32, hit.y as i32, hit.width as i32, hit.height as i32);
+        let area = cairo::RectangleInt::new(pixels(hit.x), pixels(hit.y), pixels(hit.width), pixels(hit.height));
         let _ = region.union_rectangle(&area);
     }
     window.input_shape_combine_region(Some(&region));

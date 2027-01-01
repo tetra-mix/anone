@@ -19,6 +19,8 @@ export interface Cast {
   falls?: boolean
   /** It looks at the pointer. */
   attends?: boolean
+  /** It is as large as on the desktop. When that changes, the person does it, and it follows at once. */
+  isLifeSize?: boolean
 }
 
 const GLIDES = 0.5
@@ -124,7 +126,8 @@ export class Room implements Leads {
       if (!member || member.leaves !== null) {
         this.members.set(one.id, new Member(one, now + 0.1))
       } else {
-        if (one.at.some((value, i) => value !== member.cast.at[i])) [member.from, member.since] = [member.place(now, this.still), now]
+        const follows = one.isLifeSize && member.cast.isLifeSize
+        if (!follows && one.at.some((value, i) => value !== member.cast.at[i])) [member.from, member.since] = [member.place(now, this.still), now]
         member.cast = one
       }
     }

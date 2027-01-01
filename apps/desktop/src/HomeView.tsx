@@ -12,6 +12,7 @@ import { type Gift, type Inside, type Offer, type Snapshot, type Wardrobe, FAILE
 import { Manners } from './Manners.tsx'
 import { Theater } from './setup/Theater.tsx'
 import './setup/setup.css'
+import { SizeView, sideOf } from './SizeView.tsx'
 import { Button, Card, Dot, Field, Guests, Link, Name, Page, Problem, Row, Rows, Tabs, Toggle, whoAnswers } from './ui.tsx'
 import { WatchView } from './WatchView.tsx'
 
@@ -109,6 +110,8 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
   const inside = useInside()
   const [isExplained, setExplained] = useState(true)
   const gift = useHost<Gift | null>('gift', host.gift)
+  const [size, setSize] = useState<number | null>(null)
+  useEffect(() => void host.mascotSize().then(setSize, () => {}), [])
   const [tries, setTries] = useState<string | null>(null)
   // It may have got something since this window was opened.
   useEffect(() => {
@@ -186,10 +189,12 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
     if (dressing) {
       return own ? [{ id: own.mascotId, look: look ?? own.look, at: dressing === 'last' ? MIDDLE : ALONE, yaw: dressing === 'last' ? 0 : 20, falls: true }] : []
     }
-    const [left, right] = own && guest ? TOGETHER : [ALONE, ALONE]
+    // There they are as large as on the desktop.
+    const isLifeSize = tab === 'settings' && size !== null
+    const [left, right] = (own && guest ? TOGETHER : [ALONE, ALONE]).map(([x, y, side]): Place => [x, y, isLifeSize ? sideOf(size) : side]) as [Place, Place]
     return [
-      ...(own ? [{ id: own.mascotId, look: own.look, at: left, yaw: guest ? 26 : 0, falls: true, attends: !guest }] : []),
-      ...(guest ? [{ id: guest.mascotId, look: guest.look, at: right, yaw: own ? -28 : 0, attends: !own }] : []),
+      ...(own ? [{ id: own.mascotId, look: own.look, at: left, yaw: guest ? 26 : 0, falls: true, attends: !guest, isLifeSize }] : []),
+      ...(guest ? [{ id: guest.mascotId, look: guest.look, at: right, yaw: own ? -28 : 0, attends: !own, isLifeSize }] : []),
     ]
   }
 
@@ -199,7 +204,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
   const tabs: { id: Tab; name: string }[] = [
     { id: 'home', name: 'ホーム' },
     { id: 'friends', name: '友達' },
-    ...(hasTalks || snapshot.ownHead ? [{ id: 'settings' as const, name: '設定' }] : []),
+    { id: 'settings', name: '設定' },
   ]
   const go = (next: Tab) => {
     setTab(next)
@@ -282,6 +287,11 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
                 )}
                 {tab === 'settings' && (
                   <>
+                    {size !== null && (
+                      <Section title="大きさ">
+                        <SizeView size={size} isSeen={cast.length > 0} change={setSize} />
+                      </Section>
+                    )}
                     {hasTalks && (
                       <Section title="会話">
                         <Remembers on={me.remembers!} />

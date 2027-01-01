@@ -1,7 +1,7 @@
 //! A panel with two views: the picture in a Metal layer, and the overlay in front of it.
 
 use crate::{
-    Event, Frame, SIZE, WINDOW,
+    Event, Frame, SIZE, Size, WINDOW,
     input::Input,
     overlay::{HEAD_TOP, Overlay},
 };
@@ -50,6 +50,8 @@ struct Ivars {
     input: Rc<Input>,
     /// Where the pointer and the window were when a drag began.
     drag: Cell<Option<(CGPoint, CGPoint)>>,
+    /// How much of a logical pixel of the system one of ours is.
+    size: Cell<f64>,
 }
 
 define_class!(
@@ -89,14 +91,16 @@ define_class!(
             let Some(window) = self.window() else { return };
             let pointer = NSEvent::mouseLocation();
             let at = self.point(event);
-            let Ivars { input, drag } = self.ivars();
+            let Ivars { input, drag, size } = self.ivars();
+            let size = size.get();
             if let Some((x, y)) = input.moved(at.x, at.y) {
+                let (x, y) = (x * size, y * size);
                 // The window counts from the bottom.
                 drag.set(Some((CGPoint::new(pointer.x - x, pointer.y + y), window.frame().origin)));
             }
             if let Some((from, origin)) = drag.get() {
                 let y = origin.y + pointer.y - from.y;
-                let y = highest(pointer, self.mtm()).map_or(y, |highest| y.min(highest));
+                let y = highest(pointer, size, self.mtm()).map_or(y, |highest| y.min(highest));
                 window.setFrameOrigin(CGPoint::new(origin.x + pointer.x - from.x, y));
             }
         }
@@ -117,13 +121,15 @@ define_class!(
 
 impl OverlayView {
     fn new(main: MainThreadMarker, frame: CGRect, input: Rc<Input>) -> Retained<Self> {
-        let this = Self::alloc(main).set_ivars(Ivars { input, drag: Cell::new(None) });
+        let this = Self::alloc(main).set_ivars(Ivars { input, drag: Cell::new(None), size: Cell::new(1.0) });
         // SAFETY: this is how a view is made.
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 
     fn point(&self, event: &NSEvent) -> CGPoint {
-        self.convertPoint_fromView(event.locationInWindow(), None)
+        let CGPoint { x, y } = self.convertPoint_fromView(event.locationInWindow(), None);
+        let size = self.ivars().size.get();
+        CGPoint::new(x / size, y / size)
     }
 }
 
@@ -180,7 +186,7 @@ impl Window {
     }
 
     pub fn frame(&self) -> Frame {
-        Frame { height: SIZE.1, ..from_top(self.0.panel.frame()) }
+        Frame { height: SIZE.1 * self.units(), ..from_top(self.0.panel.frame()) }
     }
 
     /// What is free of the menu bar and the Dock on each screen, the main one first.
@@ -190,17 +196,36 @@ impl Window {
     }
 
     pub fn move_to(&self, x: f64, y: f64) {
-        self.0.panel.setFrameOrigin(CGPoint::new(x, main_height(self.0.panel.mtm()) - y - WINDOW.1));
+        self.0.panel.setFrameOrigin(CGPoint::new(x, main_height(self.0.panel.mtm()) - y - WINDOW.1 * self.units()));
+    }
+
+    /// The top left stays where it is.
+    pub fn resize(&self, size: Size) {
+        let Frame { x, y, .. } = self.frame();
+        self.0.overlay.ivars().size.set(size.get());
+        let all = CGSize::new(WINDOW.0 * size.get(), WINDOW.1 * size.get());
+        let origin = CGPoint::new(x, main_height(self.0.panel.mtm()) - y - all.height);
+        without_animation(|| {
+            self.0.panel.setFrame_display(CGRect::new(origin, all), false);
+            self.0.overlay.setFrame(CGRect::new(CGPoint::ZERO, all));
+            #[cfg(feature = "ambit")]
+            self.0.picture.resize(size.get());
+        });
     }
 
     /// Physical pixels for each logical one.
     pub fn scale(&self) -> f64 {
+        self.density() * self.units()
+    }
+
+    /// The same for the logical pixels of the system.
+    fn density(&self) -> f64 {
         self.0.panel.backingScaleFactor()
     }
 
     /// How much of a [`Frame`] a logical pixel is.
     pub fn units(&self) -> f64 {
-        1.0
+        self.0.overlay.ivars().size.get()
     }
 
     pub fn show(&self) {
@@ -216,7 +241,7 @@ impl Window {
         self.0.input.hits.replace(overlay.hits);
         let Some(layer) = self.0.overlay.layer() else { return };
         without_animation(|| {
-            layer.setContentsScale(self.scale());
+            layer.setContentsScale(self.density());
             // SAFETY: an image is something that a layer can show.
             unsafe { layer.setContents(image.as_deref().map(AsRef::as_ref)) };
         });
@@ -235,10 +260,11 @@ impl Window {
         true
     }
 
-    /// Where the pointer is, from the top left of the window.
+    /// Where the pointer is, from the top left of the window in logical pixels.
     fn pointer_at(&self) -> (f64, f64) {
         let (pointer, frame) = (NSEvent::mouseLocation(), self.0.panel.frame());
-        (pointer.x - frame.origin.x, frame.origin.y + frame.size.height - pointer.y)
+        let (x, y) = (pointer.x - frame.origin.x, frame.origin.y + frame.size.height - pointer.y);
+        (x / self.units(), y / self.units())
     }
 }
 
@@ -267,7 +293,7 @@ fn main_height(main: MainThreadMarker) -> f64 {
 }
 
 /// How far up the window may be while the pointer is on a screen, so that the heads stay below the menu bar.
-fn highest(pointer: CGPoint, main: MainThreadMarker) -> Option<f64> {
+fn highest(pointer: CGPoint, size: f64, main: MainThreadMarker) -> Option<f64> {
     let screen = NSScreen::screens(main).iter().find(|screen| {
         let CGRect { origin, size } = screen.frame();
         // At the very top the pointer is on the edge.
@@ -275,8 +301,8 @@ fn highest(pointer: CGPoint, main: MainThreadMarker) -> Option<f64> {
             && pointer.y > origin.y
             && pointer.y <= origin.y + size.height
     })?;
-    let CGRect { origin, size } = screen.visibleFrame();
-    Some(origin.y + size.height + HEAD_TOP - WINDOW.1)
+    let CGRect { origin, size: visible } = screen.visibleFrame();
+    Some(origin.y + visible.height + (HEAD_TOP - WINDOW.1) * size)
 }
 
 fn from_top(CGRect { origin, size }: CGRect) -> Frame {
@@ -327,16 +353,23 @@ mod picture {
 
     impl Picture {
         pub fn new(main: MainThreadMarker, content: &NSView) -> Self {
-            // It is at the top of the window, and views count from the bottom.
-            let frame = CGRect::new(CGPoint::new(0.0, WINDOW.1 - SIZE.1), CGSize::new(SIZE.0, SIZE.1));
             let layer = CAMetalLayer::new();
             // SAFETY: the constant is there on every version of macOS.
             layer.setContentsGravity(unsafe { kCAGravityTopLeft });
-            let view = NSView::initWithFrame(NSView::alloc(main), frame);
+            let view = NSView::initWithFrame(NSView::alloc(main), Self::frame(1.0));
             host(&view, &layer);
             view.setHidden(true);
             content.addSubview(&view);
             Self { view, layer }
+        }
+
+        /// It is at the top of the window, and views count from the bottom.
+        fn frame(size: f64) -> CGRect {
+            CGRect::new(CGPoint::new(0.0, (WINDOW.1 - SIZE.1) * size), CGSize::new(SIZE.0 * size, SIZE.1 * size))
+        }
+
+        pub fn resize(&self, size: f64) {
+            self.view.setFrame(Self::frame(size));
         }
     }
 
@@ -356,7 +389,7 @@ mod picture {
         /// The renderer has already handed its picture to the layer.
         pub fn show_picture(&self, _: &ambit::Renderer) -> ambit::Result {
             let Picture { view, layer } = &self.0.picture;
-            let scale = self.scale();
+            let scale = self.density();
             if layer.contentsScale() != scale {
                 without_animation(|| layer.setContentsScale(scale));
             }

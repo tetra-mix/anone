@@ -9,7 +9,7 @@ pub use watch::Look;
 #[cfg(feature = "ambit")]
 use crate::trip::Ground;
 use crate::{
-    Event, Frame, SIZE,
+    Event, Frame, SIZE, Size,
     marks::Mark,
     overlay::{HEAD, HEAD_TOP, Painter, SPEECH_TOP, Style, Words, box_of},
     speech::Speech,
@@ -52,6 +52,8 @@ pub struct Options {
     pub catalog: PathBuf,
     /// Where the window was the last time.
     pub position: Option<(f64, f64)>,
+    /// How large the mascots were then.
+    pub size: Size,
 }
 
 /// Whom the person has to do with, and since when: they clicked it, or wrote to it.
@@ -66,6 +68,7 @@ pub struct Heed {
 pub struct Wishes {
     pub heed: Option<Heed>,
     pub roams: Roams,
+    pub size: Size,
     /// When the person last wrote something that is for everyone here.
     pub typed: Option<Instant>,
     /// The person has the bubble open to write in. Nobody runs away from that.
@@ -116,6 +119,9 @@ pub struct Stage {
     /// When the person last moved it, until that is its home.
     moved: Option<Instant>,
     watch: Option<watch::Watch>,
+    /// Nobody has asked for the new size and place yet.
+    is_resized: bool,
+    grown: Option<Grown>,
     /// The way that the mascots took.
     #[cfg(feature = "ambit")]
     way: Option<Way>,
@@ -170,6 +176,14 @@ impl Way {
     }
 }
 
+/// Where the mascots were at home before their size changed, in which units, and where that has led to.
+#[derive(Clone, Copy)]
+struct Grown {
+    from: (f64, f64),
+    units: f64,
+    to: (f64, f64),
+}
+
 /// The window with nothing but the cushion.
 struct Left {
     window: Window,
@@ -193,6 +207,9 @@ impl Stage {
     pub fn new(options: Options, tell: impl Fn(Event) + 'static) -> Result<Self, String> {
         let tell: Rc<dyn Fn(Event)> = Rc::new(tell);
         let window = open(&tell)?;
+        window.resize(options.size);
+        let mut painter = Painter::new();
+        painter.size = options.size;
         if let Some((x, y)) = options.position {
             window.move_to(x, y);
         }
@@ -204,7 +221,7 @@ impl Stage {
             window,
             cushion: None,
             tell,
-            painter: Painter::new(),
+            painter,
             speech: Speech::default(),
             scene: Scene::default(),
             shown: false,
@@ -213,6 +230,8 @@ impl Stage {
             home: (x, y),
             moved: None,
             watch: None,
+            is_resized: false,
+            grown: None,
             #[cfg(feature = "ambit")]
             way: None,
             #[cfg(feature = "ambit")]
@@ -235,17 +254,84 @@ impl Stage {
         self.window.clone()
     }
 
-    /// Where the window is, what is free on the screen it is on, and how much of a [`Frame`] a logical pixel is.
+    /// Where the window is, what is free on the screen it is on, and how much of a [`Frame`] a logical pixel of the system is.
     pub fn surroundings(&self) -> (Frame, Option<Frame>, f64) {
         let frame = self.window.frame();
+        (frame, self.area_of(frame), self.window.units() / self.painter.size.get())
+    }
+
+    /// What is free on the screen that most of a window is on.
+    fn area_of(&self, frame: Frame) -> Option<Frame> {
         let areas = self.window.areas();
         let shared = |area: &Frame| {
             let width = (area.x + area.width).min(frame.x + frame.width) - area.x.max(frame.x);
             let height = (area.y + area.height).min(frame.y + frame.height) - area.y.max(frame.y);
             width.max(0.0) * height.max(0.0)
         };
-        let area = areas.into_iter().max_by(|a, b| shared(a).total_cmp(&shared(b)));
-        (frame, area, self.window.units())
+        areas.into_iter().max_by(|a, b| shared(a).total_cmp(&shared(b)))
+    }
+
+    /// Makes the mascots larger or smaller. The own one keeps its feet where they are, as far as the screen has room.
+    fn resize(&mut self, size: Size) {
+        if self.painter.size == size {
+            return;
+        }
+        // Its way was made for the size that it has. It is down again in a moment.
+        #[cfg(feature = "ambit")]
+        if self.shown && (self.climb.is_in_the_air() || self.artist.is_held()) {
+            return;
+        }
+        let before = self.window.units();
+        self.window.resize(size);
+        self.painter.size = size;
+        let now = self.window.units();
+        #[cfg(feature = "ambit")]
+        let (is_up, lives_up) = (self.climb.is_up(), self.climb.is_up() && !self.is_visiting());
+        #[cfg(not(feature = "ambit"))]
+        let (is_up, lives_up) = (false, false);
+        // At the side of the screen it has to make way while it grows. Small again, it is back where it was.
+        let near = |(x, y): (f64, f64), (to_x, to_y): (f64, f64)| (x - to_x).abs() < 1.5 && (y - to_y).abs() < 1.5;
+        let grown = self.grown.filter(|grown| near(grown.to, self.home));
+        let (from, units) = grown.map_or((self.home, before), |grown| (grown.from, grown.units));
+        let home = self.resized_at(from, lives_up, units, now);
+        let place = if near(self.place, self.home) { home } else { self.resized_at(self.place, is_up, before, now) };
+        self.grown = Some(Grown { from, units, to: home });
+        self.home = home;
+        #[cfg(feature = "ambit")]
+        {
+            // Wherever it was going, it was counted in the old size.
+            self.play.stops();
+            self.artist.shows(None);
+            self.artist.disturb();
+            self.way = None;
+            self.move_to(place);
+        }
+        #[cfg(not(feature = "ambit"))]
+        self.window.move_to(place.0, place.1);
+        self.place = place;
+        if let Some(left) = &mut self.cushion {
+            left.window.resize(size);
+            left.window.move_to(home.0, home.1);
+            (left.place, left.settles) = (home, Instant::now() + REPORTED);
+        }
+        self.is_resized = true;
+    }
+
+    /// Where a window goes that was at a place, when its units become others. `is_up`: whoever is in it stands on another one.
+    fn resized_at(&self, (x, y): (f64, f64), is_up: bool, before: f64, now: f64) -> (f64, f64) {
+        let (left, right) = box_of(anone_core::Place::Own);
+        let down = if is_up { crate::ledge::FEET } else { SIZE.1 };
+        let (to_x, to_y) = (x + (left + right) / 2.0 * (before - now), y + down * (before - now));
+        let area = self.area_of(Frame { x, y, width: SIZE.0 * before, height: SIZE.1 * before });
+        let Some(area) = area.filter(|_| !is_up) else { return (to_x, to_y) };
+        // The same as `is_on_screen` asks for.
+        let bottom = area.y + area.height - SIZE.1 * now;
+        (to_x.min(area.x + area.width - SIZE.0 * now).max(area.x), to_y.min(bottom).max(area.y - HEAD_TOP * now))
+    }
+
+    /// The size that the mascots have by now and the place of the window for it, once they are new.
+    pub fn resized(&mut self) -> Option<(Size, (f64, f64))> {
+        std::mem::take(&mut self.is_resized).then_some((self.painter.size, self.home))
     }
 
     /// Whoever comes next comes down from there, where its feet are now, and lives where it lands.
@@ -362,6 +448,7 @@ impl Stage {
         if self.scene != *scene {
             self.scene = scene.clone();
         }
+        self.resize(wishes.size);
         if wishes.put_away || self.scene == Scene::default() {
             self.cushion = None;
             self.watch = None;
@@ -379,6 +466,8 @@ impl Stage {
                     self.artist.shows(None);
                 }
                 self.shown = false;
+                // It may have been in the air until now.
+                self.resize(wishes.size);
             }
             #[cfg(feature = "ambit")]
             if !self.scene.actors.is_empty() {
@@ -540,8 +629,8 @@ impl Stage {
         if self.moved.is_some() || self.climb.is_flying() {
             return None;
         }
-        let (mut frame, area, units) = self.surroundings();
-        let area = area?;
+        let (mut frame, units) = (self.window.frame(), self.window.units());
+        let area = self.area_of(frame)?;
         if !self.shown {
             // Where the window comes back.
             (frame.x, frame.y) = self.place;
@@ -604,6 +693,7 @@ impl Stage {
         let now = Instant::now();
         let Some(left) = &mut self.cushion else {
             let window = open(&self.tell).inspect_err(|error| eprintln!("the cushion got no window: {error}")).ok()?;
+            window.resize(self.painter.size);
             window.move_to(self.home.0, self.home.1);
             let painted = painted(window.scale());
             paint(&window, &painted);

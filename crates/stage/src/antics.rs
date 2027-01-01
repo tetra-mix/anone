@@ -743,7 +743,8 @@ mod tests {
         let far = Ledge { id: 2, frame: Frame { x: 100.0, y: 300.0, width: 400.0, height: 300.0 } };
         let full = Ledge { id: 3, frame: SCREEN };
         let ledges = [near, far, full];
-        let desk = || Desk { ledges: &ledges, areas: std::slice::from_ref(&SCREEN), units: 1.0, feet: &[247.0] };
+        let desk =
+            || Desk { ledges: &ledges, areas: std::slice::from_ref(&SCREEN), units: 1.0, size: 1.0, feet: &[247.0] };
         let sight = |on| Sight {
             desk: desk(),
             at: (800.0, 620.0),
@@ -781,7 +782,7 @@ mod tests {
 
     fn sight<'a>(ledges: &'a [Ledge], areas: &'a [Frame]) -> Sight<'a> {
         Sight {
-            desk: Desk { ledges, areas, units: 1.0, feet: &FEET },
+            desk: Desk { ledges, areas, units: 1.0, size: 1.0, feet: &FEET },
             at: (1270.0, FLOOR),
             on: None,
             is_wary: false,
