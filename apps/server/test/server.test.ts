@@ -217,11 +217,11 @@ describe('going out', () => {
     expect(visit).toMatchObject({ state: 'preparing', mascotId: aki.mascot })
     expect((await ren.act(visit, 'ready')).state).toBe('active')
     // And it comes home by itself.
-    for (let i = 0; i < 61; i++) {
+    // No longer than that: from then on it waits for the next time.
+    for (let i = 0; i < 62 && (await ren.visit(visit.id))?.state !== 'closed'; i++) {
       await pass(aki.mascot, 60_000)
       await ren.call('POST', `/v1/mascots/${aki.mascot}/lease/claim`)
     }
-    await pass(aki.mascot, 60_000)
     expect(await ren.visit(visit.id)).toMatchObject({ state: 'closed', reason: 'went_home' })
     expect((await wish(aki)).at).toBeGreaterThan(0.4 * HOUR)
   })
