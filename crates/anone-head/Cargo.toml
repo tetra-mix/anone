@@ -13,3 +13,6 @@ anone-voice = { path = "../anone-voice" }
 serde.workspace = true
 tokio.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

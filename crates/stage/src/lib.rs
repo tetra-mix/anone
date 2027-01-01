@@ -9,6 +9,8 @@ mod artist;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod body;
 #[cfg(feature = "ambit")]
+mod call;
+#[cfg(feature = "ambit")]
 mod cast;
 #[cfg(any(test, feature = "ambit"))]
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
@@ -40,7 +42,7 @@ mod window;
 pub use anone_behavior::Heard;
 pub use input::{Event, Target};
 pub use overlay::{Bubble, Words, box_of, drawing};
-pub use stage::{Heed, Look, Options, Stage, Wishes};
+pub use stage::{Heed, Look, Moment, Options, Stage, Wishes};
 #[cfg(feature = "ambit")]
 pub use theater::{Act, Picture, Theater};
 pub use trip::Roams;

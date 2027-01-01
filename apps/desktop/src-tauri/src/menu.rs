@@ -8,7 +8,7 @@ use tauri::{
     tray::TrayIconBuilder,
 };
 
-use crate::{App, commands, log, quit, stage, watch, windows};
+use crate::{App, chatter, chatter::Quiet, commands, log, quit, stage, watch, windows};
 
 const HOME: &str = "家を開く";
 const DIARY: &str = "日記を読む";
@@ -19,7 +19,11 @@ const DISMISS: &str = "お客さんを帰してあげる";
 const REST: &str = "今日はおやすみ（誰も来ない）";
 const PUT_AWAY: &str = "画面から隠す";
 const WATCH: &str = "アプリの画面を見る";
-const ROAMS: &str = "動きまわる";
+const ROAMS: &str = "動き";
+const QUIET: &str = "今は静かに";
+const HOW_LONG: [(&str, &str, Quiet); 2] =
+    [("quiet_hour", "1時間", Quiet::Hour), ("quiet_today", "今日だけ", Quiet::Today)];
+const MAY_TALK: &str = "もう話していいよ";
 const HOW_OFTEN: [(&str, &str, Roams); 3] = [
     ("roams_never", "じっとしている", Roams::Never),
     ("roams_sometimes", "ときどき", Roams::Sometimes),
@@ -37,6 +41,8 @@ struct Items {
     put_away: CheckMenuItem<Wry>,
     watch: CheckMenuItem<Wry>,
     roams: Vec<CheckMenuItem<Wry>>,
+    quiet: Vec<CheckMenuItem<Wry>>,
+    may_talk: MenuItem<Wry>,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
@@ -56,6 +62,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .collect::<tauri::Result<Vec<_>>>()?;
     let entries: Vec<_> = roams.iter().map(|item| item as &dyn tauri::menu::IsMenuItem<Wry>).collect();
     let how_often = Submenu::with_items(app, ROAMS, true, &entries)?;
+    let quiet = HOW_LONG
+        .iter()
+        .map(|(id, text, _)| CheckMenuItem::with_id(app, *id, text, true, false, None::<&str>))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let may_talk = MenuItem::with_id(app, "may_talk", MAY_TALK, false, None::<&str>)?;
+    let mut entries: Vec<_> = quiet.iter().map(|item| item as &dyn tauri::menu::IsMenuItem<Wry>).collect();
+    entries.push(&may_talk);
+    let be_quiet = Submenu::with_items(app, QUIET, true, &entries)?;
     let quit_item = MenuItem::with_id(app, "quit", QUIT, true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
@@ -68,6 +82,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &call,
             &dismiss,
             &rest,
+            &be_quiet,
             &how_often,
             &watch,
             &put_away,
@@ -104,11 +119,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 let _ = windows::open_home(app);
             }
         }
+        "may_talk" => chatter::hush(app, None),
         "quit" => quit(app),
         id => {
             if let Some((_, _, roams)) = HOW_OFTEN.iter().find(|(known, _, _)| *known == id) {
                 stage::set_roams(app, *roams);
                 check_roams(app);
+            }
+            if let Some((_, _, quiet)) = HOW_LONG.iter().find(|(known, _, _)| *known == id) {
+                chatter::hush(app, Some(*quiet));
             }
         }
     });
@@ -121,7 +140,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = tray.build(app) {
         log::note(&format!("there is no tray: {error}"));
     }
-    app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, watch, roams });
+    app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, watch, roams, quiet, may_talk });
+    check_quiet(app);
     Ok(())
 }
 
@@ -144,6 +164,16 @@ pub fn check_roams(app: &AppHandle) {
     }
 }
 
+/// Checks for how long it is quiet in the tray, if it is.
+pub fn check_quiet(app: &AppHandle) {
+    let chosen = chatter::quiet(app).map(|(quiet, _)| quiet);
+    let items = app.state::<Items>();
+    for (item, (_, _, quiet)) in items.quiet.iter().zip(HOW_LONG) {
+        let _ = item.set_checked(chosen == Some(quiet));
+    }
+    let _ = items.may_talk.set_enabled(chosen.is_some());
+}
+
 pub fn check_watch(app: &AppHandle, on: bool) {
     let _ = app.state::<Items>().watch.set_checked(on);
 }
@@ -164,12 +194,19 @@ pub fn show(app: &AppHandle) {
     for item in &roams {
         let _ = how_often.append(item);
     }
-    let entries: [&dyn IsMenuItem; 10] = [
+    let asked = chatter::quiet(app).map(|(quiet, _)| quiet);
+    let be_quiet = muda::Submenu::new(QUIET, true);
+    for (id, text, quiet) in HOW_LONG {
+        let _ = be_quiet.append(&muda::CheckMenuItem::with_id(id, text, true, asked == Some(quiet), None));
+    }
+    let _ = be_quiet.append(&item("may_talk", MAY_TALK, asked.is_some()));
+    let entries: [&dyn IsMenuItem; 11] = [
         &item("home", HOME, true),
         &item("diary", DIARY, true),
         &item("call", CALL, items.call.is_enabled().unwrap_or(false)),
         &item("dismiss", DISMISS, items.dismiss.is_enabled().unwrap_or(false)),
         &muda::CheckMenuItem::with_id("rest", REST, items.rest.is_enabled().unwrap_or(false), rests_now(app), None),
+        &be_quiet,
         &how_often,
         &muda::CheckMenuItem::with_id("watch", WATCH, true, watch::is_on(app), None),
         &item("hide", PUT_AWAY, true),

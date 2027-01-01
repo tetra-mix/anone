@@ -321,8 +321,8 @@ mod picture {
     use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType};
     use objc2_core_graphics::{
         CGEventSource, CGEventSourceStateID, CGEventType, CGRectMakeWithDictionaryRepresentation,
-        CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber,
-        kCGWindowOwnerPID,
+        CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer,
+        kCGWindowNumber, kCGWindowOwnerPID,
     };
     use objc2_quartz_core::CAMetalLayer;
     use std::time::Duration;
@@ -384,8 +384,8 @@ mod picture {
             Some(self.pointer_at())
         }
 
-        /// The windows of other apps, the front one first. Only where they are is read, which needs no permission, unlike
-        /// what they are called or show.
+        /// The windows of other apps, the front one first. Only where they are, and whether they can be seen at all, is
+        /// read, which needs no permission, unlike what they are called or show.
         pub fn others(&self) -> Vec<Ledge> {
             let which = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
             let Some(windows) = CGWindowListCopyWindowInfo(which, 0) else { return Vec::new() };
@@ -407,18 +407,34 @@ mod picture {
             Duration::try_from_secs_f64(seconds).ok()
         }
 
+        /// Whether the front window of another app fills the screen that this one is on, as a film or slides do. Where the
+        /// system gives such a window a space of its own, this one is not there, and not seen either.
+        pub fn is_filled(&self) -> bool {
+            let Some(screen) = self.0.panel.screen().map(|screen| from_top(screen.frame())) else { return false };
+            let middle = (screen.x + screen.width / 2.0, screen.y + screen.height / 2.0);
+            self.others()
+                .iter()
+                .find(|ledge| ledge.frame.has(middle))
+                .is_some_and(|ledge| ledge.frame.contains(&screen))
+        }
+
         pub fn reduced_motion(&self) -> bool {
             NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
         }
     }
 
     fn ledge(window: &CFDictionary<CFString, CFType>, own: i64) -> Option<Ledge> {
-        let number = |key: &CFString| window.get(key)?.downcast_ref::<CFNumber>()?.as_i64();
+        let value = |key: &CFString| window.get(key)?.downcast::<CFNumber>().ok();
+        let number = |key: &CFString| value(key)?.as_i64();
         // SAFETY: the constants are there on every version of macOS.
-        let (id, layer, owner, bounds) =
-            unsafe { (kCGWindowNumber, kCGWindowLayer, kCGWindowOwnerPID, kCGWindowBounds) };
+        let (id, layer, owner, bounds, alpha) =
+            unsafe { (kCGWindowNumber, kCGWindowLayer, kCGWindowOwnerPID, kCGWindowBounds, kCGWindowAlpha) };
         // Those of the system are on other layers.
         if number(layer)? != 0 || number(owner)? == own {
+            return None;
+        }
+        // Some apps lay a window that nobody can see over their title bar. It would seem to cover the edge below it.
+        if value(alpha).and_then(|alpha| alpha.as_f64()) == Some(0.0) {
             return None;
         }
         let bounds = window.get(bounds)?;

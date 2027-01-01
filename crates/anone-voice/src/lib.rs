@@ -4,6 +4,7 @@
 //! The model runs in a process of its own, so that it can fall over without taking the mascots along, and so that the memory comes
 //! back when nobody talks. The app starts itself again with `--voice` and the file, and calls [`serve`] in there.
 
+mod chat;
 mod check;
 mod helper;
 #[cfg(feature = "llama")]
@@ -19,6 +20,7 @@ mod shelf;
 mod tone;
 mod wire;
 
+pub use chat::{Hello, Open, Question, open};
 pub use check::Fault;
 pub use helper::{Helper, Line, Rank, Timing};
 pub use say::{Answer, Say, Scene, Spoken, Ways, answer, rehearse, say, set_phrase};
