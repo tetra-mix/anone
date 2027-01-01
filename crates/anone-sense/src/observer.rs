@@ -49,10 +49,10 @@ impl Found {
     /// Writes it down. What was only guessed is never told to friends.
     pub fn remember(self, store: &mut Store, owner: &str, at: i64) -> Result<Option<EventId>, Error> {
         let Some(event) = self.event(owner, at) else { return Ok(None) };
-        let id = store.remember(&event, &event.fact, None)?;
-        if self.0.sure == Sureness::Guessed {
-            store.keep(id)?;
-        }
+        let id = match self.0.sure {
+            Sureness::Read => store.remember(&event, &event.fact, None)?,
+            Sureness::Guessed => store.remember_private(&event, &event.fact)?,
+        };
         Ok(Some(id))
     }
 }
