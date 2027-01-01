@@ -1,6 +1,6 @@
 /** The desktop of the film that introduces anone, without anything on it. */
-export const Hills = () => (
-  <svg aria-hidden className="absolute inset-x-0 top-0 h-[392px] w-full" viewBox="0 190 1920 836" preserveAspectRatio="none">
+export const Hills = ({ className = 'h-[392px]' }: { className?: string }) => (
+  <svg aria-hidden className={`absolute inset-x-0 top-0 w-full ${className}`} viewBox="0 190 1920 836" preserveAspectRatio="none">
     <defs>
       <linearGradient id="hills-sky" x2="0" y2="1">
         <stop stopColor="#bcdcef" />
