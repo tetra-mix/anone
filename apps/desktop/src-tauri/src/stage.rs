@@ -6,7 +6,9 @@ use anone_core::{
     types::{Deed, Errand},
 };
 use anone_head::Person;
-use anone_stage::{Event, Frame, Heard, Heed, Look as LookAt, Moment, Options, Roams, Stage, Target, Wishes, Without};
+use anone_stage::{
+    Event, Frame, Heard, Heed, Look as LookAt, Moment, Options, Roams, Size, Stage, Target, Wishes, Without,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -65,7 +67,7 @@ pub struct Around {
     pub window: Frame,
     /// What is free on the same screen.
     pub area: Frame,
-    /// How much of a [`Frame`] a logical pixel is.
+    /// How much of a [`Frame`] a logical pixel of the system is.
     pub units: f64,
 }
 
@@ -302,7 +304,8 @@ pub fn indoors(app: &AppHandle) -> Vec<Actor> {
     app.state::<Shared>().indoors.lock().unwrap().actors.clone()
 }
 
-/// The part of the window that must not be covered, in logical pixels from its left, and the middle of one mascot.
+/// The part of the window that must not be covered, in logical pixels of the system from its left, and the middle of one
+/// mascot.
 #[derive(Clone, Copy)]
 pub struct Feet {
     pub left: f64,
@@ -313,9 +316,14 @@ pub struct Feet {
 pub fn feet(app: &AppHandle, mascot: Option<Uuid>) -> Feet {
     let shared = app.state::<Shared>();
     let scene = shared.scene.lock().unwrap();
-    let places = || scene.actors.iter().map(|actor| (actor, anone_stage::box_of(actor.place)));
+    let size = size(app).get();
+    let box_of = |place| {
+        let (left, right) = anone_stage::box_of(place);
+        (left * size, right * size)
+    };
+    let places = || scene.actors.iter().map(|actor| (actor, box_of(actor.place)));
     let (left, right) = places().fold((f64::MAX, f64::MIN), |(l, r), (_, (left, right))| (l.min(left), r.max(right)));
-    let (own_left, own_right) = anone_stage::box_of(Place::Own);
+    let (own_left, own_right) = box_of(Place::Own);
     let found = places().find(|(actor, _)| Some(actor.mascot_id) == mascot).map(|(_, place)| place);
     let (from, to) = found.unwrap_or((own_left, own_right));
     Feet { left: left.min(own_left), right: right.max(own_right), center: (from + to) / 2.0 }
@@ -330,6 +338,18 @@ pub fn set_roams(app: &AppHandle, roams: Roams) {
     shared.wishes.lock().unwrap().roams = roams;
     shared.changed.notify_one();
     save(app, |saved| saved.roams = roams);
+}
+
+/// How large the mascots are on this desktop.
+pub fn size(app: &AppHandle) -> Size {
+    app.state::<Shared>().wishes.lock().unwrap().size
+}
+
+/// It is saved once the window has that size, together with its place.
+pub fn set_size(app: &AppHandle, size: Size) {
+    let shared = app.state::<Shared>();
+    shared.wishes.lock().unwrap().size = size;
+    shared.changed.notify_one();
 }
 
 /// Who is at a place on this desktop right now.
@@ -347,8 +367,12 @@ pub fn around(app: &AppHandle) -> Option<Around> {
 pub fn create(app: &AppHandle) -> Result<(), String> {
     let (tell, mut told) = mpsc::unbounded_channel();
     let saved = saved(app);
-    app.state::<Shared>().wishes.lock().unwrap().roams = saved.roams;
-    let options = Options { catalog: catalog(app), position: saved.place };
+    {
+        let shared = app.state::<Shared>();
+        let mut wishes = shared.wishes.lock().unwrap();
+        (wishes.roams, wishes.size) = (saved.roams, saved.size);
+    }
+    let options = Options { catalog: catalog(app), position: saved.place, size: saved.size };
     let stage = Stage::new(options, move |event| {
         let _ = tell.send(event);
     })?;
@@ -479,6 +503,9 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let mut deeds = stage.deeds();
         let told = stage.told();
         let (moods, errands) = (stage.moods(), stage.errands_done());
+        if let Some((size, place)) = stage.resized() {
+            save(app, |saved| (saved.size, saved.place) = (size, Some(place)));
+        }
         if let Some(position) = stage.moved() {
             save(app, |saved| saved.place = Some(position));
             deeds.extend(scene.actors.iter().map(|actor| (actor.mascot_id, Deed::Move)));
@@ -547,6 +574,7 @@ pub fn catalog(app: &AppHandle) -> PathBuf {
 struct Saved {
     place: Option<(f64, f64)>,
     roams: Roams,
+    size: Size,
 }
 
 /// A file of this profile that lasts from one run of the app to the next.

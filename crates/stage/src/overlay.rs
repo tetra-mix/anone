@@ -5,6 +5,7 @@ use crate::{
     SIZE, WINDOW,
     input::{Hit, Target},
     marks::{Mark, Sign},
+    size::Size,
     theme::Theme,
 };
 use anone_core::{Actor, Cushion, Place, Scene, types::Called};
@@ -49,6 +50,8 @@ const DOT: f64 = 14.0;
 const SPEECH_TIP: f64 = 124.0;
 const SPEECH_TAIL: f64 = 8.0;
 const SPEECH_PADDING: f64 = 15.0;
+/// Above the first row, and below the last one.
+const SPEECH_ABOVE: f64 = 8.0;
 /// How a bubble is written: the size of the letters, and from one row to the next. What is long is written small, so that it
 /// can be read at once.
 #[derive(Clone, Copy)]
@@ -60,6 +63,15 @@ const LARGE: Print = Print { font: 14.0, row: 21.0 };
 const SMALL: Print = Print { font: 12.0, row: 16.8 };
 /// How many rows a bubble has at most: large ones, and small ones.
 const ROWS: (usize, usize) = (4, 5);
+
+impl Print {
+    /// The same in letters that are this much larger, and how many of `rows` there is room for.
+    fn times(self, letters: f64, rows: usize) -> (Self, usize) {
+        let print = Self { font: self.font * letters, row: self.row * letters };
+        let room = (ROWS.0 as f64 * LARGE.row / print.row + 1e-9) as usize;
+        (print, room.min(rows))
+    }
+}
 /// Where the tallest bubble above a head begins. With less than that on the screen, bubbles are below the head.
 pub const SPEECH_TOP: f64 = SPEECH_TIP - SPEECH_TAIL - bubble_height(ROWS.0, LARGE);
 /// Where the point of a bubble below a head is, just under the chin.
@@ -69,7 +81,7 @@ const LOW_THOUGHT: f64 = 42.0;
 const LOW_SIGN: f64 = 18.0;
 
 const fn bubble_height(rows: usize, print: Print) -> f64 {
-    rows as f64 * print.row + 16.0
+    rows as f64 * print.row + 2.0 * SPEECH_ABOVE
 }
 
 /// What is in a bubble at once.
@@ -115,6 +127,8 @@ pub struct Painter {
     options: usvg::Options,
     fonts: FontdbResolver,
     theme: Theme,
+    /// How large the window is shown. The letters have to make up for that.
+    pub size: Size,
 }
 
 impl Painter {
@@ -128,6 +142,7 @@ impl Painter {
             options: usvg::Options { languages: vec!["ja".into()], ..Default::default() },
             fonts,
             theme: Theme::new(),
+            size: Size::default(),
         }
     }
 
@@ -182,12 +197,13 @@ impl Painter {
     /// Puts what a mascot says into one bubble. Only what is too long even in small letters goes on in another one, if possible
     /// with a new sentence.
     pub fn bubbles(&self, text: &str) -> Vec<Bubble> {
-        let (large, small) = ROWS;
+        let letters = self.size.letters();
+        let ((large_print, large), (small_print, small)) = (LARGE.times(letters, ROWS.0), SMALL.times(letters, ROWS.1));
         let text = text.trim();
         if text.is_empty() {
             return vec![Bubble { text: "…".into(), is_small: false }];
         }
-        let lines = self.lines(text, LARGE);
+        let lines = self.lines(text, large_print);
         if lines.len() <= large {
             return vec![Bubble { text: lines.join("\n"), is_small: false }];
         }
@@ -197,10 +213,10 @@ impl Painter {
             if sentence.trim().is_empty() {
                 continue;
             }
-            let longer = self.lines(&format!("{page}{sentence}"), SMALL);
+            let longer = self.lines(&format!("{page}{sentence}"), small_print);
             if page.is_empty() || longer.len() > small {
                 page = sentence.into();
-                pages.extend(self.lines(sentence, SMALL).chunks(small).map(<[_]>::to_vec));
+                pages.extend(self.lines(sentence, small_print).chunks(small).map(<[_]>::to_vec));
             } else {
                 page += sentence;
                 *pages.last_mut().expect("the page has begun") = longer;
@@ -210,8 +226,11 @@ impl Painter {
     }
 
     fn lines(&self, text: &str, print: Print) -> Vec<String> {
-        const WIDEST: f64 = SIZE.0 - 2.0 * MARGIN - 2.0 * SPEECH_PADDING;
-        text.lines().flat_map(|line| self.wrap(line, print.font, WIDEST, usize::MAX)).collect()
+        const WIDEST: f64 = SIZE.0 - 2.0 * MARGIN;
+        // Beside a large mascot it gets no wider than beside any other.
+        let letters = self.size.letters();
+        let width = WIDEST * letters.min(1.0) - 2.0 * SPEECH_PADDING * letters;
+        text.lines().flat_map(|line| self.wrap(line, print.font, width, usize::MAX)).collect()
     }
 
     /// Breaks a text into at most `lines` lines that are no wider than `width`. What does not fit ends in an ellipsis.
@@ -339,15 +358,18 @@ impl<'a> Sheet<'a> {
     fn label(&mut self, text: &str, center: f64, room: f64, dot: Option<&str>) -> (f64, f64) {
         const FONT: f64 = 12.0;
         const PADDING: f64 = 10.0;
-        let text = self.painter.wrap(text, FONT, room - DOT - 2.0 * PADDING, 1).concat();
-        let before = if dot.is_some() { DOT } else { 0.0 };
-        let width = self.painter.width(&text, FONT) + before + 2.0 * PADDING;
+        let letters = self.painter.size.letters();
+        let (font, padding) = (FONT * letters, PADDING * letters.min(1.0));
+        let text = self.painter.wrap(text, font, room - DOT - 2.0 * padding, 1).concat();
+        let before = if dot.is_some() { DOT * letters.min(1.0) } else { 0.0 };
+        let width = self.painter.width(&text, font) + before + 2.0 * padding;
         let left = (center - width / 2.0).min(SIZE.0 - MARGIN - width);
-        self.surface(left, LABEL_TOP, width, LABEL_HEIGHT, LABEL_HEIGHT / 2.0);
+        let (height, middle) = (LABEL_HEIGHT * letters.min(1.0), LABEL_TOP + LABEL_HEIGHT / 2.0);
+        self.surface(left, middle - height / 2.0, width, height, height / 2.0);
         if let Some(color) = dot {
-            self.dot(left + PADDING, LABEL_TOP + LABEL_HEIGHT / 2.0, color);
+            self.dot(left + padding, middle, color);
         }
-        self.text(&text, left + PADDING + before, LABEL_TOP + 15.4, FONT, &self.painter.theme.ink);
+        self.text(&text, left + padding + before, middle + 4.4 * letters, font, &self.painter.theme.ink);
         (left, width)
     }
 
@@ -361,7 +383,8 @@ impl<'a> Sheet<'a> {
 
     /// At the left of a text.
     fn dot(&mut self, x: f64, y: f64, color: &str) {
-        self.add(format_args!(r#"<circle cx="{}" cy="{y}" r="4" fill="{color}"/>"#, x + 4.0));
+        let radius = 4.0 * self.painter.size.letters().min(1.0);
+        self.add(format_args!(r#"<circle cx="{}" cy="{y}" r="{radius}" fill="{color}"/>"#, x + radius));
     }
 
     fn text(&mut self, text: &str, x: f64, y: f64, size: f64, fill: &str) {
@@ -389,29 +412,34 @@ impl<'a> Sheet<'a> {
     }
 
     fn speech(&mut self, words: &Words, answers: Option<uuid::Uuid>, is_high: bool) {
-        let print = if words.bubble.is_small { SMALL } else { LARGE };
+        let letters = self.painter.size.letters();
+        let (print, _) = if words.bubble.is_small { SMALL } else { LARGE }.times(letters, 0);
+        // What is around the letters is as large as they are, but there is no room for more of it.
+        let (padding, round, tail) = (SPEECH_PADDING * letters, ROUND * letters, 7.0 * letters.min(1.0));
         let lines: Vec<_> = words.bubble.text.lines().collect();
         let widest = lines.iter().map(|line| self.painter.width(line, print.font)).fold(0.0, f64::max);
-        let width = (widest + 2.0 * SPEECH_PADDING).max(48.0);
-        let height = bubble_height(lines.len(), print);
+        let width = (widest + 2.0 * padding).max(48.0 * letters);
+        let above = SPEECH_ABOVE * letters.min(1.0);
+        let height = lines.len() as f64 * print.row + 2.0 * above;
         let tip = box_left(words.place) + BOX_WIDTH / 2.0;
-        let left = (tip - width / 2.0).clamp(MARGIN, SIZE.0 - MARGIN - width);
+        let left = (tip - width / 2.0).min(SIZE.0 - MARGIN - width).max(MARGIN);
         let top = if is_high { LOW_TIP + SPEECH_TAIL } else { SPEECH_TIP - SPEECH_TAIL - height };
         let (right, bottom) = (left + width, top + height);
         let Theme { paper, ink, edge, .. } = &self.painter.theme;
-        let (l, r, t, b) = (left + ROUND, right - ROUND, top + ROUND, bottom - ROUND);
-        let (from, to) = (tip + 7.0, tip - 7.0);
+        let (l, r, t, b) = (left + round, right - round, top + round, bottom - round);
+        let (from, to) = (tip + tail, tip - tail);
         // One path, so that no line is between the bubble and its tail.
-        let (above, below) = if is_high {
+        let (over, under) = if is_high {
             (format!("H{to}L{tip} {LOW_TIP}L{from} {top}"), String::new())
         } else {
             (String::new(), format!("H{from}L{tip} {SPEECH_TIP}L{to} {bottom}"))
         };
         self.add(format_args!(
-            r##"<path d="M{l} {top}{above}H{r}A{ROUND} {ROUND} 0 0 1 {right} {t}V{b}A{ROUND} {ROUND} 0 0 1 {r} {bottom}{below}H{l}A{ROUND} {ROUND} 0 0 1 {left} {b}V{t}A{ROUND} {ROUND} 0 0 1 {l} {top}Z" fill="{paper}" stroke="{edge}" stroke-width="{EDGE}"/>"##,
+            r##"<path d="M{l} {top}{over}H{r}A{round} {round} 0 0 1 {right} {t}V{b}A{round} {round} 0 0 1 {r} {bottom}{under}H{l}A{round} {round} 0 0 1 {left} {b}V{t}A{round} {round} 0 0 1 {l} {top}Z" fill="{paper}" stroke="{edge}" stroke-width="{EDGE}"/>"##,
         ));
         for (row, line) in lines.iter().enumerate() {
-            self.text(line, left + SPEECH_PADDING, top + 9.0 + print.font + row as f64 * print.row, print.font, ink);
+            let y = top + above + letters + print.font + row as f64 * print.row;
+            self.text(line, left + padding, y, print.font, ink);
         }
         if let Some(mascot) = answers {
             self.hit(left, top, width, height, Target::Mascot(mascot));
@@ -538,6 +566,32 @@ mod tests {
                 // Above the head, or below the face of someone who is at the top of the screen.
                 let (from, to) = if is_high { (FEET, WINDOW.1) } else { (SPEECH_TOP, HEAD_TOP) };
                 assert!(hit.y >= from && hit.y + hit.height <= to, "{hit:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn letters_can_be_read_and_stay_inside_whatever_the_size_is() {
+        for size in [0.6, 0.8, 1.6].map(Size::from) {
+            let painter = Painter { size, ..Painter::new() };
+            let on_screen = |print: Print| print.times(size.letters(), 0).0.font * size.get();
+            assert!((12.0..=14.0).contains(&on_screen(LARGE)) && on_screen(SMALL) > 10.0, "{size:?}");
+            for place in [Place::Own, Place::Guest] {
+                let scene = Scene { actors: vec![actor(place, "とても長い名前のミモ")], ..Scene::default() };
+                for (long, is_high) in [(3, false), (110, false), (110, true)] {
+                    for bubble in painter.bubbles(&"あ".repeat(long)) {
+                        let words = Words { place, bubble, to_person: true };
+                        let style = Style { scale: size.get(), is_high, ..Style::default() };
+                        let Sheet { hits, .. } = painter.sheet(&scene, Some(&words), &[], style);
+                        let hit = hits.last().unwrap();
+                        assert!(
+                            hit.x >= MARGIN - 0.1 && hit.x + hit.width <= SIZE.0 - MARGIN + 0.1,
+                            "{size:?} {hit:?}"
+                        );
+                        let (from, to) = if is_high { (FEET, WINDOW.1) } else { (SPEECH_TOP, HEAD_TOP) };
+                        assert!(hit.y >= from - 0.1 && hit.y + hit.height <= to, "{size:?} {hit:?}");
+                    }
+                }
             }
         }
     }

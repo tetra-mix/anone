@@ -1,7 +1,7 @@
 //! The overlay is a layered window, which takes a picture with alpha as a whole. The renderer needs a window of another
 //! kind, so it has one of its own right behind, which all clicks go through.
 
-use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
+use crate::{Event, Frame, SIZE, Size, input::Input, overlay::Overlay};
 use std::{cell::Cell, rc::Rc, sync::Once, time::Instant};
 use windows::{
     Win32::{
@@ -39,6 +39,8 @@ struct State {
     picture: HWND,
     /// Where the pointer and the window were when a drag began.
     drag: Cell<Option<(POINT, POINT)>>,
+    /// How much of a logical pixel of the system one of ours is.
+    size: Cell<f64>,
     locked: Cell<bool>,
     display_off: Cell<bool>,
 }
@@ -84,6 +86,7 @@ impl Window {
                 #[cfg(feature = "ambit")]
                 picture,
                 drag: Cell::new(None),
+                size: Cell::new(1.0),
                 locked: Cell::new(false),
                 display_off: Cell::new(false),
             });
@@ -141,9 +144,15 @@ impl Window {
         self.0.state.place(self.0.overlay, x.round() as i32, y.round() as i32);
     }
 
+    pub fn resize(&self, size: Size) {
+        self.0.state.size.set(size.get());
+        let POINT { x, y } = origin(self.0.overlay);
+        self.0.state.place(self.0.overlay, x, y);
+    }
+
     /// Physical pixels for each logical one.
     pub fn scale(&self) -> f64 {
-        scale(self.0.overlay)
+        self.0.state.scale(self.0.overlay)
     }
 
     /// How much of a [`Frame`] a logical pixel is.
@@ -332,11 +341,6 @@ impl Drop for Inner {
     }
 }
 
-fn scale(window: HWND) -> f64 {
-    // SAFETY: it only asks.
-    f64::from(unsafe { GetDpiForWindow(window) }) / 96.0
-}
-
 fn origin(window: HWND) -> POINT {
     let mut rect = RECT::default();
     // SAFETY: it only asks.
@@ -399,6 +403,11 @@ unsafe fn show_pixels(window: HWND, overlay: &Overlay) -> windows::core::Result<
 }
 
 impl State {
+    fn scale(&self, window: HWND) -> f64 {
+        // SAFETY: it only asks.
+        f64::from(unsafe { GetDpiForWindow(window) }) / 96.0 * self.size.get()
+    }
+
     /// Moves both windows as one.
     fn place(&self, overlay: HWND, x: i32, y: i32) {
         // SAFETY: the windows are ours.
@@ -406,7 +415,7 @@ impl State {
             let flags = SWP_NOZORDER | SWP_NOACTIVATE;
             #[cfg(feature = "ambit")]
             {
-                let scale = scale(overlay);
+                let scale = self.scale(overlay);
                 let (width, height) = ((SIZE.0 * scale).round() as i32, (SIZE.1 * scale).round() as i32);
                 let _ = SetWindowPos(self.picture, None, x, y, width, height, flags);
             }
@@ -418,7 +427,7 @@ impl State {
     /// None for what the system is to handle.
     fn on(&self, window: HWND, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         let logical = || {
-            let (pointer, origin, scale) = (pointer(), origin(window), scale(window));
+            let (pointer, origin, scale) = (pointer(), origin(window), self.scale(window));
             (f64::from(pointer.x - origin.x) / scale, f64::from(pointer.y - origin.y) / scale)
         };
         match message {
@@ -475,7 +484,7 @@ impl State {
     fn follow(&self, window: HWND, (x, y): (f64, f64)) {
         let pointer = pointer();
         if let Some((ahead_x, ahead_y)) = self.input.moved(x, y) {
-            let scale = scale(window);
+            let scale = self.scale(window);
             let from = POINT {
                 x: pointer.x - (ahead_x * scale).round() as i32,
                 y: pointer.y - (ahead_y * scale).round() as i32,

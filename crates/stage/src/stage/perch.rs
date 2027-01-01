@@ -62,6 +62,10 @@ impl Climb {
         self.air.is_some() || self.drops.is_some()
     }
 
+    pub fn is_in_the_air(&self) -> bool {
+        self.air.is_some()
+    }
+
     pub fn is_up(&self) -> bool {
         self.perch.is_some()
     }
@@ -104,14 +108,23 @@ impl Stage {
 
     pub(super) fn on_desk<T>(&self, look: impl FnOnce(Desk) -> T) -> T {
         let (ledges, areas, feet) = (self.window.others(), self.window.areas(), self.feet());
-        look(Desk { ledges: &ledges, areas: &areas, units: self.window.units(), feet: &feet })
+        look(Desk {
+            ledges: &ledges,
+            areas: &areas,
+            units: self.window.units(),
+            size: self.painter.size.get(),
+            feet: &feet,
+        })
     }
 
     /// From where to where they may go up there, and nothing when they are not on a window.
     pub(super) fn span(&self) -> Option<(f64, f64)> {
         let perch = self.climb.perch.as_ref()?;
         let feet = self.feet();
-        Some(Desk { ledges: &[], areas: &[], units: self.window.units(), feet: &feet }.span(&perch.ledge))
+        Some(
+            Desk { ledges: &[], areas: &[], units: self.window.units(), size: self.painter.size.get(), feet: &feet }
+                .span(&perch.ledge),
+        )
     }
 
     /// Whether they are where the person has put them, or have only gone there.
