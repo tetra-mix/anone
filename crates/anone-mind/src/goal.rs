@@ -1,4 +1,4 @@
-//! What a mascot would like to do next. Rules say what is possible at all. Which of that it picks can be up to a model.
+//! What a mascot would like to do next. Rules decide that: no model that fits on a PC was better at it.
 
 use crate::{
     event::{EventId, Feeling, Kind, Source, Who, names},
@@ -21,7 +21,6 @@ pub enum GoalKind {
     Visit,
     Play,
     Talk,
-    Revisit,
     Observe,
     /// Nothing in particular, which is as good as the others.
     Idle,
@@ -33,10 +32,22 @@ names!(GoalKind {
     Visit = "visit",
     Play = "play",
     Talk = "talk",
-    Revisit = "revisit",
     Observe = "observe",
     Idle = "idle",
 });
+
+/// How a goal came to its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Done,
+    /// It did not work, or the other one did not want to.
+    Failed,
+    /// The person has stopped it, or it may not do that any more.
+    Cancelled,
+    Expired,
+}
+
+names!(End { Done = "done", Failed = "failed", Cancelled = "cancelled", Expired = "expired" });
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Goal {
@@ -93,7 +104,7 @@ pub struct Candidate {
     pub draws: f32,
 }
 
-/// Whether it could do that now, and may. Everything that a model comes up with has to pass this, too.
+/// Whether it could do that now, and may.
 pub fn is_possible(kind: GoalKind, peer: Option<Uuid>, now: &Situation) -> bool {
     let takes_two = matches!(kind, GoalKind::Visit | GoalKind::Play | GoalKind::Talk);
     if takes_two != peer.is_some() {
@@ -136,7 +147,8 @@ pub fn candidates(now: &Situation, memories: &[Entry]) -> Vec<Candidate> {
     };
     add(GoalKind::Rest, None, vec![], 1.3 * tired * tired + if is_night { 0.35 } else { 0.0 });
     add(GoalKind::Explore, None, vec![], (1.0 - tired) * (0.2 + 0.004 * f32::from(now.curiosity)));
-    add(GoalKind::Observe, None, vec![], (1.0 - tired) * (0.15 + 0.005 * f32::from(now.curiosity)) * hushed);
+    // There is seldom something to look at, and then it beats doing nothing, unless it is tired or the person is busy.
+    add(GoalKind::Observe, None, vec![], (1.0 - tired) * (0.5 + 0.003 * f32::from(now.curiosity)) * hushed);
     for peer in &now.peers {
         let about: Vec<&Entry> = memories.iter().filter(|entry| is_about(entry, peer)).take(3).collect();
         let mut because: Vec<EventId> = about.iter().map(|entry| entry.id).collect();
@@ -196,7 +208,14 @@ fn pull(entry: &Entry, now: i64) -> f32 {
     felt * fresh
 }
 
-/// What the rules pick by themselves, and whenever a model does not come up with anything.
+/// What to take up again of that which something has interrupted: whatever still makes sense now, the most attractive first. Nobody
+/// knows what has changed meanwhile, so it starts over.
+pub fn resume<'a>(waiting: &'a [(i64, Goal)], candidates: &[Candidate]) -> Option<&'a (i64, Goal)> {
+    let still = candidates.iter().take_while(|candidate| candidate.kind != GoalKind::Idle);
+    still.filter_map(|wish| waiting.iter().find(|(_, goal)| (goal.kind, goal.peer) == (wish.kind, wish.peer))).next()
+}
+
+/// What the rules pick.
 pub fn choose(candidates: &[Candidate]) -> Option<&Candidate> {
     candidates.iter().max_by(|a, b| a.draws.total_cmp(&b.draws))
 }
@@ -216,7 +235,7 @@ impl Store {
         Ok(id)
     }
 
-    /// Those that it still has in mind.
+    /// Those that it still has in mind: what it is doing, and what was interrupted, also by the end of the app.
     pub fn goals(&self, now: i64) -> Result<Vec<(i64, Goal)>, Error> {
         let mut query = self.sql.prepare_cached(
             "select id, kind, peer, not_before, expires_at from goals where ended_at is null and expires_at > ? order by id",
@@ -234,8 +253,15 @@ impl Store {
         Ok(goals)
     }
 
+    /// Drops those that have waited for too long.
+    pub fn expire_goals(&mut self, now: i64) -> Result<(), Error> {
+        let sql = "update goals set state = ?, ended_at = ? where ended_at is null and expires_at <= ?";
+        self.sql.execute(sql, params![End::Expired.name(), now, now])?;
+        Ok(())
+    }
+
     /// It is over, one way or the other.
-    pub fn end_goal(&mut self, id: i64, how: crate::End, now: i64) -> Result<(), Error> {
+    pub fn end_goal(&mut self, id: i64, how: End, now: i64) -> Result<(), Error> {
         let sql = "update goals set state = ?, ended_at = ? where id = ? and ended_at is null";
         self.sql.execute(sql, params![how.name(), now, id])?;
         Ok(())

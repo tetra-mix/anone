@@ -91,6 +91,13 @@ impl Play {
         (self.running, self.is_out) = (None, false);
     }
 
+    /// Whether it still has somewhere to go.
+    pub fn is_moving(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| !running.steps.is_empty() || !matches!(running.now, Some(Doing::Stays(_))))
+    }
+
     /// It ends here, and goes home when it can.
     pub fn stops(&mut self) {
         self.running = None;
@@ -115,7 +122,7 @@ impl Stage {
             self.play.stops();
             self.artist.shows(None);
         }
-        if swoops {
+        if swoops && self.watch.is_none() {
             self.flee(now);
         }
         if self.play.running.is_none() {
@@ -124,7 +131,7 @@ impl Stage {
                     return Some(LOOK);
                 }
                 self.go_back();
-            } else {
+            } else if self.watch.is_none() {
                 self.begin(now);
             }
         }
@@ -160,6 +167,18 @@ impl Stage {
         }
         self.play.next = Some(now + Duration::from_secs_f32(60.0 * (minutes.0 + dice.up_to(minutes.1 - minutes.0))));
         self.play.begin(self.scene.actors.len(), steps);
+    }
+
+    /// Goes to a window to look at it, instead of whatever it does.
+    pub(super) fn goes_to(&mut self, window: u64, now: Instant) {
+        let steps = self.sight(now, Duration::ZERO, None, |sight| {
+            let window = sight.desk.ledges.iter().find(|ledge| ledge.id == window)?;
+            Some(antics::goes_to(sight, window))
+        });
+        if let Some(steps) = steps {
+            self.artist.shows(None);
+            self.play.begin(self.scene.actors.len(), steps);
+        }
     }
 
     /// The names of what it does of its own accord on the desktop.

@@ -10,7 +10,10 @@ mod newborn;
 mod stage;
 #[cfg(feature = "ambit")]
 mod theater;
+#[cfg(all(target_os = "linux", debug_assertions))]
+mod try_eyes;
 mod wardrobe;
+mod watch;
 mod windows;
 mod words;
 
@@ -204,6 +207,7 @@ impl App {
     }
 
     pub async fn sign_out(&self, handle: &AppHandle) {
+        watch::drop_it(handle);
         self.leave().await;
         credentials::forget(&self.profile).await;
         newborn::forget(handle).await;
@@ -254,6 +258,7 @@ fn main() {
         .manage(stage::Shared::default())
         .manage(diary::Memory::default())
         .manage(words::Words::default())
+        .manage(watch::Watch::default())
         .invoke_handler(commands::handler())
         .setup(|app| {
             // No icon in the Dock: the mascot is the app.
@@ -271,6 +276,7 @@ fn main() {
             menu::check_roams(&handle);
             diary::start(&handle);
             words::start(&handle);
+            watch::start(&handle);
             tauri::async_runtime::spawn(async move { handle.state::<App>().open(&handle).await });
             Ok(())
         })

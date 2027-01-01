@@ -99,12 +99,18 @@ impl Desk<'_> {
     }
 
     /// Where someone could leap up to, and where on it: as near as it goes.
-    pub fn invites(&self, (x, y): (f64, f64)) -> Option<(Ledge, f64)> {
+    pub fn invites(&self, at: (f64, f64)) -> Option<(Ledge, f64)> {
+        self.invites_to(at, |_| true)
+    }
+
+    /// The same, but only to some of them.
+    pub fn invites_to(&self, (x, y): (f64, f64), which: impl Fn(&Ledge) -> bool) -> Option<(Ledge, f64)> {
         let units = self.units;
         let (first, last) = (self.feet.first()?, self.feet.last()?);
         let mut ways: Vec<_> = self
             .ledges
             .iter()
+            .filter(|ledge| which(ledge))
             .filter(|ledge| ((y - self.y_on(ledge)) / units).max(0.0) <= LEAPS.1)
             .filter(|ledge| (y - self.y_on(ledge)) / units >= WORTH_IT)
             .filter_map(|ledge| {

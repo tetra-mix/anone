@@ -563,6 +563,21 @@ fn it_does_more_of_what_it_is_taken_with() {
 }
 
 #[test]
+fn nobody_plays_with_a_lens_that_means_something() {
+    for mut day in (1..=MANY).flat_map(|mascot| [Day::alone(mascot), Day::pair(mascot)]) {
+        day.around.lens_tells = true;
+        day.until(seconds(4 * 3600));
+        let lens = |act: &Act| {
+            matches!(
+                act,
+                Act::Begins(_, Activity::With(Thing::Magnifier)) | Act::Plays(_, Game::With(Thing::Magnifier))
+            )
+        };
+        assert_eq!(day.count(lens), 0);
+    }
+}
+
+#[test]
 fn at_work_it_does_what_it_has_in_mind_but_talks_later() {
     for mascot in 1..=MANY {
         let mut day = Day::pair(mascot);
