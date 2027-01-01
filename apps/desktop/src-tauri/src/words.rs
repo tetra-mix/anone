@@ -28,6 +28,8 @@ struct Inner {
     /// The file of the one for pictures, if it is here.
     pictures: Option<PathBuf>,
     getting: Option<Getting>,
+    /// What comes after that, one by one.
+    waiting: Vec<&'static Offer>,
     failed: Option<(&'static str, &'static str)>,
 }
 
@@ -51,6 +53,8 @@ pub struct Shown {
     in_use: bool,
     /// How much of it is here, while it is coming.
     getting: Option<u64>,
+    /// It comes after another one.
+    waits: bool,
     failed: Option<&'static str>,
 }
 
@@ -114,6 +118,7 @@ fn show(now: &Inner, offer: &Offer) -> Shown {
             Job::Pictures => now.pictures.is_some(),
         },
         getting: now.getting.as_ref().filter(|getting| getting.id == offer.id).map(|getting| getting.has),
+        waits: now.waiting.iter().any(|waits| waits.id == offer.id),
         failed: now.failed.filter(|(id, _)| *id == offer.id).map(|(_, why)| why),
     }
 }
@@ -162,14 +167,21 @@ fn put_to_use(handle: &AppHandle, offer: &Offer, file: &Path) {
     changed(handle);
 }
 
-/// The person has read what it is, and wants it. Any other one for the same goes once this one is here.
+/// The person has read what it is, and wants it. Any other one for the same goes once this one is here. While another one is coming,
+/// it waits.
 pub fn get(handle: &AppHandle, id: &str) -> bool {
     let Some(offer) = offer(id) else { return false };
     let mut now = inner(handle);
-    if now.getting.is_some() {
-        return false;
+    if let Some(getting) = &now.getting {
+        if getting.id != offer.id && now.waiting.iter().all(|waits| waits.id != offer.id) {
+            now.waiting.push(offer);
+        }
+        drop(now);
+        changed(handle);
+        return true;
     }
-    now.failed = None;
+    // Why another one did not come is still to be read.
+    now.failed = now.failed.filter(|(id, _)| *id != offer.id);
     let app = handle.clone();
     // It cannot finish before it is noted here, because it needs the lock for that.
     let task = tauri::async_runtime::spawn(async move {
@@ -183,14 +195,26 @@ pub fn get(handle: &AppHandle, id: &str) -> bool {
         {
             let mut now = inner(&app);
             now.getting = None;
-            now.failed = why.map(|why| (offer.id, why));
+            now.failed = why.map(|why| (offer.id, why)).or(now.failed);
         }
         changed(&app);
+        next(&app);
     });
     now.getting = Some(Getting { id: offer.id, has: 0, task });
     drop(now);
     changed(handle);
     true
+}
+
+/// Begins with the one that has waited the longest.
+fn next(handle: &AppHandle) {
+    let next = {
+        let mut now = inner(handle);
+        if now.getting.is_some() || now.waiting.is_empty() { None } else { Some(now.waiting.remove(0)) }
+    };
+    if let Some(offer) = next {
+        get(handle, offer.id);
+    }
 }
 
 async fn fetch(handle: &AppHandle, offer: &'static Offer) -> Result<(), FetchError> {
@@ -223,12 +247,14 @@ pub fn stop(handle: &AppHandle) {
         getting.task.abort();
     }
     changed(handle);
+    next(handle);
 }
 
 /// Does without it from now on, and for words, without any. Frees the disk, too.
 pub async fn remove(handle: &AppHandle, id: &str) -> bool {
     let Some(offer) = offer(id) else { return false };
     let same = || all().filter(|other| job(other) == job(offer));
+    inner(handle).waiting.retain(|waits| same().all(|other| other.id != waits.id));
     let is_coming = inner(handle).getting.as_ref().is_some_and(|getting| same().any(|other| other.id == getting.id));
     if is_coming {
         stop(handle);

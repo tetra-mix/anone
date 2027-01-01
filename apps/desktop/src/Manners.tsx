@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { type Manner, host, useAction } from './host.ts'
 import { Problem } from './ui.tsx'
 
-const NAMES: Record<Manner['id'], string> = {
+export const NAMES: Record<Manner['id'], string> = {
   gentle: 'おだやか',
   lively: '元気',
   shy: '口数が少ない',

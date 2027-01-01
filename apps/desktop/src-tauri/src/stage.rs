@@ -431,7 +431,7 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let has_given_up = stage.has_given_up();
         if app.state::<App>().drawn_simply.swap(has_given_up, Ordering::Relaxed) != has_given_up {
             log::note(if has_given_up { "the mascots are simple drawings now" } else { "the mascots are drawn again" });
-            let _ = app.emit("snapshot", app.state::<App>().snapshot());
+            let _ = app.emit("snapshot", app.state::<App>().snapshot(app));
         }
         let mut deeds = stage.deeds();
         let told = stage.told();

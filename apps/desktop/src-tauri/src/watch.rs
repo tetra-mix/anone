@@ -307,7 +307,8 @@ pub fn allow(app: &AppHandle, program: Program, allowed: bool) -> Result<(), Ref
         watch.permits.allow(&program)?;
         watch.lock().names.insert(program.id, program.name);
         // Not before there is a reason for it.
-        if !may_read() {
+        // While the mascot is made, a page of its own explains it first.
+        if !may_read() && app.state::<App>().engine().is_some() {
             system::ask_to_read();
         }
     } else {
@@ -317,6 +318,17 @@ pub fn allow(app: &AppHandle, program: Program, allowed: bool) -> Result<(), Ref
     }
     changed(app);
     Ok(())
+}
+
+/// Shows the person where to allow it.
+pub fn ask_to_read() {
+    // Only with that the app is in the list at all.
+    system::ask_to_read();
+    #[cfg(target_os = "macos")]
+    let _ = tauri_plugin_opener::open_url(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+        None::<&str>,
+    );
 }
 
 /// The person lets it also read what they have typed in an app that they allow, or takes that back.

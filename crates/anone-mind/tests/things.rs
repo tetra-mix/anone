@@ -72,7 +72,6 @@ fn nobody_hears_what_came_of_something_that_is_not_for_them() {
     let friend = Listener::Friend(Uuid::from_u128(1));
     for (source, may_hear) in [(Source::Owner, true), (Source::Heard, false)] {
         let mut store = newborn("音楽");
-        store.set_shares(true).unwrap();
         talks_of(&mut store, BORN + DAY, source, "音楽");
         talks_of(&mut store, BORN + 2 * DAY, Source::Owner, "音楽");
         assert!(store.takes_to(BORN + 2 * DAY).unwrap());
