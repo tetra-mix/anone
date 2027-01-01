@@ -12,6 +12,8 @@ export interface Snapshot {
   unreadable: boolean
   /** Ambit cannot draw the mascots for now, so they are simple drawings. */
   drawnSimply: boolean
+  /** What the own mascot hears and says stays on this PC. */
+  ownHead: boolean
   /** The mascot that is not registered yet. */
   newborn: Newborn | null
   online: boolean
@@ -65,6 +67,22 @@ export interface DiaryLine {
   told: string[]
 }
 
+/** A language model that can find the words of the mascots, on this PC. See words.rs. */
+export interface Offer {
+  id: string
+  name: string
+  madeBy: string
+  page: string
+  terms: string
+  termsPage: string
+  bytes: number
+  needsMb: number
+  inUse: boolean
+  /** The bytes that are here, while it is coming. */
+  getting: number | null
+  failed: 'DISK' | 'OFFLINE' | 'GONE' | null
+}
+
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   readAgain: () => invoke<void>('read_again'),
@@ -72,6 +90,12 @@ export const host = {
   openHistory: () => invoke<void>('open_history'),
   openDiary: () => invoke<void>('open_diary'),
   readDiary: (most: number) => invoke<Diary | null>('read_diary', { most }),
+  offers: () => invoke<Offer[]>('offers'),
+  getOffer: (id: string) => invoke<void>('get_offer', { id }),
+  stopOffer: () => invoke<void>('stop_offer'),
+  removeOffer: () => invoke<void>('remove_offer'),
+  /** Nobody has said yet whether friends may be told. */
+  asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),
   crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),

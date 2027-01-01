@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, diary, diary::Diary, menu, newborn, stage, wardrobe::Wardrobe, windows};
+use crate::{App, Snapshot, diary, diary::Diary, menu, newborn, stage, wardrobe::Wardrobe, windows, words};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -39,6 +39,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         open_history,
         open_diary,
         read_diary,
+        asks_to_share,
+        offers,
+        get_offer,
+        stop_offer,
+        remove_offer,
         set_shares,
         cross_out,
         correct,
@@ -152,6 +157,34 @@ fn write(handle: &AppHandle, action: impl FnOnce(&mut Store) -> Result<(), anone
     done?.ok_or_else(|| "UNAUTHORIZED".into())
 }
 
+/// The models that can find the words.
+#[tauri::command]
+async fn offers(handle: AppHandle) -> Vec<words::Shown> {
+    words::offers(&handle)
+}
+
+#[tauri::command]
+async fn get_offer(handle: AppHandle, id: String) -> Answer {
+    if words::get(&handle, &id) { Ok(()) } else { Err("INVALID".into()) }
+}
+
+#[tauri::command]
+async fn stop_offer(handle: AppHandle) {
+    words::stop(&handle);
+}
+
+#[tauri::command]
+async fn remove_offer(handle: AppHandle) -> Answer {
+    if words::remove(&handle).await { Ok(()) } else { Err("INTERNAL".into()) }
+}
+
+/// Whether nobody has said yet if friends may be told.
+#[tauri::command]
+async fn asks_to_share(handle: AppHandle) -> Answer<bool> {
+    let asks = diary::with(&handle, |store| store.asks_to_share()).map_err(|error| diary::code(&error))?;
+    Ok(asks.unwrap_or(false))
+}
+
 /// Whether friends are told of what is in the diary.
 #[tauri::command]
 async fn set_shares(handle: AppHandle, on: bool) -> Answer {
@@ -257,9 +290,15 @@ async fn rest(app: State<'_, App>, on: bool) -> Answer {
 }
 
 #[tauri::command]
-async fn unfriend(app: State<'_, App>, friend: Uuid) -> Answer {
+async fn unfriend(handle: AppHandle, app: State<'_, App>, friend: Uuid) -> Answer {
+    let engine = engine(&app)?;
+    let friends = engine.view().borrow().state.as_ref().map(|state| state.friends.clone()).unwrap_or_default();
     // Not by the API alone: the line to their PC is cut at once.
-    engine(&app)?.unfriend(friend).await.map_err(code)
+    engine.unfriend(friend).await.map_err(code)?;
+    match friends.iter().find(|known| known.user_id == friend) {
+        Some(known) => write(&handle, |store| store.forget_friend(known.mascot_id, friend)),
+        None => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -295,7 +334,21 @@ async fn give_pin(app: State<'_, App>, mascot: Uuid, visit: Uuid, pin: Pin) -> A
 
 #[tauri::command]
 async fn say(app: State<'_, App>, mascot: Uuid, text: String, sent_to: Option<String>) -> Answer {
-    engine(&app)?.say(mascot, text, sent_to).await.map(drop).map_err(code)
+    let engine = engine(&app)?;
+    // A guest whose head is at its home gets it directly from here. For any other one the server answers.
+    let is_linked = engine.meetings().borrow().iter().any(|meeting| meeting.mascot == mascot);
+    let hears = app.with_head(|head, own| {
+        let hears = mascot == own || is_linked;
+        if hears {
+            head.hear(mascot, text.clone());
+        }
+        hears
+    });
+    if hears == Some(true) {
+        engine.lived(mascot, Deed::Talk).await;
+        return Ok(());
+    }
+    engine.say(mascot, text, sent_to).await.map(drop).map_err(code)
 }
 
 #[tauri::command]

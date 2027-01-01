@@ -130,6 +130,11 @@ impl Helper {
         self.desk.wakes.notify_all();
     }
 
+    /// How many are in the line before one that asks now, without the one that it is at.
+    pub fn waiting(&self) -> usize {
+        self.desk.waiting.lock().unwrap().jobs.len()
+    }
+
     /// It would answer right away. Otherwise it takes a moment longer.
     pub fn is_ready(&self) -> bool {
         self.desk.is_ready.load(Ordering::Relaxed)

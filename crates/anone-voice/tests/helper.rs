@@ -3,6 +3,8 @@
 use anone_mind::model::{Limits, Model, ModelError, Prompt, Stop};
 use anone_voice::{Ask, Engine, Helper, Line, Rank, Timing, serve_with};
 use std::{
+    fs::OpenOptions,
+    io::Write,
     path::PathBuf,
     process::Command,
     thread,
@@ -13,8 +15,15 @@ const LOG: &str = "ANONE_TEST_LOG";
 
 struct Fake;
 
+/// What the process does, one line each.
+fn note(what: &str) {
+    let log = std::env::var_os(LOG).unwrap();
+    writeln!(OpenOptions::new().append(true).create(true).open(log).unwrap(), "{what}").unwrap();
+}
+
 impl Engine for Fake {
     fn complete(&mut self, ask: &Ask, go_on: &dyn Fn() -> Result<(), ModelError>) -> Result<String, ModelError> {
+        note(&ask.prompt);
         match ask.prompt.as_str() {
             "abort" => std::process::abort(),
             "hang" => loop {
@@ -24,21 +33,18 @@ impl Engine for Fake {
                 go_on()?;
                 thread::sleep(Duration::from_millis(5));
             },
-            "nap" => thread::sleep(Duration::from_millis(300)),
-            _ => {}
+            _ => Ok(format!("{}!", ask.prompt)),
         }
-        Ok(format!("{}!", ask.prompt))
     }
 }
 
 /// Not a test, but what the others start.
 #[test]
 fn child() {
-    let Some(log) = std::env::var_os(LOG) else { return };
-    use std::io::Write;
-    let _ =
-        writeln!(std::fs::OpenOptions::new().append(true).create(true).open(log).unwrap(), "{}", std::process::id());
-    serve_with(|| Some(Fake));
+    if std::env::var_os(LOG).is_some() {
+        note("start");
+        serve_with(|| Some(Fake));
+    }
 }
 
 struct Setup {
@@ -59,8 +65,12 @@ impl Setup {
         Self { helper: Helper::with(command, timing), log }
     }
 
+    fn did(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.log).unwrap_or_default().lines().map(String::from).collect()
+    }
+
     fn starts(&self) -> usize {
-        std::fs::read_to_string(&self.log).unwrap_or_default().lines().count()
+        self.did().iter().filter(|what| *what == "start").count()
     }
 }
 
@@ -84,7 +94,7 @@ const LONG: u64 = 20_000;
 
 #[test]
 fn it_starts_when_it_is_asked_and_ends_when_nobody_does() {
-    let timing = Timing { idle: Duration::from_millis(200), ..Timing::default() };
+    let timing = Timing { idle: Duration::from_secs(1), ..Timing::default() };
     let setup = Setup::new("idle", timing);
     let mut line = setup.helper.line(Rank::Chat);
     assert_eq!((setup.starts(), setup.helper.is_ready()), (0, false));
@@ -107,21 +117,20 @@ fn it_can_get_ready_before_it_is_asked() {
 
 #[test]
 fn a_crash_takes_nothing_along_and_it_rests_before_the_next_start() {
-    let timing = Timing { rest: Duration::from_millis(600), ..Timing::default() };
+    let timing = Timing { rest: Duration::from_millis(1_500), ..Timing::default() };
     let setup = Setup::new("crash", timing);
     let mut line = setup.helper.line(Rank::Chat);
     assert_eq!(ask(&mut line, "abort", LONG), Err(ModelError::Failed));
-    let before = Instant::now();
     assert_eq!(ask(&mut line, "a", LONG), Err(ModelError::Failed), "it rests");
-    assert!(before.elapsed() < Duration::from_millis(500));
-    thread::sleep(Duration::from_millis(700));
+    assert_eq!(setup.starts(), 1);
+    thread::sleep(Duration::from_millis(1_600));
     assert_eq!(ask(&mut line, "a", LONG), Ok("a!".into()));
     assert_eq!(setup.starts(), 2);
 }
 
 #[test]
 fn it_does_not_wait_for_what_takes_too_long() {
-    let timing = Timing { stuck: Duration::from_millis(200), rest: Duration::ZERO, ..Timing::default() };
+    let timing = Timing { stuck: Duration::from_secs(1), rest: Duration::ZERO, ..Timing::default() };
     let setup = Setup::new("late", timing);
     let mut line = setup.helper.line(Rank::Chat);
     assert_eq!(ask(&mut line, "a", LONG), Ok("a!".into()));
@@ -147,25 +156,27 @@ fn it_does_not_wait_for_what_takes_too_long() {
 #[test]
 fn the_person_comes_first_and_only_a_few_wait() {
     let setup = Setup::new("order", Timing::default());
-    assert_eq!(ask(&mut setup.helper.line(Rank::Chat), "a", LONG), Ok("a!".into()));
-    let (send, done) = std::sync::mpsc::channel();
-    let begin = |rank, what: &'static str| {
-        let (mut line, send) = (setup.helper.line(rank), send.clone());
-        thread::spawn(move || send.send((what, ask(&mut line, what, LONG).is_ok())));
-        thread::sleep(Duration::from_millis(30));
+    let stop = Stop::default();
+    let begin = |rank, what: &'static str, stop: &Stop| {
+        let (mut line, stop) = (setup.helper.line(rank), stop.clone());
+        thread::spawn(move || ask_until(&mut line, what, LONG, &stop))
     };
-    begin(Rank::Thought, "nap");
-    for thought in ["t1", "t2", "t3", "t4"] {
-        begin(Rank::Thought, thought);
+    // It is at this one until all of them are there.
+    let first = begin(Rank::Thought, "slow", &stop);
+    until(|| setup.did().contains(&"slow".into()));
+    let mut thoughts = Vec::new();
+    for (i, what) in ["t1", "t2", "t3", "t4"].into_iter().enumerate() {
+        thoughts.push(begin(Rank::Thought, what, &Stop::default()));
+        until(|| setup.helper.waiting() == i + 1);
     }
-    begin(Rank::Thought, "t5");
-    begin(Rank::Person, "p");
-    let order: Vec<_> = (0..7).map(|_| done.recv_timeout(Duration::from_secs(20)).unwrap()).collect();
-    let did: Vec<_> = order.iter().filter(|(_, did)| *did).map(|(what, _)| *what).collect();
-    let not: Vec<_> = order.iter().filter(|(_, did)| !*did).map(|(what, _)| *what).collect();
-    assert_eq!(not, ["t5", "t4"], "there is no room, and then it makes room");
-    assert_eq!(did[..2], ["nap", "p"]);
-    assert_eq!(did.len(), 5);
+    assert_eq!(ask(&mut setup.helper.line(Rank::Thought), "t5", LONG), Err(ModelError::Late), "there is no room");
+    let person = begin(Rank::Person, "p", &Stop::default());
+    assert_eq!(thoughts.pop().unwrap().join().unwrap(), Err(ModelError::Late), "t4 makes room");
+    stop.stop();
+    assert_eq!(first.join().unwrap(), Err(ModelError::Stopped));
+    assert_eq!(person.join().unwrap(), Ok("p!".into()));
+    assert!(thoughts.into_iter().all(|thought| thought.join().unwrap().is_ok()));
+    assert_eq!(setup.did(), ["start", "slow", "p", "t1", "t2", "t3"]);
 }
 
 #[test]

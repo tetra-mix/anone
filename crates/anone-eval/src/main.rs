@@ -11,6 +11,8 @@ use anone_voice::{Helper, Line, Rank, Ways};
 use std::{path::PathBuf, time::Duration};
 
 const SEED: u64 = 20_270_101;
+/// The rules read no words, so other words alone would be the same cases to them once more.
+const HOLDOUT_SEED: u64 = 20_270_202;
 const RECALLS: usize = 60;
 const GOALS: usize = 20;
 
@@ -44,13 +46,14 @@ fn main() {
         }
     }
     let name = model.as_ref().and_then(|path| path.file_stem()).map(|name| name.to_string_lossy().into_owned());
+    let seed = if is_holdout { HOLDOUT_SEED } else { SEED };
     let (rows, base) = match what.as_str() {
-        "recall" => (recalls::rows(&mut recalls::cases(is_holdout, RECALLS, SEED), SEED), "M1"),
+        "recall" => (recalls::rows(&mut recalls::cases(is_holdout, RECALLS, seed), seed), "M1"),
         "goals" => {
-            let cases = goals::cases(is_holdout, GOALS, SEED);
+            let cases = goals::cases(is_holdout, GOALS, seed);
             let rows = match &model {
-                None => goals::rows(&cases, SEED, "", None),
-                Some(path) => goals::rows(&cases, SEED, name.as_deref().unwrap_or_default(), Some(&mut open(path))),
+                None => goals::rows(&cases, seed, "", None),
+                Some(path) => goals::rows(&cases, seed, name.as_deref().unwrap_or_default(), Some(&mut open(path))),
             };
             (rows, "G0")
         }
@@ -73,7 +76,7 @@ fn main() {
     print!("{table}");
     if let Some(out) = out {
         let about = serde_json::json!({
-            "what": what, "split": if is_holdout { "holdout" } else { "tune" }, "seed": SEED, "model": name,
+            "what": what, "split": if is_holdout { "holdout" } else { "tune" }, "seed": seed, "model": name,
             "has_examples": ways.has_examples, "has_checks": ways.has_checks,
             "version": env!("CARGO_PKG_VERSION"), "commit": commit(), "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH, "threads": std::thread::available_parallelism().map_or(0, |n| n.get()),

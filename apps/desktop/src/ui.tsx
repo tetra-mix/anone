@@ -54,6 +54,7 @@ export const Guests = () => (
   <ul className="list-disc space-y-1 pl-5 text-sm">
     <li>友達の子は、突然遊びに来ます</li>
     <li>ここで見聞きしたことを、家で話す子もいます</li>
+    <li>PCどうしを直接つなぐので、友達にIPアドレスが伝わることがあります</li>
   </ul>
 )
 

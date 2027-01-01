@@ -18,7 +18,9 @@ const runs = [
   { test: 'round_trip', vars: ['PACE:100'] },
   // Here it is about seconds as they are. All are on this PC, so nobody has to ask around for addresses.
   { test: 'visit', vars: ['STUN:'], secrets: SECRETS },
-]
+  // The mascots do all of it by themselves.
+  { crate: 'anone-head', test: 'life', vars: ['STUN:'], secrets: ['青い絵', '緑の手紙', 'a=candidate'] },
+].filter((run) => !process.argv[2] || run.test === process.argv[2])
 
 /** All are taken before the first is given back, so that no two are the same. */
 async function freePorts(count) {
@@ -51,7 +53,7 @@ async function leaks(store, secrets) {
   return found
 }
 
-async function run({ test, vars, secrets = [] }, port, inspectorPort) {
+async function run({ crate = 'anone-core', test, vars, secrets = [] }, port, inspectorPort) {
   const store = await mkdtemp(join(tmpdir(), 'anone-e2e-'))
   const url = `http://127.0.0.1:${port}`
   const given = [`SIGNUP_CODE:${code}`, ...vars].flatMap((value) => ['--var', value])
@@ -70,7 +72,7 @@ async function run({ test, vars, secrets = [] }, port, inspectorPort) {
   try {
     if (await healthy(url, server)) {
       const options = { cwd: root, stdio: 'inherit', env: { ...process.env, ANONE_E2E_SERVER: url, ANONE_E2E_CODE: code } }
-      const args = ['test', '-p', 'anone-core', '--test', test, '--', '--ignored', '--nocapture']
+      const args = ['test', '-p', crate, '--test', test, '--', '--ignored', '--nocapture']
       isFine = (await finished(spawn('cargo', args, options))) === 0
     }
     if (!isFine) {

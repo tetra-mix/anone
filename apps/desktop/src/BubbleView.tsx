@@ -31,6 +31,8 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
   const here = Boolean(state && mascotId && name && snapshot?.here.includes(mascotId))
   // Who else is here. When that one leaves, what was meant for both does not go to one alone.
   const guest = state?.visits.find((v) => v.hostId === state.me.userId && v.state === 'active' && snapshot?.here.includes(v.mascotId))
+  // The server has nothing to do with what is said then.
+  const direct = visit ? Boolean(visit.link) : Boolean(snapshot?.ownHead)
   const both = here && state && guest && snapshot?.here.includes(state.me.mascotId) ? guest : null
   return (
     <div ref={box} className={`bubble bubble-${tail?.side ?? 'right'}`} style={{ '--at': `${tail?.at ?? 0}px` } as React.CSSProperties}>
@@ -40,12 +42,13 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
           {both && toAll ? (
             <WritingToAll key={both.id} visitId={both.id} />
           ) : (
-            <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online} sentTo={state?.me.answersBy} />
+            <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online || (direct && !visit)} sentTo={direct ? undefined : state?.me.answersBy} direct={direct} />
           )}
           {here && !(both && toAll) && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
-          {here && state && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
-          {here && state?.me.answersBy && !(both && toAll) && <Once id={`answers:${state.me.answersBy}`}>{whoAnswers(state.me.answersBy)}</Once>}
-          {here && state?.me.remembers && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」でやめられます</Once>}
+          {here && state && !direct && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
+          {here && state?.me.answersBy && !direct && !(both && toAll) && <Once id={`answers:${state.me.answersBy}`}>{whoAnswers(state.me.answersBy)}</Once>}
+          {here && state?.me.remembers && !direct && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」でやめられます</Once>}
+          {here && visit && direct && !(both && toAll) && <Once id={`direct:${visit.ownerId}`}>話したことは、{visit.ownerName}のPCに届きます</Once>}
           <p className="sr-only" aria-live="polite">
             {snapshot.turns[mascotId]?.findLast((turn) => turn.status !== 'pending')?.answer}
           </p>
@@ -141,9 +144,13 @@ interface ToOne {
   online: boolean
   /** The bubble says so below, the first time. */
   sentTo?: string
+  /** The server does not hear it. */
+  direct: boolean
 }
 
-function WritingToOne({ mascotId, name, here, online, sentTo }: ToOne) {
+function WritingToOne({ mascotId, name, here, online, sentTo, direct }: ToOne) {
+  // Nothing of what is said is kept then, but for what the own mascot has made of it.
+  const before = direct ? '日記' : '前の話'
   const waits = !here ? 'いまは留守です' : !online ? 'つなぎ直しています' : null
   return (
     <Writing
@@ -153,7 +160,7 @@ function WritingToOne({ mascotId, name, here, online, sentTo }: ToOne) {
       label={`${name}に話しかける`}
       waits={waits}
     >
-      <button type="button" title="前の話" aria-label="前の話" className="shrink-0" onClick={() => void host.openHistory()}>
+      <button type="button" title={before} aria-label={before} className="shrink-0" onClick={() => void (direct ? host.openDiary() : host.openHistory())}>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 7.5V12l3 2M4 5v4h4M4.5 9a8.5 8.5 0 1 1-1 4" />
         </svg>

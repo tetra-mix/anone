@@ -217,7 +217,10 @@ impl Core {
     /// The person turns to a mascot at `now`, in Unix milliseconds. Then it says what it was given to say.
     pub fn attend(&mut self, mascot: Uuid, now: i64) {
         if let Some(Tale { visit_id, host_name, text: Some(text), .. }) = self.message(mascot) {
-            let says = Says { turn: *visit_id, text: format!("{host_name}から「{text}」"), done: true, at: now };
+            let says =
+                Says {
+                    turn: *visit_id, text: format!("{host_name}から「{text}」"), done: true, at: now, aside: false
+                };
             self.tales_told.insert((says.turn, TaleKind::Message), false);
             self.note = Some((mascot, says));
             return;
@@ -225,7 +228,7 @@ impl Core {
         let Some(visit) = self.guest().filter(|v| v.mascot_id == mascot && self.told != Some(v.id)) else { return };
         let Some(note) = &visit.note else { return };
         let text = format!("{}から「{note}」", visit.owner_name);
-        let says = Says { turn: visit.id, text, done: true, at: now };
+        let says = Says { turn: visit.id, text, done: true, at: now, aside: false };
         self.told = Some(visit.id);
         self.note = Some((mascot, says));
     }
@@ -653,7 +656,7 @@ impl Core {
             let turn = self.turns.get(&mascot)?.iter().find(|turn| turn.id == *id)?;
             let failed = turn.status == TurnStatus::Failed;
             let text = if failed { UNANSWERED.into() } else { turn.answer.clone() };
-            Some(Says { turn: turn.id, text, done: turn.status != TurnStatus::Pending, at: turn.at })
+            Some(Says { turn: turn.id, text, done: turn.status != TurnStatus::Pending, at: turn.at, aside: false })
         };
         let actor = |mascot_id: Uuid, place, name: &str, look: &Option<Look>, nature: &Nature, pin| Actor {
             mascot_id,

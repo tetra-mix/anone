@@ -44,6 +44,7 @@ flowchart TB
 | [04 ことば](04-voice.md) | 決まった中身を、どう言うか | 何を言うか | `crates/anone-voice` |
 | [05 気づき](05-perception.md) | 許した窓から、事実を一つ取り出す | 覚えるか | `crates/anone-sense` |
 | [06 行き来](06-peer.md) | どこにいるか、何が届くか | 会いたいか | `crates/anone-peer`、`apps/server` |
+| 頭（02〜04 と 06 をつなぐ） | いつ考え、いつ話すか | 何が許されるか | `crates/anone-head` |
 | [07 評価](07-evaluation.md) | どの方式がよいか | 体験の価値そのもの | `crates/anone-eval` |
 
 ## 3. 全体で守ること
