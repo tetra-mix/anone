@@ -18,9 +18,11 @@ const runs = [
   // An hour of the mascots takes 36 seconds.
   { test: 'round_trip', vars: ['PACE:100'] },
   // Here it is about seconds as they are. All are on this PC, so nobody has to ask around for addresses.
-  { test: 'visit', vars: ['STUN:'], secrets: SECRETS, which: ['--skip', 'relay'] },
+  { test: 'visit', vars: ['STUN:'], secrets: SECRETS, which: ['--skip', 'relay', '--skip', 'by_iroh'] },
   // The two PCs only meet at a relay, which is within the test. Who hands out the credentials for it is down here.
   { test: 'visit', vars: ['STUN:'], secrets: [...SECRETS, 'the word'], which: ['by_way_of_a_relay'], hasRelay: true },
+  // All of it once more by iroh, with its own relay within the test.
+  { test: 'visit', vars: ['STUN:'], secrets: [...SECRETS, 'the word'], which: ['--skip', 'relay'], hasIroh: true },
   // The mascots do all of it by themselves.
   { crate: 'anone-head', test: 'life', vars: ['STUN:'], secrets: ['青い絵', '緑の手紙', 'a=candidate'] },
 ].filter((run) => !process.argv[2] || run.test === process.argv[2])
@@ -68,9 +70,10 @@ async function handOut(port) {
   return web
 }
 
-async function run({ crate = 'anone-core', test, vars, secrets = [], which = [], hasRelay }, port, inspectorPort, relayPort) {
+async function run({ crate = 'anone-core', test, vars, secrets = [], which = [], hasRelay, hasIroh }, port, inspectorPort, relayPort) {
   const web = hasRelay && (await handOut(relayPort))
   if (web) vars = [...vars, 'TURN_KEY_ID:key', 'TURN_KEY_SECRET:e2e-secret', `TURN_API:http://127.0.0.1:${web.address().port}`]
+  if (hasIroh) vars = [...vars, `IROH_RELAYS:http://127.0.0.1:${relayPort}`, 'IROH_RELAY_TOKEN:the word']
   const store = await mkdtemp(join(tmpdir(), 'anone-e2e-'))
   const url = `http://127.0.0.1:${port}`
   const given = [`SIGNUP_CODE:${code}`, ...vars].flatMap((value) => ['--var', value])
@@ -88,7 +91,7 @@ async function run({ crate = 'anone-core', test, vars, secrets = [], which = [],
   let isFine = false
   try {
     if (await healthy(url, server)) {
-      const options = { cwd: root, stdio: 'inherit', env: { ...process.env, ANONE_E2E_SERVER: url, ANONE_E2E_CODE: code, ANONE_E2E_RELAY: String(relayPort) } }
+      const options = { cwd: root, stdio: 'inherit', env: { ...process.env, ANONE_E2E_SERVER: url, ANONE_E2E_CODE: code, ANONE_E2E_RELAY: String(relayPort), ...(hasIroh && { ANONE_E2E_IROH: String(relayPort) }) } }
       const args = ['test', '-p', crate, '--test', test, '--', '--ignored', '--nocapture', ...which]
       isFine = (await finished(spawn('cargo', args, options))) === 0
     }

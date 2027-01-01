@@ -84,7 +84,9 @@ impl Pc {
 
     fn start(&self, me: &Account, thinks: Duration) -> (Arc<Engine>, Head) {
         let server = std::env::var("ANONE_E2E_SERVER").expect("ANONE_E2E_SERVER");
-        let engine = Arc::new(Engine::start(Api::new(&server, &me.token).with_own_head(), self.clone()));
+        let api = Api::new(&server, &me.token).with_own_head();
+        api.use_relay_only(false);
+        let engine = Arc::new(Engine::start(api, self.clone()));
         let pace = Pace {
             thinks,
             haste: 1,

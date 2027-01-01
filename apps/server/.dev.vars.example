@@ -1,1 +1,3 @@
 SIGNUP_CODE=dev-only-code
+# The public relays of iroh, run by n0. They are free, limited, and only for trying things out.
+IROH_RELAYS="https://aps1-1.relay.n0.iroh.link https://usw1-1.relay.n0.iroh.link https://use1-1.relay.n0.iroh.link https://euc1-1.relay.n0.iroh.link"

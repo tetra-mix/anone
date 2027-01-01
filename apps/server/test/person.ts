@@ -1,5 +1,5 @@
 import type { Account, Event, Invite, Lease, State, Turn, Visit, VisitAction } from '@anone/contracts'
-import { BRAIN_HEADER, event, state } from '@anone/contracts'
+import { BRAIN_HEADER, PEER_HEADER, event, state } from '@anone/contracts'
 import { SELF, env, runInDurableObject } from 'cloudflare:test'
 import { expect, vi } from 'vitest'
 import { homeOf, mascotOf } from '../src/env.ts'
@@ -21,6 +21,8 @@ export class Person {
   events: Event[] = []
   private socket: WebSocket | null = null
   private local = false
+  /** With which iroh could reach this PC. */
+  key: string | null = null
 
   private constructor(
     readonly name: string,
@@ -45,7 +47,7 @@ export class Person {
     return this.account.userId
   }
   private get headers(): Record<string, string> {
-    return { authorization: `Bearer ${this.account.token}`, ...(this.local && { [BRAIN_HEADER]: 'local' }) }
+    return { authorization: `Bearer ${this.account.token}`, ...(this.local && { [BRAIN_HEADER]: 'local' }), ...(this.key && { [PEER_HEADER]: this.key }) }
   }
   get mascot() {
     return this.account.mascotId

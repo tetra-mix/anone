@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 anone-mind = { path = "../anone-mind" }
 async-trait = "0.1"
+iroh = { version = "1.7.0", default-features = false, features = ["tls-aws-lc-rs", "fast-apple-datapath"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror = "2"
@@ -16,6 +17,7 @@ uuid.workspace = true
 webrtc = "0.20.3"
 
 [dev-dependencies]
+iroh-relay = { version = "1.7.0", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 tokio = { workspace = true, features = ["test-util"] }
 turn = "0.17.5"
 webrtc-util = "0.17.5"

@@ -17,7 +17,7 @@ const schemas = {
   lived: contracts.lived,
 }
 /** Only between apps and servers that both know of links. They are not published yet. */
-const unpublished = { visit_link: contracts.visit, ways: contracts.ways, signal: contracts.signal, event_signal: contracts.event }
+const unpublished = { visit_link: contracts.visit, visit_iroh: contracts.visit, ways: contracts.ways, ways_iroh: contracts.ways, signal: contracts.signal, event_signal: contracts.event }
 
 test('a look names official parts, and nothing else', () => {
   const look = { version: 2, characterId: 'human-v1', parts: { hair: 'hair-bob@1', nose: null }, morphs: {}, materials: {} }

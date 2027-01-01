@@ -8,6 +8,7 @@ pub const PROTOCOL: u32 = 1;
 pub const REVISION_HEADER: &str = "x-anone-revision";
 /// `local`: this app thinks for its mascot itself.
 pub const BRAIN_HEADER: &str = "x-anone-brain";
+pub const PEER_HEADER: &str = "x-anone-peer";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -412,12 +413,34 @@ pub struct LinkTo {
     pub nonce: Uuid,
     /// Both have said that they are connected.
     pub up: bool,
+    /// None is WebRTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub way: Option<LinkWay>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkWay {
+    Iroh,
 }
 
 /// What helps this PC to find the other one, for one connection.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Ways {
     pub ice: Vec<IceServer>,
+    /// Only for a link by iroh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh: Option<IrohWays>,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct IrohWays {
+    /// The key of the other PC.
+    pub peer: String,
+    pub relays: Vec<String>,
+    /// Lets this PC use the relays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -675,6 +698,8 @@ mod tests {
         round_trip::<Lived>(fixture!("lived"));
         round_trip::<Visit>(fixture!("visit_link"));
         round_trip::<Ways>(fixture!("ways"));
+        round_trip::<Visit>(fixture!("visit_iroh"));
+        round_trip::<Ways>(fixture!("ways_iroh"));
         round_trip::<Signal>(fixture!("signal"));
         round_trip::<Event>(fixture!("event_signal"));
     }

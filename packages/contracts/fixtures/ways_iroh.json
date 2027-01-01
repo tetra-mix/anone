@@ -1,0 +1,10 @@
+{
+  "ice": [],
+  "iroh": {
+    "peer": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    "relays": [
+      "https://relay.example.com"
+    ],
+    "token": "z"
+  }
+}

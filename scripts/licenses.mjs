@@ -11,17 +11,26 @@ const IS_LICENSE = /^(licen[cs]e|copying|copyright|notice|unlicense)/i
 
 /** Where the texts come from that a package leaves out, by the page it names. Each is a file in scripts/licenses, as it is at that page. */
 const AT_PAGE = {
+  // Its page only names the license. This is the usual text, with the author from the package.
+  'Eolu/enum-assoc': 'enum-assoc',
+  'MOZGIII/rustls-cert-utils': 'rustls-cert-utils',
   'akhilles/crc-catalog': 'crc-catalog',
   'aclysma/profiling': 'profiling',
   'dropbox/rust-alloc-no-stdlib': 'rust-alloc-no-stdlib',
   'gfx-rs/rspirv': 'rspirv',
   'madsmtm/objc2': 'objc2',
+  'n0-computer/iroh': 'iroh',
+  'n0-computer/iroh-metrics': 'iroh-metrics',
+  'n0-computer/n0-error': 'n0-error',
+  'n0-computer/net-tools': 'net-tools',
   'rusticata/asn1-rs': 'asn1-rs',
   'servo/stylo': 'stylo',
   'utilityai/llama-cpp-rs': 'llama-cpp-rs',
   'webrtc-rs/rtc': 'rtc',
   'wravery/webview2-rs': 'webview2-rs',
 }
+/** Their packages only have the license of the parts that they have from others. */
+const PARTLY = new Set(['iroh'])
 /** What ends up in the app and is no package of its own. */
 const INSIDE = {
   'The Rust standard library  (MIT OR Apache-2.0)  https://github.com/rust-lang/rust': 'rust',
@@ -93,7 +102,7 @@ for (const [name, { license, page, folder }] of [...all].sort(([a], [b]) => (a <
   const line = `${name}  (${license ?? 'see below'})${page ? `  ${page}` : ''}`
   const texts = new Set(textsIn(folder))
   const atPage = AT_PAGE[page?.match(/github\.com\/([^/]+\/[^/]+?)(\.git)?(\/|$)/)?.[1]]
-  if (!texts.size && atPage) texts.add(stored(atPage))
+  if (atPage && (!texts.size || PARTLY.has(atPage))) texts.add(stored(atPage))
   if (!texts.size) without.push(line)
   for (const text of texts) add(text, line)
 }

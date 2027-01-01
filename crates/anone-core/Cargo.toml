@@ -18,6 +18,7 @@ tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 uuid.workspace = true
 
 [dev-dependencies]
+iroh-relay = { version = "1.7.0", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 tokio = { workspace = true, features = ["io-util", "process"] }
 turn = "0.17.5"
 webrtc-util = "0.17.5"

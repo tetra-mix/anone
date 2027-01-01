@@ -1,0 +1,69 @@
+{
+  "id": "00000005-0000-4000-8000-000000000000",
+  "mascotId": "00000003-0000-4000-8000-000000000000",
+  "mascotName": "ミモ",
+  "look": {
+    "version": 2,
+    "characterId": "human-v1",
+    "parts": {
+      "hair": "hair-bob@1",
+      "nose": null
+    },
+    "morphs": {
+      "faceWidth": 0.4
+    },
+    "materials": {
+      "hair": {
+        "color": "#5a4238"
+      }
+    },
+    "accessories": {
+      "headwear": {
+        "asset": "beanie",
+        "materials": {
+          "Main": {
+            "color": "#5a4238"
+          }
+        }
+      },
+      "eyewear": {
+        "asset": "round-glasses"
+      }
+    }
+  },
+  "nature": {
+    "shifts": {
+      "extraversion": 0,
+      "openness": 0,
+      "agreeableness": 4,
+      "neuroticism": -4,
+      "conscientiousness": 0
+    },
+    "habits": [
+      "look_up"
+    ],
+    "into": [
+      "ball",
+      "climb"
+    ]
+  },
+  "ownerId": "00000001-0000-4000-8000-000000000000",
+  "ownerName": "アキ",
+  "hostId": "00000002-0000-4000-8000-000000000000",
+  "hostName": "レン",
+  "state": "connecting",
+  "note": "紙飛行機の続き、気になってるんだって",
+  "deadline": 1798146000000,
+  "called": null,
+  "reason": null,
+  "version": 4,
+  "bond": "plain",
+  "reply": null,
+  "loose": false,
+  "link": {
+    "epoch": 4,
+    "nonce": "00000008-0000-4000-8000-000000000000",
+    "up": false,
+    "way": "iroh"
+  }
+}

@@ -90,6 +90,8 @@ pub struct Line {
     pub call: Call,
     /// The guest.
     pub mascot: Uuid,
+    /// None is WebRTC.
+    pub way: Option<LinkWay>,
 }
 
 struct Held {
@@ -558,7 +560,7 @@ impl Core {
                 return None;
             }
             let call = Call { side, visit: visit.id, epoch: link.epoch, nonce: link.nonce };
-            Some(Line { call, mascot: visit.mascot_id })
+            Some(Line { call, mascot: visit.mascot_id, way: link.way })
         };
         self.visits_with_sides().filter_map(|(visit, side)| line(visit, side)).collect()
     }
@@ -960,7 +962,7 @@ mod tests {
         let visit = &mut state.visits[0];
         let nonce = Uuid::from_u128(70);
         (visit.state, visit.deadline) = (VisitState::Connecting, None);
-        visit.link = Some(LinkTo { epoch: 4, nonce, up });
+        visit.link = Some(LinkTo { epoch: 4, nonce, up, way: None });
         state.me.user_id = visit.owner_id;
         state.me.mascot_id = visit.mascot_id;
         state.friends[0].user_id = visit.host_id;
@@ -1020,7 +1022,7 @@ mod tests {
         assert_eq!(core.lines(), []);
         // The server has made a new one of it.
         there.revision += 1;
-        there.visits[0].link = Some(LinkTo { epoch: 4, nonce: Uuid::from_u128(71), up: false });
+        there.visits[0].link = Some(LinkTo { epoch: 4, nonce: Uuid::from_u128(71), up: false, way: None });
         core.saw_revision(there.revision);
         assert_eq!(link_jobs(&run(&mut core, &there, at(1))), []);
         assert_eq!(core.lines()[0].call.nonce, Uuid::from_u128(71));

@@ -11,6 +11,7 @@ mod notifier;
 mod scene;
 pub mod types;
 
+pub use anone_peer::Key;
 pub use api::{Api, Error};
 pub use core::{Meeting, View};
 pub use engine::{Engine, Heard};

@@ -1,5 +1,7 @@
 //! Two PCs whose mascots have their heads at home, a real server and real connections. `pnpm test:e2e` runs this.
 
+#[path = "../../anone-peer/tests/iroh_relay/mod.rs"]
+mod iroh_relay;
 #[path = "../../anone-peer/tests/relay/mod.rs"]
 mod relay;
 
@@ -8,10 +10,10 @@ use anone_mind::{
     Draft, Event, Feeling, HOLD_MS, Kind, Listener, Source, Store, Who,
     wire::{BodyDeed, Heard as Words, Message, Why},
 };
-use anone_peer::{Side, Tell, Untold};
+use anone_peer::{Key, Side, Tell, Untold};
 use std::{
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -29,6 +31,30 @@ const ASKED: &str = "緑の封筒は届いたかな";
 
 fn server() -> String {
     std::env::var("ANONE_E2E_SERVER").expect("ANONE_E2E_SERVER")
+}
+
+/// Where the relay of iroh is to be, when the visits are by iroh. The server has been told the same.
+fn iroh_port() -> Option<u16> {
+    std::env::var("ANONE_E2E_IROH").ok().map(|port| port.parse().unwrap())
+}
+
+/// It is there for all tests, and lasts longer than the runtime of any of them.
+static IROH_RELAY: LazyLock<Option<iroh_relay::IrohRelay>> = LazyLock::new(|| {
+    let port = iroh_port()?;
+    let (opened, relay) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            opened.send(iroh_relay::IrohRelay::open(port).await).unwrap();
+            std::future::pending::<()>().await;
+        });
+    });
+    Some(relay.recv().unwrap())
+});
+
+/// The same each time that this person's PC starts.
+fn key(me: &Account) -> Key {
+    Key::from_bytes(&std::array::from_fn(|i| me.mascot_id.as_bytes()[i % 16]))
 }
 
 #[derive(Clone, Default)]
@@ -50,7 +76,12 @@ struct Pc {
 impl Pc {
     fn start(me: &Account) -> Self {
         let screen = Screen::default();
-        let engine = Engine::start(Api::new(&server(), &me.token).with_own_head(), screen.clone());
+        let api = Api::new(&server(), &me.token).with_own_head();
+        api.use_relay_only(false);
+        if iroh_port().is_some() {
+            api.use_key(key(me));
+        }
+        let engine = Engine::start(api, screen.clone());
         let heard = engine.hears();
         Self { engine, heard, screen, me: me.clone() }
     }
@@ -91,6 +122,7 @@ impl Pc {
 }
 
 async fn friends() -> (Account, Account) {
+    LazyLock::force(&IROH_RELAY);
     let code = std::env::var("ANONE_E2E_CODE").expect("ANONE_E2E_CODE");
     let join = async |name: &str, mascot_name: &str, code: String| {
         let Account { token, mascot_id, .. } = Account::new(Uuid::new_v4());
@@ -201,6 +233,51 @@ async fn there_and_back_again_by_way_of_a_relay() {
     assert!(asked > 0);
     visit(&mut ren, &mut aki).await;
     assert!(relay.asked() > asked);
+}
+
+/// The server of this test names a relay of iroh.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a server with a relay of iroh, see scripts/e2e.mjs"]
+async fn by_iroh_the_address_can_be_hidden_during_a_visit() {
+    let (mut aki, mut ren) = two().await;
+    let way = |pc: &Pc| pc.engine.view().borrow().state.as_ref()?.visits.first()?.link.as_ref().map(|link| link.nonce);
+    let visit = aki.engine.set_out(ren.me.user_id).await.unwrap().id;
+    let there = aki.meets("Ren").await;
+    ren.meets("Aki").await;
+    let (relay, old) = (IROH_RELAY.as_ref().unwrap(), way(&aki).unwrap());
+    let came = relay.came();
+    aki.engine.api().use_relay_only(true);
+    for pc in [&aki, &ren] {
+        let is_anew = |pc: &Pc, _: &View| pc.meeting().is_some() && way(pc).is_some_and(|nonce| nonce != old);
+        pc.sees("the same visit by another connection", is_anew).await;
+    }
+    assert!(relay.came() > came, "it has started anew");
+    assert_eq!(aki.meeting(), Some(there));
+    assert!(ren.shows(aki.me.mascot_id) && !aki.shows(aki.me.mascot_id));
+    let turn = ren.engine.tell(visit, Tell::Turn { reply_to: None }).await.unwrap();
+    assert_eq!(aki.hears().await.got.id, turn);
+    say(&aki, SAID, turn).await.unwrap();
+    assert!(matches!(ren.hears().await.got.message, Message::Say { .. }));
+}
+
+/// Someone with an app from before, or whose PC cannot keep a key.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a server with a relay of iroh, see scripts/e2e.mjs"]
+async fn by_iroh_only_when_both_can() {
+    let (aki, ren) = friends().await;
+    let start = |me: &Account| {
+        let screen = Screen::default();
+        let api = Api::new(&server(), &me.token).with_own_head();
+        api.use_relay_only(false);
+        let engine = Engine::start(api, screen.clone());
+        Pc { heard: engine.hears(), engine, screen, me: me.clone() }
+    };
+    let (mut aki, mut ren) = (Pc::start(&aki), start(&ren));
+    for pc in [&aki, &ren] {
+        pc.sees("its own mascot", |pc, view| pc.is_home() && view.online).await;
+    }
+    visit(&mut aki, &mut ren).await;
+    visit(&mut ren, &mut aki).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

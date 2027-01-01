@@ -19,6 +19,10 @@ export interface Env {
   /** A TURN key of Cloudflare. With it, two PCs that find no direct way get a relay. What goes through it is encrypted. */
   TURN_KEY_ID?: string
   TURN_KEY_SECRET?: string
+  /** The relays of iroh that the PCs may use, separated by spaces. Without any, every new visit is by WebRTC. */
+  IROH_RELAYS?: string
+  /** What these relays ask for, when not everyone may use them. Both PCs of a visit are told. */
+  IROH_RELAY_TOKEN?: string
   /** Only for trying it out: who else hands out the credentials. */
   TURN_API?: string
   /** How often one address may try a code. */

@@ -3,9 +3,9 @@
 use crate::{
     api::Api,
     core::Line,
-    types::{IceServer, Signal, SignalKind},
+    types::{self, IceServer, IrohWays, LinkWay, Signal, SignalKind},
 };
-use anone_peer::{Ask, Dial, Got, Ice, Link, Side, Tell, Untold, Ways, answer, keep, offer};
+use anone_peer::{Ask, Dial, Got, Ice, Link, Net, Peer, Side, Tell, Untold, Ways, answer, keep, offer};
 use std::{
     collections::{HashMap, VecDeque},
     time::Duration,
@@ -104,7 +104,16 @@ pub fn start(api: Api, line: Line, out: mpsc::Sender<(Uuid, News)>) -> Running {
     let (signals, all_signals) = mpsc::channel(8);
     let task = tokio::spawn(async move {
         let nonce = line.call.nonce;
-        if let Ok(Some(link)) = timeout(DIAL, find(&api, &line, all_signals)).await {
+        let mut relay_only = api.relay_only();
+        let hides = *relay_only.borrow_and_update();
+        let find = async {
+            match line.way {
+                None => find(&api, &line, hides, all_signals).await,
+                Some(LinkWay::Iroh) => find_by_iroh(&api, &line, hides).await,
+            }
+        };
+        let talk = async {
+            let Ok(Some(link)) = timeout(DIAL, find).await else { return };
             let (news, mut all_news) = mpsc::channel(16);
             let hand_on = async {
                 while let Some(news) = all_news.recv().await {
@@ -118,14 +127,33 @@ pub fn start(api: Api, line: Line, out: mpsc::Sender<(Uuid, News)>) -> Running {
                 }
             };
             tokio::join!(keep(link, line.call, all_asks, news), hand_on);
+        };
+        tokio::select! {
+            () = talk => {}
+            // The way that there is now may show what is not to be seen any more. The two then find each other anew.
+            Ok(()) = relay_only.changed(), if line.way.is_some() => {}
         }
         let _ = out.send((nonce, News::Over)).await;
     });
     Running { visit, asks, signals, task }
 }
 
-async fn find(api: &Api, line: &Line, mut signals: mpsc::Receiver<Signal>) -> Option<Link> {
-    let ways = ways(api, line).await;
+/// The key of the other PC comes from the server, which knows who has signed in there. So it is as sure as that.
+async fn find_by_iroh(api: &Api, line: &Line, relay_only: bool) -> Option<Link> {
+    let station = api.station().borrow().clone()?;
+    let IrohWays { peer, relays, token } = ways(api, line).await.iroh?;
+    let net = Net { relays, token, relay_only };
+    let peer = Peer { id: peer, nonce: line.call.nonce };
+    match line.call.side {
+        Side::Head => station.call(&net, &peer).await,
+        Side::Body => station.wait(&net, &peer).await,
+    }
+}
+
+async fn find(api: &Api, line: &Line, relay_only: bool, mut signals: mpsc::Receiver<Signal>) -> Option<Link> {
+    let known = ways(api, line).await.ice.into_iter();
+    let ice = known.map(|IceServer { urls, username, credential }| Ice { urls, username, credential });
+    let ways = Ways { ice: ice.collect(), relay_only };
     match line.call.side {
         Side::Head => {
             let (sdp, dial) = offer(&ways).await.ok()?;
@@ -146,15 +174,14 @@ async fn find(api: &Api, line: &Line, mut signals: mpsc::Receiver<Signal>) -> Op
     }
 }
 
-async fn ways(api: &Api, line: &Line) -> Ways {
-    let known = loop {
+/// The other app may not be back yet, and then the server does not know how to reach it.
+async fn ways(api: &Api, line: &Line) -> types::Ways {
+    loop {
         match api.ways(line.mascot, line.call.visit, line.call.nonce).await {
-            Ok(known) => break known,
+            Ok(known) => return known,
             Err(_) => sleep(RETRY).await,
         }
-    };
-    let ice = known.ice.into_iter().map(|IceServer { urls, username, credential }| Ice { urls, username, credential });
-    Ways { ice: ice.collect(), relay_only: api.uses_relay_only() }
+    }
 }
 
 /// Whoever calls again has not heard the answer.

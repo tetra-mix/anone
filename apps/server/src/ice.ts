@@ -11,6 +11,9 @@ const LONGEST = 48 * 3_600
 
 type Ice = Ways['ice']
 
+/** Where PCs find each other by iroh. */
+export const relaysOf = (env: Env) => (env.IROH_RELAYS ?? '').split(' ').filter((url) => url)
+
 /** What only tells a PC its own address. */
 function stunOf(env: Env): Ice {
   const urls = (env.STUN ?? STUN).split(' ').filter((url) => url)

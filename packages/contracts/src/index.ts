@@ -8,6 +8,8 @@ export const PROTOCOL = 1
 export const REVISION_HEADER = 'x-anone-revision'
 /** `local`: this app thinks for its mascot itself, and the server does not. Apps that do not send it leave that to the server. */
 export const BRAIN_HEADER = 'x-anone-brain'
+/** The key of this PC, by which another PC can reach it with iroh. Apps that do not send it only know WebRTC. */
+export const PEER_HEADER = 'x-anone-peer'
 
 export const id = z.uuid()
 /** `ask`: this person has not been told yet that mascots come without asking, so none comes. */
@@ -82,6 +84,9 @@ const text = (max: number) => z.string().trim().min(1).max(max)
 export const displayName = text(24)
 export const note = text(160)
 
+/** The public key of a PC, as iroh writes it. */
+export const peerKey = z.string().regex(/^[0-9a-f]{64}$/)
+
 /** How two PCs find each other for a visit. What they then say to each other never comes by the server. */
 export const link = z.object({
   /** Of the visit. It goes up with each one of this mascot. */
@@ -90,12 +95,16 @@ export const link = z.object({
   nonce: id,
   /** Both have said that they are connected. */
   up: z.boolean(),
+  /** Without it they use WebRTC. That never changes during a visit. */
+  way: z.enum(['iroh']).optional(),
 })
 
 /** What helps one of the two PCs to find the other. It is asked for right before each connection, and nobody writes it down. */
 export const ways = z.object({
   /** With a name and a credential it is a relay, for when there is no direct way. They are of use for that visit only. */
   ice: z.array(z.object({ urls: z.array(z.string()), username: z.string().optional(), credential: z.string().optional() })),
+  /** Only when the link is by iroh. Both look for each other at these relays, and `token` lets them in there. */
+  iroh: z.object({ peer: peerKey, relays: z.array(z.string()), token: z.string().optional() }).optional(),
 })
 
 export const visit = z.object({

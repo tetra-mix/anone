@@ -3,7 +3,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { type Outcome, type Ties, areCross, bondOf, closeness, lived, outcomeOf, strangers } from './bond.ts'
 import { type Env, homeOf, mascotOf } from './env.ts'
 import { type Diary, type Tally, begin, dayOf, emptyDiary, fondnessOf, goOut, grow, hear, newborn, nothing, startOf, sum } from './growth.ts'
-import { iceOf } from './ice.ts'
+import { iceOf, relaysOf } from './ice.ts'
 import { type Felt, moodAfter } from './mood.ts'
 import { MAX_OUTINGS_PER_DAY, SAME_HOME_MS, answerCall, soonMs, stayFor, waitMs } from './outing.ts'
 import { type Done, type Likings, afterDay, afterVisit, into, unattached } from './pastimes.ts'
@@ -181,6 +181,12 @@ export class Mascot extends DurableObject<Env> {
     return this.change(userId, visitId, (by) => ({ type, by, nonce, next }))
   }
 
+  /** One of the two has another key from now on. Whoever still has the old one is cut off, and the two connect anew. */
+  async rekey(userId: string, visitId: string) {
+    const nonce = this.self() && this.trip(visitId)?.line?.nonce
+    if (nonce) await this.link(userId, visitId, 'lost', nonce)
+  }
+
   /** What helps one of the two PCs with one connection. It is not written down. */
   async ways(userId: string, visitId: string, nonce: string): Promise<Result<Ways>> {
     if (!this.self()) return fail('NOT_FOUND')
@@ -189,6 +195,12 @@ export class Mascot extends DurableObject<Env> {
     const party = trip && this.partyOf(trip, userId)
     if (!trip || !party) return fail('NOT_FOUND')
     if (!isOnItsWay(trip) || trip.line?.nonce !== nonce) return fail('CONFLICT')
+    if (trip.line.way === 'iroh') {
+      const peer = await homeOf(this.env, party === 'owner' ? trip.hostId : trip.ownerId).peerKey()
+      if (!peer) return fail('UNAVAILABLE')
+      const token = this.env.IROH_RELAY_TOKEN
+      return ok({ ice: [], iroh: { peer, relays: relaysOf(this.env), ...(token && { token }) } })
+    }
     if (this.handed.nonce !== nonce) this.handed = { nonce, to: {} }
     const { to } = this.handed
     const left = trip.deadline - this.now() + (trip.state === 'connecting' ? CONNECT_MS + trip.stayMs : 0)
@@ -206,6 +218,7 @@ export class Mascot extends DurableObject<Env> {
     if (!trip || !party) return fail('NOT_FOUND')
     const isOpen = trip.state === 'connecting' || trip.state === 'active'
     if (!isOpen || trip.line?.nonce !== signal.nonce) return fail('CONFLICT')
+    if (trip.line.way) return fail('INVALID')
     if ((signal.kind === 'offer') !== (party === 'owner')) return fail('INVALID')
     if (this.signals.nonce !== signal.nonce) this.signals = { nonce: signal.nonce, owner: 0, host: 0 }
     if (++this.signals[party] > MOST_SIGNALS) return fail('TOO_MANY')
@@ -625,14 +638,18 @@ export class Mascot extends DurableObject<Env> {
     // It stays longer with someone it likes, but never beyond the hour.
     const stayMs = Math.max(15 * 60_000, stayFor(this.traits(), this.dice) * (0.6 + 0.004 * closeness(me, ties))) / this.pace
     const host = homeOf(this.env, userId)
+    // Both have to know it. It is never tried as well when the other way fails.
+    const knowsIroh = links && relaysOf(this.env).length > 0 && !!(await homeOf(this.env, ownerId).peerKey().catch(() => null))
     const until = this.now() + PREPARE_MS + stayMs + 10 * 60_000
     const there = await host.receive(id, ownerId, until, links).catch(() => null)
     if (!there) return null
+    const way = knowsIroh && there.knowsIroh ? ('iroh' as const) : undefined
     if (this.parted.has(userId) || !goes()) {
       await host.releaseRoom(id).catch(() => {})
       return null
     }
     const goal = wanted()
+    const line = links && { epoch: this.nextLine(), nonce: crypto.randomUUID(), up: { owner: false, host: false }, lostAt: null, ...(way && { way }) }
     const trip: Trip = {
       id,
       mascotId: me,
@@ -662,7 +679,7 @@ export class Mascot extends DurableObject<Env> {
       calledAt: null,
       endedAt: null,
       goalId: goal?.id ?? null,
-      ...(links && { line: { epoch: this.nextLine(), nonce: crypto.randomUUID(), up: { owner: false, host: false }, lostAt: null } }),
+      ...(line && { line }),
     }
     if (goal) this.thoughts.save({ ...goal, state: 'executing' })
     this.sql.exec('insert into trips values (?, ?, ?, ?)', trip.id, trip.state, this.now(), JSON.stringify(trip))
