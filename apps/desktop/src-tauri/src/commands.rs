@@ -1,10 +1,11 @@
 use anone_core::{Engine, Error, types::*};
 use anone_mind::{EventId, Store};
+use anone_voice::Manner;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, diary, diary::Diary, menu, newborn, stage, wardrobe::Wardrobe, windows, words};
+use crate::{App, Snapshot, diary, diary::Diary, manner, menu, newborn, stage, wardrobe::Wardrobe, windows, words};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -44,6 +45,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         get_offer,
         stop_offer,
         remove_offer,
+        manners,
+        set_manner,
         set_shares,
         cross_out,
         correct,
@@ -176,6 +179,17 @@ async fn stop_offer(handle: AppHandle) {
 #[tauri::command]
 async fn remove_offer(handle: AppHandle) -> Answer {
     if words::remove(&handle).await { Ok(()) } else { Err("INTERNAL".into()) }
+}
+
+/// The ways to talk that there are to choose from.
+#[tauri::command]
+async fn manners(handle: AppHandle) -> Vec<manner::Shown> {
+    manner::all(&handle)
+}
+
+#[tauri::command]
+async fn set_manner(handle: AppHandle, manner: Manner) -> Answer {
+    if manner::choose(&handle, manner) { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 /// Whether nobody has said yet if friends may be told.

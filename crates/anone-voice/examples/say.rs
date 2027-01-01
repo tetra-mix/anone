@@ -26,11 +26,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [FLAG, model] => serve(Path::new(model)),
-        [model] => show(Path::new(model), &[Manner::Lively, Manner::Gentle, Manner::Shy]),
-        [model, "lively"] => show(Path::new(model), &[Manner::Lively]),
-        [model, "gentle"] => show(Path::new(model), &[Manner::Gentle]),
-        [model, "shy"] => show(Path::new(model), &[Manner::Shy]),
+        [model] => show(Path::new(model), &Manner::ALL),
         ["get", id, folder] => get(id, folder.into()),
+        // As in the settings: "kansai".
+        [model, manner] => match serde_json::from_value(manner.into()) {
+            Ok(manner) => show(Path::new(model), &[manner]),
+            Err(_) => eprintln!("nobody talks like that"),
+        },
         _ => eprintln!("which model?"),
     }
 }

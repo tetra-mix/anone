@@ -43,6 +43,8 @@ pub trait Home: Send + Sync + 'static {
     fn errand(&self, errand: Option<Errand>);
     /// From 0 to 23, where the person is.
     fn hour(&self) -> u8;
+    /// How its person wants it to talk.
+    fn manner(&self) -> Manner;
     /// The diary has something new.
     fn changed(&self);
 }
@@ -171,8 +173,9 @@ impl<H: Home> All<H> {
         let (epoch, next) = self.home.memory(|store| Ok((store.epoch()?, talk.next(store, heard, now)?)))?;
         let next = next?;
         let (to, last, mut model) = (talk.with.mascot_name.clone(), talk.last.clone(), (self.voice)());
+        let manner = self.home.manner();
         let (drafts, next) = spawn_blocking(move || {
-            let scene = Scene { to: &to, is_owner: false, manner: Manner::Gentle, last: &last, seed: now as u32 };
+            let scene = Scene { to: &to, is_owner: false, manner, last: &last, seed: now as u32 };
             let known = next.known(&to);
             let spoken = say(&next.say(), &scene, &mut *model, &Ways::default(), &Stop::default());
             let set = set_phrase(&next.say(), &scene);
@@ -214,9 +217,9 @@ impl<H: Home> All<H> {
         let (now, owner) = (turn.at, state.me.name.clone());
         let knows = self.home.memory(|store| for_owner(store, &text, now)).unwrap_or_default();
         let mut model = (self.voice)();
-        let words = text.clone();
+        let (words, manner) = (text.clone(), self.home.manner());
         let said = spawn_blocking(move || {
-            let scene = Scene { to: &owner, is_owner: true, manner: Manner::Gentle, last: &[], seed: now as u32 };
+            let scene = Scene { to: &owner, is_owner: true, manner, last: &[], seed: now as u32 };
             answer(&words, &knows, feeling_of(&words), &scene, &mut *model, &Ways::default(), &Stop::default()).text
         });
         match said.await {

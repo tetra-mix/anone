@@ -9,6 +9,7 @@ import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
 import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
+import { Manners } from '../src/Manners.tsx'
 import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
 import drawings from './made/desktop.json'
 import front from './made/front.png'
@@ -128,6 +129,9 @@ function Gallery() {
           </Window>
           <Window title="ことばのモデル" height={430}>
             <Offers offers={offers} />
+          </Window>
+          <Window title="話し方を選ぶ" height={430}>
+            <Manners name={state.me.mascotName} />
           </Window>
           <Window title="はじめての日に聞く" height={200}>
             <MayShare name={state.me.mascotName} done={() => {}} />

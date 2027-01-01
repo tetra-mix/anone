@@ -322,6 +322,7 @@ pub fn for_owner(store: &Store, words: &str, now: i64) -> Result<Vec<Atom>, Erro
 mod tests {
     use super::*;
     use anone_mind::HOLD_MS;
+    use anone_voice::{Manner, Scene, set_phrase};
 
     const NOW: i64 = 100 * DAY_MS;
     const POPO: Uuid = Uuid::from_u128(1);
@@ -357,6 +358,21 @@ mod tests {
         assert!(matches!(talk.next(&store, Some("えっ、そうなの？"), NOW).unwrap(), Some(Next::Ask(_))));
         assert!(matches!(talk.next(&store, Some("ピアノを弾いたの"), NOW).unwrap(), Some(Next::React { .. })));
         assert!(talk.next(&store, None, NOW).unwrap().is_none(), "it has said enough");
+    }
+
+    #[test]
+    fn it_understands_the_others_in_every_manner() {
+        for manner in Manner::ALL {
+            for seed in 0..3 {
+                let scene = Scene { to: "ポポ", is_owner: false, manner, last: &[], seed };
+                let hello = set_phrase(&Say::Greet, &scene);
+                assert!(is_greeting(&hello), "{hello}");
+                let ask = set_phrase(&Say::Ask("好きな色"), &scene);
+                assert!(ask.ends_with('？') && kind_in(&ask) == Some("好きな色"), "{ask}");
+                let nothing = set_phrase(&Say::DontKnow, &scene);
+                assert!(!says_something(&nothing), "{nothing}");
+            }
+        }
     }
 
     #[test]

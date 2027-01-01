@@ -66,6 +66,40 @@ fn without_a_model_there_is_always_something_right_to_say() {
 }
 
 #[test]
+fn set_phrases_come_in_every_manner() {
+    let picture = atom("レンが青い絵を描いていた", Who::Owner, Feeling::Curious, FRIEND);
+    let tell = |manner| {
+        let scene = Scene { manner, ..to("ポポ", false, &[]) };
+        say(&Say::Tell(&picture), &scene, &mut NoModel, &Ways::default(), &Stop::default()).text
+    };
+    assert_eq!(
+        Manner::ALL.map(tell),
+        [
+            "レンが青い絵を描いてたよ。気になる",
+            "レンが青い絵を描いてたよ！気になる！",
+            "レンが青い絵を描いてた。気になる",
+            "レンが青い絵を描いてたよお。気になるなあ",
+            "レンが青い絵を描いてたぞ。気になるぞ",
+            "レンが青い絵を描いてたで。気になるわ",
+        ]
+    );
+    let dog = atom("好きな動物はいぬ", Who::Myself, Feeling::Calm, FRIEND);
+    let scene = Scene { manner: Manner::Kansai, ..to("ポポ", false, &[]) };
+    let line = say(&Say::Tell(&dog), &scene, &mut NoModel, &Ways::default(), &Stop::default());
+    assert_eq!(line.text, "好きな動物はいぬやで");
+}
+
+#[test]
+fn a_model_starts_from_plain_words_and_ends_in_the_manner() {
+    let atom = atom("レンが青い絵を描いていた", Who::Owner, Feeling::Calm, FRIEND);
+    let scene = Scene { manner: Manner::Kansai, ..to("ポポ", false, &[]) };
+    let mut model = ScriptedModel::new(&["レンが青い絵を描いてたよ", "レンがな、青い絵を描いてたで"]);
+    let line = say(&Say::Tell(&atom), &scene, &mut model, &Ways::default(), &Stop::default());
+    assert_eq!((line.text.as_str(), line.is_set), ("レンがな、青い絵を描いてたで", false));
+    assert!(model.asked[0].ends_with("もと: レンが青い絵を描いてたよ\n言いかえ:"), "{}", model.asked[0]);
+}
+
+#[test]
 fn only_words_that_pass_are_used() {
     let atom = atom("レンが青い絵を描いていた", Who::Owner, Feeling::Calm, FRIEND);
     let scene = to("ポポ", false, &[]);

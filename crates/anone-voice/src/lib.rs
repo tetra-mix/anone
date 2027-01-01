@@ -8,18 +8,21 @@ mod check;
 mod helper;
 #[cfg(feature = "llama")]
 mod llama;
+mod samples;
 mod say;
 mod serve;
 mod shelf;
+mod tone;
 mod wire;
 
 pub use check::Fault;
 pub use helper::{Helper, Line, Rank, Timing};
-pub use say::{Answer, Manner, Say, Scene, Spoken, Ways, answer, rehearse, say, set_phrase};
+pub use say::{Answer, Say, Scene, Spoken, Ways, answer, rehearse, say, set_phrase};
 #[cfg(feature = "llama")]
 pub use serve::serve;
 pub use serve::{Engine, serve_with};
 pub use shelf::{FetchError, OFFERS, Offer, Shelf};
+pub use tone::Manner;
 pub use wire::Ask;
 
 /// What the app is started with to be the process of the model. The file of the model comes after it.
