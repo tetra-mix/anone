@@ -9,7 +9,7 @@ pub use watch::Look;
 use crate::{
     Event, Frame, SIZE,
     marks::Mark,
-    overlay::{HEAD, HEAD_TOP, LOW_ROWS, Painter, SPEECH_ROWS, SPEECH_TOP, Style, Words},
+    overlay::{HEAD, HEAD_TOP, Painter, SPEECH_TOP, Style, Words},
     speech::Speech,
     trip::Roams,
     window::Window,
@@ -528,18 +528,17 @@ impl Stage {
     }
 
     /// An answer to the person comes before what the mascots say to each other.
-    fn words(&mut self, is_high: bool) -> Option<Words> {
+    fn words(&mut self) -> Option<Words> {
         if let Some((_, words)) = self.signs_of_look() {
             return Some(words);
         }
-        let rows = if is_high { LOW_ROWS } else { SPEECH_ROWS };
-        if let Some((place, text, to_person)) = self.speech.tick(&self.scene, &self.painter, rows, Instant::now()) {
-            return Some(Words { place, text: text.into(), to_person });
+        if let Some((place, bubble, to_person)) = self.speech.tick(&self.scene, &self.painter, Instant::now()) {
+            return Some(Words { place, bubble: bubble.clone(), to_person });
         }
         #[cfg(feature = "ambit")]
         if let Some((place, line)) = self.artist.line() {
-            let text = self.painter.bubbles(&line, SPEECH_ROWS).swap_remove(0);
-            return Some(Words { place, text, to_person: false });
+            let bubble = self.painter.bubbles(&line).swap_remove(0);
+            return Some(Words { place, bubble, to_person: false });
         }
         None
     }
@@ -552,7 +551,7 @@ impl Stage {
                 tales: Vec::new(),
                 ..self.scene.clone()
             },
-            words: self.words(is_high),
+            words: self.words(),
             #[cfg(feature = "ambit")]
             marks: self.artist.marks(),
             #[cfg(not(feature = "ambit"))]
