@@ -2,7 +2,7 @@
 
 mod relay;
 
-use anone_peer::{Dial, Link, Ways, answer, offer};
+use anone_peer::{Dial, Ice, Link, Ways, answer, offer};
 use relay::{Relay, WORD, own_address};
 use std::time::Duration;
 use tokio::time::{Instant, timeout};
@@ -140,4 +140,23 @@ async fn with_only_the_relay_nothing_is_sent_from_here() {
     })
     .await;
     assert!(heard > 0);
+}
+
+/// With credentials as `generate-ice-servers` of Cloudflare hands them out, in `ANONE_TURN`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the network and a relay of Cloudflare"]
+async fn the_relay_of_cloudflare_works() {
+    let all: serde_json::Value = serde_json::from_str(&std::env::var("ANONE_TURN").unwrap()).unwrap();
+    let text = |value: &serde_json::Value| value.as_str().map(Into::into);
+    let ice = |one: &serde_json::Value| Ice {
+        urls: one["urls"].as_array().unwrap().iter().filter_map(text).collect(),
+        username: text(&one["username"]),
+        credential: text(&one["credential"]),
+    };
+    let ways = |relay_only| Ways { ice: all["iceServers"].as_array().unwrap().iter().map(ice).collect(), relay_only };
+    for (ours, theirs) in [(true, true), (true, false), (false, true), (false, false)] {
+        let began = Instant::now();
+        talk(open(dial_by([ways(ours), ways(theirs)], |sdp| sdp).await).await).await;
+        println!("relay only {ours} {theirs}: {:?}", began.elapsed());
+    }
 }
