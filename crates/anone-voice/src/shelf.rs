@@ -88,19 +88,6 @@ pub const OFFERS: &[Offer] = &[
     },
 ];
 
-/// Not for words: it tells what can be seen on a picture, for `anone_sense::Clip`.
-pub const PICTURES: Offer = Offer {
-    id: "clip-vit-b32-vision-q8",
-    name: "CLIP ViT-B/32",
-    made_by: "OpenAI",
-    terms: "MIT License",
-    terms_page: "https://github.com/openai/CLIP/blob/main/LICENSE",
-    bytes: 89_117_001,
-    sha256: "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299",
-    url: "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx",
-    replies: false,
-};
-
 /// Not for words, but to tell what a text means, so that a mascot also remembers what is said in other words. How sure it has to be
 /// is in `anone-mind`, and only right for this one.
 pub const READER: Offer = Offer {
@@ -139,13 +126,19 @@ impl Shelf {
     }
 
     fn file(&self, offer: &Offer) -> PathBuf {
-        let ending = if offer.url.ends_with(".onnx") { "onnx" } else { "gguf" };
-        self.folder.join(format!("{}.{ending}", offer.id))
+        self.folder.join(format!("{}.gguf", offer.id))
     }
 
     /// A download that is not complete, or not checked yet.
     fn part(&self, offer: &Offer) -> PathBuf {
         self.folder.join(format!("{}.part", offer.id))
+    }
+
+    /// Takes away what an older version has put here and nobody uses any more.
+    pub async fn tidy(&self) {
+        for name in ["clip-vit-b32-vision-q8.onnx", "clip-vit-b32-vision-q8.part"] {
+            let _ = fs::remove_file(self.folder.join(name)).await;
+        }
     }
 
     /// Whether it is here, without a look at what is in there.

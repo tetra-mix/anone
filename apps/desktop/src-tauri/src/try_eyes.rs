@@ -2,13 +2,13 @@
 //! it is not locked, and that no password is typed. So no release has them.
 
 use anone_sense::{
-    App, Clear, Eyes, Frame, Now, Picture, Refusal, WindowRef,
+    App, Clear, Eyes, Frame, Now, Refusal, WindowRef,
     fake::FakeNode,
     tree::{Node, Role},
 };
 use x11rb::{
     connection::Connection,
-    protocol::xproto::{AtomEnum, ConnectionExt, ImageFormat, MapState},
+    protocol::xproto::{AtomEnum, ConnectionExt, MapState},
     rust_connection::RustConnection,
 };
 
@@ -84,17 +84,5 @@ impl Eyes for X11 {
         let text = std::env::var("ANONE_TEXT").ok().and_then(|file| std::fs::read_to_string(file).ok());
         let lines = text.iter().flat_map(|text| text.lines());
         Ok(Box::new(FakeNode::group(lines.map(|line| FakeNode::new(Role::Text, line)).collect())))
-    }
-
-    fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal> {
-        let window = clear.window().id as u32;
-        let picture = || {
-            let size = self.connection.get_geometry(window).ok()?.reply().ok()?;
-            let (width, height) = (size.width, size.height);
-            let image = self.connection.get_image(ImageFormat::Z_PIXMAP, window, 0, 0, width, height, !0).ok()?;
-            let data = image.reply().ok()?.data;
-            Picture::new(width.into(), height.into(), usize::from(width) * 4, &data, [2, 1, 0])
-        };
-        picture().ok_or(Refusal::Unreadable)
     }
 }

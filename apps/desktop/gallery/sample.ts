@@ -157,12 +157,10 @@ export const manners: Manner[] = [
 ]
 
 export const reader: Offer = { ...offer, id: 'reader', name: '意味のわかるモデル', bytes: 77_000_000, job: 'meanings' }
-export const pictures: Offer = { ...offer, id: 'pictures', name: '絵を見分けるモデル', bytes: 89_000_000, job: 'pictures' }
 
 export const watching: Watching = {
   possible: true,
   mayRead: true,
-  maySee: true,
   on: true,
   apps: [
     { id: 'jp.co.celsys.CLIPSTUDIOPAINT', name: 'CLIP STUDIO PAINT', allowed: true, typed: false },

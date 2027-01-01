@@ -148,8 +148,8 @@ export interface Offer {
   terms: string
   termsPage: string
   bytes: number
-  /** To find the words, to tell what a text means, or what is on a picture. */
-  job: 'words' | 'meanings' | 'pictures'
+  /** To find the words, or to tell what a text means. */
+  job: 'words' | 'meanings'
   inUse: boolean
   /** The bytes that are here, while it is coming. */
   getting: number | null
@@ -191,8 +191,6 @@ export interface Watching {
   possible: boolean
   /** The system lets the app read what is in windows. */
   mayRead: boolean
-  /** The system lets the app take pictures of windows. */
-  maySee: boolean
   on: boolean
   /** Those that are allowed, and those that have a window open and could be. */
   apps: { id: string; name: string; allowed: boolean; /** It may also read what the person has typed there. */ typed: boolean }[]

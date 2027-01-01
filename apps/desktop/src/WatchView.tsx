@@ -20,10 +20,9 @@ export function WatchView({ name }: { name: string }) {
 }
 
 export function Watch({ name, watching, offers }: { name: string; watching: Watching; offers: Offer[] }) {
-  const { possible, mayRead, maySee, on, apps } = watching
+  const { possible, mayRead, on, apps } = watching
   const allowed = apps.filter((app) => app.allowed)
   const reader = offers.find((offer) => offer.job === 'meanings')
-  const pictures = offers.find((offer) => offer.job === 'pictures')
   const isBusy = offers.some((offer) => offer.getting !== null)
   if (!possible) return <Card>このPCでは使用できません。</Card>
   return (
@@ -70,18 +69,6 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
               </Rows>
             </>
           )}
-          {pictures && (
-            <>
-              <h3 className="px-1 pt-2 font-medium">画像を見分ける</h3>
-              <p className="px-1 text-[13px] text-sub">{pictures.inUse ? 'イラストや動画に、何が写っているかが分かります。' : 'インストールすると、イラストや動画に何が写っているかも分かるようになります。'}</p>
-              {pictures.inUse && !maySee && (
-                <Problem text="画像を見分けるには、Macの「システム設定」→「プライバシーとセキュリティ」→「画面収録とシステムオーディオ録音」でanoneをオンにし、anoneを開き直してください。" />
-              )}
-              <Rows>
-                <OfferRow offer={pictures} get="インストール" primary={false} waits={isBusy} />
-              </Rows>
-            </>
-          )}
         </>
       )}
       {/* Also before it is on, so that one knows all of it before. */}
@@ -89,7 +76,7 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
       <ul className="list-disc space-y-1.5 pr-1 pl-6 text-[13px] text-sub">
         <li>見るのは、許可したアプリだけです。約10分おきに見ます。</li>
         <li>見る2秒前に、ウィンドウのふちが光ります。その間に{name}をクリックすると、見るのをやめます。</li>
-        <li>読み取った文字や画像は、このPCの中だけで使い、すぐに消します。</li>
+        <li>読み取った文字は、このPCの中だけで使い、すぐに消します。</li>
         <li>日記に残るのは「旅行のことを見ていたみたいだった」のような一言だけで、いつでも消せます。</li>
         <li>推測したことは、友達に話しません。タイトルから分かった作品名や曲名は、日記で「友達に話さない」を選ばなければ、話すことがあります。</li>
         <li>お金や健康など、人に知られたくない内容だと判断したときは、何も残しません。</li>

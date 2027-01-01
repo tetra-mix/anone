@@ -9,7 +9,6 @@ publish.workspace = true
 anone-mind = { path = "../anone-mind" }
 anone-sense = { path = "../anone-sense" }
 anone-voice = { path = "../anone-voice" }
-png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

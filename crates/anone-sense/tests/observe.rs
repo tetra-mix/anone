@@ -1,10 +1,7 @@
-use anone_mind::{
-    HOLD_MS, Share, Store,
-    sight::{Motif, Topic},
-};
+use anone_mind::{HOLD_MS, Share, Store, sight::Topic};
 use anone_sense::{
-    About, App, Found, Judge, Observer, Permits, Refusal, Stage, Wits,
-    fake::{Asked, FakeEyes, FakeJudge, FakeNode, FakeReader, Scene},
+    About, App, Found, Observer, Permits, Refusal, Stage,
+    fake::{Asked, FakeEyes, FakeNode, FakeReader, Scene},
     tree::Role,
 };
 use std::{
@@ -19,7 +16,7 @@ fn painting() -> Scene {
     Scene::new("org.kde.krita", "Krita", "青い海.kra - Krita")
 }
 
-/// Nothing in its title says what it is, and there is little to read, so a picture of it is looked at too.
+/// Nothing in its title says what it is, and there is nothing to read.
 fn page() -> Scene {
     Scene::new("com.google.Chrome", "Google Chrome", "どこかの頁 - Google Chrome")
 }
@@ -39,10 +36,6 @@ fn ready(scene: &Scene, permits: &Permits) -> (Observer, Instant) {
     (observer, now + 2 * SECOND)
 }
 
-fn wits<'a>(reader: &'a mut FakeReader, judge: &'a mut FakeJudge) -> Wits<'a> {
-    Wits { reader: Some(reader), judge: Some(judge as &mut dyn Judge) }
-}
-
 type Outcome = Option<Result<Option<Found>, Refusal>>;
 
 fn fact(outcome: Outcome) -> String {
@@ -58,11 +51,11 @@ fn sees_one_thing() {
     let scene = painting();
     let (mut observer, now) = ready(&scene, &allow(&scene));
     let mut eyes = FakeEyes::new(scene);
-    let answer = observer.job(now).unwrap().run(&mut eyes, Wits::default());
+    let answer = observer.job(now).unwrap().run(&mut eyes, None);
     assert_eq!(fact(observer.take(answer)), "レンが「青い海」の絵を描いていた");
     assert_eq!(observer.stage(), Stage::Idle);
     // The title was enough.
-    assert!(!eyes.asked.contains(&Asked::Content) && !eyes.asked.contains(&Asked::Picture));
+    assert!(!eyes.asked.contains(&Asked::Content));
 }
 
 #[test]
@@ -102,7 +95,7 @@ fn stops_at_every_stage() {
         assert!(observer.job(now + MINUTE).is_none());
         if let Some(job) = job {
             let mut eyes = FakeEyes::new(scene.clone());
-            assert!(observer.take(job.run(&mut eyes, Wits::default())).is_none());
+            assert!(observer.take(job.run(&mut eyes, None)).is_none());
             assert_eq!(eyes.asked, [Asked::Now], "it reads nothing once it is stopped");
         }
     }
@@ -113,17 +106,17 @@ fn an_answer_that_comes_after_a_stop_is_lost() {
     let scene = painting();
     let permits = allow(&scene);
     let (mut observer, now) = ready(&scene, &permits);
-    let late = observer.job(now).unwrap().run(&mut FakeEyes::new(scene.clone()), Wits::default());
+    let late = observer.job(now).unwrap().run(&mut FakeEyes::new(scene.clone()), None);
     observer.stop();
     // Even while it looks again.
     observer.begin(&scene.window(), now).unwrap();
     observer.arrived(now);
     let job = observer.job(now + 2 * SECOND).unwrap();
     assert!(observer.take(late).is_none());
-    assert!(has_found(&observer.take(job.run(&mut FakeEyes::new(scene.clone()), Wits::default()))));
+    assert!(has_found(&observer.take(job.run(&mut FakeEyes::new(scene.clone()), None))));
 
     let (mut observer, now) = ready(&scene, &permits);
-    let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene.clone()), Wits::default());
+    let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene.clone()), None);
     permits.take_back(&scene.window().app.id);
     permits.allow(&scene.window().app).unwrap();
     assert!(matches!(observer.take(answer), Some(Err(Refusal::NotAllowed))));
@@ -155,9 +148,7 @@ fn nothing_is_left_when_something_changes_on_the_way() {
         ("password", |scene, _, _| scene.now.types_secret = Some(true)),
         ("maybe password", |scene, _, _| scene.now.types_secret = None),
     ];
-    for (scene, about) in
-        [(painting(), About::Nothing), (page(), About::Nothing), (long_page(), About::Topic(Topic::Travel))]
-    {
+    for (scene, about) in [(painting(), About::Nothing), (long_page(), About::Topic(Topic::Travel))] {
         let run = |change: Option<(usize, Change)>| {
             let permits = allow(&scene);
             let (observer, now) = ready(&scene, &permits);
@@ -171,7 +162,7 @@ fn nothing_is_left_when_something_changes_on_the_way() {
                     change(scene, &permits, &held);
                 }
             });
-            let answer = job.run(&mut eyes, wits(&mut FakeReader::new(about), &mut FakeJudge::new(Motif::Cat)));
+            let answer = job.run(&mut eyes, Some(&mut FakeReader::new(about)));
             (observer.lock().unwrap().take(answer), eyes.asked)
         };
         let (outcome, asked) = run(None);
@@ -211,11 +202,10 @@ fn leaves_private_windows_alone() {
         let scene = Scene { title: title.map(Into::into), ..page() };
         let (mut observer, now) = ready(&scene, &allow(&scene));
         let mut eyes = FakeEyes::new(scene);
-        let (mut reader, mut judge) = (FakeReader::new(About::Nothing), FakeJudge::new(Motif::Cat));
-        let answer = observer.job(now).unwrap().run(&mut eyes, wits(&mut reader, &mut judge));
+        let mut reader = FakeReader::new(About::Nothing);
+        let answer = observer.job(now).unwrap().run(&mut eyes, Some(&mut reader));
         assert!(matches!(observer.take(answer), Some(Err(Refusal::PrivateWindow))));
-        assert!(!eyes.asked.contains(&Asked::Content) && !eyes.asked.contains(&Asked::Picture));
-        assert!(reader.read.is_empty() && judge.seen == 0);
+        assert!(!eyes.asked.contains(&Asked::Content) && reader.read.is_empty());
     }
 }
 
@@ -230,7 +220,7 @@ fn does_not_see_the_same_twice() {
             observer.arrived(now);
             now += 2 * SECOND;
         }
-        let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), Wits::default());
+        let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), None);
         has_found(&observer.take(answer))
     };
     assert!(look("青い海.kra - Krita"));
@@ -296,33 +286,30 @@ fn turns_away_when_someone_comes_or_the_person_goes_elsewhere() {
     assert!(observer.is_curious(now + 3 * MINUTE).is_none(), "the person has stopped it");
 }
 
-/// What it says with a reader that always makes the same of a text, and a judge that always sees a cat. And what they got.
-fn with_a_cat(scene: Scene, about: About) -> (Option<String>, Vec<String>, usize) {
+/// What it says with a reader that always makes the same of a text. And what that got to read.
+fn read_by(scene: Scene, about: About) -> (Option<String>, Vec<String>) {
     let (mut observer, now) = ready(&scene, &allow(&scene));
-    let (mut reader, mut judge) = (FakeReader::new(about), FakeJudge::new(Motif::Cat));
-    let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), wits(&mut reader, &mut judge));
+    let mut reader = FakeReader::new(about);
+    let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), Some(&mut reader));
     let found = observer.take(answer).unwrap().unwrap();
-    (found.and_then(|found| found.event("レン", 0)).map(|event| event.fact), reader.read, judge.seen)
+    (found.and_then(|found| found.event("レン", 0)).map(|event| event.fact), reader.read)
 }
 
 #[test]
-fn takes_a_picture_only_if_the_rest_leaves_something_open() {
+fn says_no_more_than_the_title_where_the_rest_says_nothing() {
     let chrome = |title| Scene::new("com.google.Chrome", "Google Chrome", title);
-    let krita = |title| Scene::new("org.kde.krita", "Krita", title);
-    for (scene, fact, pictures) in [
+    for (scene, fact, reads) in [
         (painting(), Some("レンが「青い海」の絵を描いていた"), 0),
-        (krita("無題 - Krita"), Some("レンが猫の絵を描いていたみたいだった"), 1),
-        (page(), Some("レンの画面に猫が映っていたみたいだった"), 1),
+        (Scene::new("org.kde.krita", "Krita", "無題 - Krita"), Some("レンが絵を描いていた"), 1),
+        (page(), None, 1),
         // What the title is about is nobody's business.
         (chrome("病院の選び方 - YouTube - Google Chrome"), Some("レンが動画を見ていた"), 0),
         (chrome("病院の選び方 - Google Chrome"), None, 0),
-        (chrome("猫 - Google 検索 - Google Chrome"), Some("レンが調べものをしていた"), 0),
-        // The system does not let it see anything.
-        (Scene { can_be_seen: false, ..krita("無題 - Krita") }, Some("レンが絵を描いていた"), 0),
+        (chrome("猫 - Google 検索 - Google Chrome"), Some("レンが調べものをしていた"), 1),
     ] {
         let title = scene.title.clone();
-        let (said, _, seen) = with_a_cat(scene, About::Nothing);
-        assert_eq!((said, seen), (fact.map(Into::into), pictures), "{title:?}");
+        let (said, read) = read_by(scene, About::Nothing);
+        assert_eq!((said, read.len()), (fact.map(Into::into), reads), "{title:?}");
     }
 }
 
@@ -335,18 +322,15 @@ fn long_page() -> Scene {
 #[test]
 fn says_what_a_page_is_about() {
     let travel = About::Topic(Topic::Travel);
-    let (said, read, pictures) = with_a_cat(long_page(), travel);
+    let (said, read) = read_by(long_page(), travel);
     assert_eq!(said.unwrap(), "レンが旅行のことを見ていたみたいだった");
     assert!(read.len() == 1 && read[0].contains("温泉の宿"));
-    assert_eq!(pictures, 0);
-    // Where there is a lot to read, a picture of it says nothing more. And what is nobody's business stays so.
+    // What is nobody's business stays so.
     for about in [About::Nothing, About::Private] {
-        assert_eq!(with_a_cat(long_page(), about).0, None);
-        assert_eq!(with_a_cat(long_page(), about).2, 0);
+        assert_eq!(read_by(long_page(), about).0, None);
     }
-    assert_eq!(with_a_cat(page(), About::Private), (None, vec![String::new()], 0));
     // A name says more.
-    let (said, read, _) = with_a_cat(Scene { title: painting().title, ..painting() }, travel);
+    let (said, read) = read_by(painting(), travel);
     assert_eq!((said.unwrap().as_str(), read.len()), ("レンが「青い海」の絵を描いていた", 0));
 }
 
@@ -361,8 +345,8 @@ fn asks_again_if_the_app_was_not_ready_yet() {
             scene.content = content.clone();
         }
     });
-    let (mut reader, mut judge) = (FakeReader::new(About::Topic(Topic::Travel)), FakeJudge::default());
-    let answer = observer.job(now).unwrap().run(&mut eyes, wits(&mut reader, &mut judge));
+    let mut reader = FakeReader::new(About::Topic(Topic::Travel));
+    let answer = observer.job(now).unwrap().run(&mut eyes, Some(&mut reader));
     assert!(has_found(&observer.take(answer)));
     assert_eq!(eyes.asked.iter().filter(|asked| **asked == Asked::Content).count(), 2);
     assert!(reader.read.len() == 1 && !reader.read[0].is_empty());
@@ -383,8 +367,7 @@ fn reads_what_is_typed_only_where_the_person_says_so() {
     let read = || {
         let (mut observer, now) = ready(&scene, &permits);
         let mut reader = FakeReader::new(About::Topic(Topic::Travel));
-        let wits = Wits { reader: Some(&mut reader), judge: None };
-        let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene.clone()), wits);
+        let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene.clone()), Some(&mut reader));
         assert_eq!(fact(observer.take(answer)), "レンが旅行の文章を書いていたみたいだった");
         reader.read.remove(0)
     };
@@ -409,8 +392,7 @@ fn what_it_only_guessed_is_never_told() {
     let mut store = Store::in_memory().unwrap();
     let mut remember = |scene: Scene, about| {
         let (mut observer, now) = ready(&scene, &allow(&scene));
-        let (mut reader, mut judge) = (FakeReader::new(about), FakeJudge::new(Motif::Cat));
-        let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), wits(&mut reader, &mut judge));
+        let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), Some(&mut FakeReader::new(about)));
         let found = observer.take(answer).unwrap().unwrap().unwrap();
         let id = found.remember(&mut store, "レン", 0).unwrap().unwrap();
         let entry = store.entry(id).unwrap().unwrap();
@@ -418,8 +400,6 @@ fn what_it_only_guessed_is_never_told() {
     };
     let held = Share::Held { left_ms: HOLD_MS };
     assert_eq!(remember(painting(), About::Nothing), ("レンが「青い海」の絵を描いていた".into(), held));
-    let cat = "レンの画面に猫が映っていたみたいだった";
-    assert_eq!(remember(page(), About::Nothing), (cat.into(), Share::Private));
     let travel = "レンが旅行のことを見ていたみたいだった";
     assert_eq!(remember(long_page(), About::Topic(Topic::Travel)), (travel.into(), Share::Private));
 }
