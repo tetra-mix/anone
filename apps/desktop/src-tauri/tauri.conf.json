@@ -18,7 +18,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFBQzZGMDYzMzA2RDRFNEUKUldST1RtMHdZL0RHcXVNeFRBWm50SWl5YTUrc2RjeDlMd3ZjY2xEckxxdU5pZ3B5U2hEMmJHMHQK",
       "endpoints": ["https://github.com/tetra-mix/anone/releases/latest/download/latest.json"]
     }
   },
