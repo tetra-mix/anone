@@ -1,5 +1,5 @@
 //! How a mascot puts what it has to say. What that is has been decided before, and a set phrase for it is always there. A small model
-//! on this PC may find nicer words, which count only if they pass every check. The design is in `docs/design/v2/04-voice.md`.
+//! on this PC may find nicer words, which count only if they pass every check. The design is in `docs/design/04-voice.md`.
 //!
 //! The model runs in a process of its own, so that it can fall over without taking the mascots along, and so that the memory comes
 //! back when nobody talks. The app starts itself again with `--voice` and the file, and calls [`serve`] in there.

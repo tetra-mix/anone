@@ -76,4 +76,4 @@ cargo run --release -p anone-eval --features llama -- judge --model judge.gguf r
 
 ## 7. 結果
 
-[results.md](results.md) に、測った値、測っていないもの、失敗の例を分けて書いた。
+[実験の記録](../experiments.md)に、測った値、測っていないもの、失敗の例を分けて書いた。
