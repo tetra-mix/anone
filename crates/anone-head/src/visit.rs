@@ -190,8 +190,8 @@ async fn guest<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard
                 }
                 continue;
             }
-            Message::Present => {
-                take(all, &talk.with, visit).await;
+            Message::Present { things } => {
+                take(all, &things, &talk.with, visit).await;
                 continue;
             }
             Message::Leave { .. } => return,
@@ -211,10 +211,10 @@ async fn guest<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard
     }
 }
 
-/// It may take something to wear home, and does if it would like to have something.
-async fn take<H: Home>(all: &All<H>, with: &Partner, visit: Uuid) {
+/// It may take one of these home, and does if it would like to have any.
+async fn take<H: Home>(all: &All<H>, offered: &[String], with: &Partner, visit: Uuid) {
     let got = all.home.memory(|store| {
-        let Some(thing) = store.wants_from_friend(unix_now())? else { return Ok(None) };
+        let Some(thing) = store.takes(offered, unix_now())? else { return Ok(None) };
         store.get_thing(thing, &given(Kind::Got, thing, with, visit))?;
         Ok(Some(thing))
     });
@@ -257,7 +257,8 @@ async fn host<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard:
             return;
         }
         if is_new && talked == 0 {
-            talk.may_take = all.engine.tell(visit, Tell::Present).await.is_ok();
+            let spares = all.home.memory(|store| store.spares()).unwrap_or_default();
+            talk.may_take = !spares.is_empty() && all.engine.tell(visit, Tell::Present(spares)).await.is_ok();
         }
         wait(all, &mut heard, visit, all.pace.pauses, &mut talk).await;
     }
@@ -274,7 +275,9 @@ async fn wait<H: Home>(all: &All<H>, heard: &mut Receiver<Heard>, visit: Uuid, l
             Message::Say { words, reply_to } => drop(shows(all, talk, id, &words, reply_to, visit).await),
             // Once, and only what it was asked to.
             Message::Took { thing } if std::mem::take(&mut talk.may_take) => {
-                if let Some(thing) = Thing::gift(&thing) {
+                if let Some(thing) = Thing::gift(&thing)
+                    && all.home.memory(|store| store.gives(thing)) == Some(true)
+                {
                     all.remember(&given(Kind::Gave, thing, &talk.with, visit), None);
                 }
             }

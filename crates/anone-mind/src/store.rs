@@ -69,6 +69,8 @@ const SHAPES: &[&str] = &["
     "create table orders (id text primary key, arrives integer not null) without rowid;
     insert or ignore into things select id, 0, null, 0 from (select 'book' as id union select 'magnifier')
         where exists (select 1 from events);",
+    // What it has for its friends.
+    "create table spares (id text primary key) without rowid;",
 ];
 
 #[derive(Debug, thiserror::Error)]

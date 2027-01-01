@@ -112,8 +112,10 @@ fn a_clock_that_is_put_back_does_not_stop_it() {
 fn each_of_them_has_its_time() {
     let mut store = newborn("絵");
     assert!(store.finds(BORN + DAY).unwrap());
-    assert_eq!(store.wants_from_friend(BORN + 2 * DAY).unwrap(), None);
-    assert_eq!(store.wants_from_friend(BORN + 3 * DAY).unwrap().unwrap().id, "scarf");
+    let offered = ["sprout", "ufo", "book", "scarf"].map(String::from);
+    assert_eq!(store.takes(&offered, BORN + 2 * DAY).unwrap(), None);
+    assert_eq!(store.takes(&offered, BORN + 3 * DAY).unwrap().unwrap().id, "scarf");
+    assert_eq!(store.takes(&offered[..2], BORN + 3 * DAY).unwrap(), None, "nobody gives that");
 }
 
 #[test]
@@ -161,4 +163,34 @@ fn it_is_new_until_its_person_has_looked_at_it() {
     store.has_seen_thing("sprout").unwrap();
     store.told_of_thing("sprout").unwrap();
     assert!(!store.things().unwrap()["sprout"].is_new);
+}
+
+#[test]
+fn it_puts_something_by_for_its_friends() {
+    let mut store = newborn("絵");
+    let friend = Uuid::from_u128(1);
+    let met = Event { peer: Some(friend), who: Who::Mascot(friend), ..about(BORN, Source::Did, &["友達"]) };
+    store.remember(&met, &met.fact, None).unwrap();
+    let mut days = (1..).map(|day| BORN + day * DAY);
+    let mut buys = |store: &mut Store| {
+        for now in days.by_ref().take(10) {
+            store.earns(20, now).unwrap();
+            if store.browses(now).unwrap() {
+                return store.unpacks(now + 4 * HOUR).unwrap().map(|thing| thing.id);
+            }
+        }
+        panic!("it buys nothing")
+    };
+    let spares = |store: &Store| store.spares().unwrap().iter().map(|thing| thing.id).collect::<Vec<_>>();
+
+    assert_eq!(buys(&mut store), None, "that is not for itself");
+    assert_eq!(spares(&store), ["scarf"]);
+    assert!(store.things().unwrap().is_empty());
+    assert_eq!((buys(&mut store), buys(&mut store)), (Some(BOOK), Some(MAGNIFIER)));
+    assert_eq!([buys(&mut store), buys(&mut store), buys(&mut store)], [None; 3]);
+    assert_eq!(spares(&store), ["scarf", "party-hat", BOOK, MAGNIFIER], "one of each, and of its own only what it has");
+
+    let scarf = Thing::gift("scarf").unwrap();
+    assert!(store.gives(scarf).unwrap());
+    assert!(!store.gives(scarf).unwrap(), "it had only one");
 }

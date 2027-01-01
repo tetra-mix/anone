@@ -25,8 +25,8 @@ const APART_MS: i64 = 12 * HOUR_MS;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Way {
-    /// A friend gives it when it is their guest.
-    Friend,
+    /// Only a friend gives it. It buys that for its friends, and never for itself.
+    Friend { price: u64 },
     /// It lies there on a walk.
     Walk,
     /// It buys that. Something to wear only once any of these topics has come up again and again.
@@ -58,8 +58,8 @@ pub const MAGNIFIER: &str = "magnifier";
 /// the computer are there from the first day.
 pub const THINGS: &[Thing] = &[
     to_wear("sprout", "ふたば", Way::Walk),
-    to_wear("scarf", "マフラー", Way::Friend),
-    to_wear("party-hat", "とんがりぼうし", Way::Friend),
+    to_wear("scarf", "マフラー", Way::Friend { price: 20 }),
+    to_wear("party-hat", "とんがりぼうし", Way::Friend { price: 20 }),
     to_wear("flower-crown", "はなかんむり", Way::Shop { price: 40, likes: &["花", "春"] }),
     to_wear("santa-hat", "サンタぼうし", Way::Shop { price: 40, likes: &["冬"] }),
     to_wear("soft-headphones", "ヘッドホン", Way::Shop { price: 60, likes: &["音楽"] }),
@@ -80,7 +80,7 @@ pub struct Has {
 impl Thing {
     /// What a friend may give.
     pub fn gift(id: &str) -> Option<&'static Self> {
-        THINGS.iter().find(|thing| thing.id == id && thing.way == Way::Friend)
+        THINGS.iter().find(|thing| thing.id == id && thing.way != Way::Walk)
     }
 
     /// How it came by it, if that took nobody else.
@@ -110,16 +110,28 @@ impl Store {
         Ok(())
     }
 
-    /// What it takes from a friend now. None: it has all that they give, or got something only lately.
-    pub fn wants_from_friend(&self, now: i64) -> Result<Option<&'static Thing>, Error> {
-        self.next(now, |way| *way == Way::Friend)
+    /// What it takes of what a friend has for it. None: it has all of that, or got something only lately.
+    pub fn takes(&self, offered: &[String], now: i64) -> Result<Option<&'static Thing>, Error> {
+        self.next(now, |thing| Thing::gift(thing.id).is_some() && offered.iter().any(|id| id == thing.id))
+    }
+
+    /// What it has for its friends.
+    pub fn spares(&self) -> Result<Vec<&'static Thing>, Error> {
+        let mut query = self.sql.prepare_cached("select id from spares")?;
+        let ids: Vec<String> = query.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+        Ok(THINGS.iter().filter(|thing| ids.iter().any(|id| id == thing.id)).collect())
+    }
+
+    /// It has given that to a friend. False if it did not have any to give.
+    pub fn gives(&mut self, thing: &Thing) -> Result<bool, Error> {
+        Ok(self.sql.execute("delete from spares where id = ?", [thing.id])? > 0)
     }
 
     /// Whether there is something to be found out there.
     pub fn could_find(&self, now: i64) -> Result<bool, Error> {
         let first: Option<i64> = self.sql.query_row("select min(at) from events", [], |row| row.get(0))?;
         let has_settled = first.is_some_and(|first| now - first >= SETTLES_MS);
-        Ok(has_settled && self.next(now, |way| *way == Way::Walk)?.is_some())
+        Ok(has_settled && self.next(now, |thing| thing.way == Way::Walk)?.is_some())
     }
 
     /// It is back from a walk. True if it has found something.
@@ -127,7 +139,7 @@ impl Store {
         if !self.could_find(now)? {
             return Ok(false);
         }
-        let Some(thing) = self.next(now, |way| *way == Way::Walk)? else { return Ok(false) };
+        let Some(thing) = self.next(now, |thing| thing.way == Way::Walk)? else { return Ok(false) };
         let event = thing.event(format!("おさんぽで{}を見つけた", thing.name), None, now, vec![]);
         self.get_thing(thing, &event)?;
         Ok(true)
@@ -152,7 +164,7 @@ impl Store {
         if self.ordered()?.is_some() {
             return Ok(false);
         }
-        let Some((thing, price, _)) = self.wishes()? else { return Ok(false) };
+        let Some((thing, price)) = self.wishes()? else { return Ok(false) };
         let points = self.get("points")?;
         if points < price {
             return Ok(false);
@@ -164,7 +176,7 @@ impl Store {
         Ok(true)
     }
 
-    /// What it has bought is here, if it is time.
+    /// What it has bought is here, if it is time. None for what it does not keep: that is for a friend, and nobody needs to know.
     pub fn unpacks(&mut self, now: i64) -> Result<Option<&'static Thing>, Error> {
         let Some((id, arrives)) = self.ordered()? else { return Ok(None) };
         // See above about the clock.
@@ -173,6 +185,10 @@ impl Store {
         }
         self.sql.execute("delete from orders where id = ?", [&id])?;
         let Some(thing) = THINGS.iter().find(|thing| thing.id == id) else { return Ok(None) };
+        if matches!(thing.way, Way::Friend { .. }) || self.things()?.contains_key(thing.id) {
+            self.sql.execute("insert or ignore into spares values (?)", [thing.id])?;
+            return Ok(None);
+        }
         // Only for its person if any of that is.
         let why = self.reason(&thing.way)?;
         let (fact, topic, because) = match why {
@@ -188,21 +204,37 @@ impl Store {
         Ok(query.query_row([], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
     }
 
-    /// What it would like to have most: what goes with something that it cannot stop thinking about, and then any toy.
-    fn wishes(&self) -> Result<Option<(&'static Thing, u64, Reason)>, Error> {
-        let has = self.things()?;
-        let mut toys = None;
+    /// What it would like to have most: what goes with something that it cannot stop thinking about, then something for the next
+    /// friend that it sees, then any toy. After that it puts by one of each for its friends.
+    fn wishes(&self) -> Result<Option<(&'static Thing, u64)>, Error> {
+        let (has, spares) = (self.things()?, self.spares()?);
         for thing in THINGS.iter().filter(|thing| !has.contains_key(thing.id)) {
-            let Way::Shop { price, .. } = thing.way else { continue };
-            let why = self.reason(&thing.way)?;
-            if why.is_some() {
-                return Ok(Some((thing, price, why)));
-            }
-            if thing.is_toy && toys.is_none() {
-                toys = Some((thing, price, None));
+            if let Way::Shop { price, .. } = thing.way
+                && self.reason(&thing.way)?.is_some()
+            {
+                return Ok(Some((thing, price)));
             }
         }
-        Ok(toys)
+        let for_friend = THINGS.iter().find_map(|thing| match thing.way {
+            _ if spares.contains(&thing) => None,
+            Way::Friend { price } => Some((thing, price)),
+            Way::Shop { price, .. } if has.contains_key(thing.id) => Some((thing, price)),
+            _ => None,
+        });
+        let for_friend = if self.knows_someone()? { for_friend } else { None };
+        if spares.is_empty() && for_friend.is_some() {
+            return Ok(for_friend);
+        }
+        let toy = THINGS.iter().find_map(|thing| match thing.way {
+            Way::Shop { price, .. } if thing.is_toy && !has.contains_key(thing.id) => Some((thing, price)),
+            _ => None,
+        });
+        Ok(toy.or(for_friend))
+    }
+
+    /// It has had to do with another mascot.
+    fn knows_someone(&self) -> Result<bool, Error> {
+        Ok(self.sql.query_row("select exists (select 1 from events where peer is not null)", [], |row| row.get(0))?)
     }
 
     fn reason(&self, way: &Way) -> Result<Reason, Error> {
@@ -249,13 +281,13 @@ impl Store {
         Ok(())
     }
 
-    fn next(&self, now: i64, comes: impl Fn(&Way) -> bool) -> Result<Option<&'static Thing>, Error> {
+    fn next(&self, now: i64, comes: impl Fn(&Thing) -> bool) -> Result<Option<&'static Thing>, Error> {
         let last: Option<i64> = self.sql.query_row("select max(at) from things", [], |row| row.get(0))?;
         if last.is_some_and(|last| now - last < GAP_MS) {
             return Ok(None);
         }
         let has = self.things()?;
-        Ok(THINGS.iter().find(|thing| !has.contains_key(thing.id) && comes(&thing.way)))
+        Ok(THINGS.iter().find(|thing| !has.contains_key(thing.id) && comes(thing)))
     }
 }
 

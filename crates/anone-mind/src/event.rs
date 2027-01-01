@@ -50,9 +50,9 @@ pub enum Kind {
     Liked,
     Refused,
     Rested,
-    /// Something to wear.
+    /// A thing, see things.rs.
     Got,
-    /// The same, to a guest.
+    /// One of them, to a guest.
     Gave,
 }
 
