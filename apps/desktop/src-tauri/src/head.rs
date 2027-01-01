@@ -63,6 +63,10 @@ impl Home for Here {
         words::meanings(&self.0)
     }
 
+    fn finds_replies(&self) -> bool {
+        words::finds_replies(&self.0)
+    }
+
     fn goes_by_itself(&self) -> bool {
         outings::by_itself(&self.0)
     }

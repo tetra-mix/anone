@@ -410,7 +410,7 @@ fn ends_with(end: &str, endings: &[&str]) -> bool {
     endings.iter().any(|ending| end.ends_with(ending))
 }
 
-fn is_kanji(c: char) -> bool {
+pub(crate) fn is_kanji(c: char) -> bool {
     ('一'..='鿿').contains(&c) || c == '々'
 }
 
@@ -424,7 +424,7 @@ pub fn letters(known: &[&str], most: usize) -> String {
     format!("root ::= \" \"? [ぁ-ゖァ-ヺー一-鿿々、。！？…〜{others}]{{1,{}}} \"\\n\"+", most + 1)
 }
 
-fn is_japanese(c: char) -> bool {
+pub(crate) fn is_japanese(c: char) -> bool {
     is_kanji(c) || ('ぁ'..='ゟ').contains(&c) || ('ァ'..='ヿ').contains(&c) || "、。！？!?…〜～ 　".contains(c)
 }
 

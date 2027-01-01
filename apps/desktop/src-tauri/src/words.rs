@@ -2,9 +2,9 @@
 //! means, by which a mascot remembers and knows what a window is about, and one that tells what is on a picture, for watch.rs. What
 //! there is to get, getting it, and putting it to use.
 
-use anone_mind::model::{Model, NoModel};
+use anone_mind::model::{Model, NoModel, Stop};
 use anone_sense::{Clip, system};
-use anone_voice::{FetchError, Helper, OFFERS, Offer, PICTURES, READER, Rank, Shelf};
+use anone_voice::{FetchError, Helper, OFFERS, Offer, PICTURES, READER, Rank, Shelf, listen};
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -12,7 +12,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, async_runtime::JoinHandle};
 
-use crate::{log, watch};
+use crate::{log, manner, watch};
 
 /// How much has to come in before the window hears of it.
 const STEP: u64 = 4 << 20;
@@ -293,6 +293,21 @@ pub fn voice(handle: &AppHandle) -> Arc<dyn Fn() -> Box<dyn Model> + Send + Sync
         Some((_, helper)) => Box::new(helper.line(Rank::Chat)),
         None => Box::new(NoModel),
     })
+}
+
+/// Whether that one is good enough to find what to say, too.
+pub fn finds_replies(handle: &AppHandle) -> bool {
+    inner(handle).helper.as_ref().and_then(|(id, _)| offer(id)).is_some_and(|offer| offer.replies)
+}
+
+/// The person is about to say something. Until they have written it, the model can get ready.
+pub fn get_ready(handle: &AppHandle) {
+    if !finds_replies(handle) {
+        return;
+    }
+    let (voice, manner) = (voice(handle), manner::now(handle));
+    // Their words come after it in the line, and find the examples read.
+    tauri::async_runtime::spawn_blocking(move || listen(manner, &mut *voice(), &Stop::default()));
 }
 
 /// The model that can tell what a text means, with its name.

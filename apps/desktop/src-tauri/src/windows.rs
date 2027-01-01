@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     App, gift,
     stage::{self, Around, Feet},
+    words,
 };
 
 const BUBBLE_WIDTH: f64 = 300.0;
@@ -153,6 +154,7 @@ pub fn set_in_dock(app: &AppHandle, is_in: bool) {
 
 /// The bubble that the person writes in. There is one, and talking to the other mascot takes it over.
 pub fn open_bubble(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
+    words::get_ready(app);
     *app.state::<App>().chat_with.lock().unwrap() = Some(mascot);
     // There is room for one. The other comes back after this.
     close_gift(app)?;

@@ -43,7 +43,17 @@ fn server(is_cut: bool, ranges: bool) -> (&'static str, Arc<Mutex<Vec<Option<usi
 }
 
 fn offer(url: &'static str, sha256: &'static str) -> Offer {
-    Offer { id: "small", name: "", made_by: "", terms: "", terms_page: "", bytes: FILE.len() as u64, sha256, url }
+    Offer {
+        id: "small",
+        name: "",
+        made_by: "",
+        terms: "",
+        terms_page: "",
+        bytes: FILE.len() as u64,
+        sha256,
+        url,
+        replies: false,
+    }
 }
 
 struct Folder(PathBuf);
