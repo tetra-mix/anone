@@ -10,7 +10,7 @@ use anone_core::{
     Actor, Cushion, Place, Scene,
     types::{CHARACTER, Called},
 };
-use anone_stage::{Words, drawing};
+use anone_stage::{Bubble, Words, drawing};
 use resvg::tiny_skia::{IntSize, Pixmap};
 use std::{collections::BTreeMap, fs, path::Path, time::Duration};
 use uuid::Uuid;
@@ -52,7 +52,8 @@ fn drawings() -> BTreeMap<&'static str, String> {
     let own = || actor(Place::Own, "ポポ");
     let guest = || Actor { owner_name: Some("アキ".into()), ..actor(Place::Guest, "ミモ") };
     let with = |actors| Scene { actors, ..Scene::default() };
-    let words = |place, text: &str| Words { place, text: text.into(), to_person: false };
+    let words =
+        |place, text: &str| Words { place, bubble: Bubble { text: text.into(), is_small: false }, to_person: false };
     let draw = |scene: &Scene, words: Option<Words>| drawing(scene, words.as_ref(), false);
     let both = with(vec![own(), guest()]);
     let away = |called| Scene { cushion: Some(Cushion { host_name: "アキ".into(), called }), ..Scene::default() };

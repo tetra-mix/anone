@@ -1,7 +1,7 @@
 //! GTK puts the picture and the overlay together. The picture comes through memory, which costs more than on the other
 //! systems but works without a GPU too.
 
-use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
+use crate::{Event, Frame, SIZE, WINDOW, input::Input, overlay::Overlay};
 use gtk::{cairo, gdk, glib, prelude::*};
 use muda::{ContextMenu, Menu};
 use std::{cell::RefCell, rc::Rc, time::Instant};
@@ -32,9 +32,9 @@ impl Window {
     pub fn new(tell: Box<dyn Fn(Event)>) -> Result<Self, String> {
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
         window.set_title("anone");
-        window.set_default_size(SIZE.0 as i32, SIZE.1 as i32);
+        window.set_default_size(WINDOW.0 as i32, WINDOW.1 as i32);
         window.set_resizable(false);
-        window.set_size_request(SIZE.0 as i32, SIZE.1 as i32);
+        window.set_size_request(WINDOW.0 as i32, WINDOW.1 as i32);
         window.set_decorated(false);
         window.set_app_paintable(true);
         window.set_keep_above(true);

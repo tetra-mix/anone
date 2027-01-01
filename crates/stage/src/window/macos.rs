@@ -1,7 +1,7 @@
 //! A panel with two views: the picture in a Metal layer, and the overlay in front of it.
 
 use crate::{
-    Event, Frame, SIZE,
+    Event, Frame, SIZE, WINDOW,
     input::Input,
     overlay::{HEAD_TOP, Overlay},
 };
@@ -131,7 +131,7 @@ impl OverlayView {
 impl Window {
     pub fn new(tell: Box<dyn Fn(Event)>) -> Result<Self, String> {
         let main = MainThreadMarker::new().ok_or("this is not the main thread")?;
-        let frame = CGRect::new(CGPoint::ZERO, CGSize::new(SIZE.0, SIZE.1));
+        let frame = CGRect::new(CGPoint::ZERO, CGSize::new(WINDOW.0, WINDOW.1));
         let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
         // SAFETY: this is how a panel is made.
         let panel: Retained<Panel> = unsafe {
@@ -164,7 +164,7 @@ impl Window {
         let content = NSView::initWithFrame(NSView::alloc(main), frame);
         panel.setContentView(Some(&content));
         #[cfg(feature = "ambit")]
-        let picture = Picture::new(main, &content, frame);
+        let picture = Picture::new(main, &content);
         let overlay = OverlayView::new(main, frame, input.clone());
         let layer = CALayer::new();
         // SAFETY: the constant is there on every version of macOS.
@@ -181,7 +181,7 @@ impl Window {
     }
 
     pub fn frame(&self) -> Frame {
-        from_top(self.0.panel.frame())
+        Frame { height: SIZE.1, ..from_top(self.0.panel.frame()) }
     }
 
     /// What is free of the menu bar and the Dock on each screen, the main one first.
@@ -191,7 +191,7 @@ impl Window {
     }
 
     pub fn move_to(&self, x: f64, y: f64) {
-        self.0.panel.setFrameOrigin(CGPoint::new(x, main_height(self.0.panel.mtm()) - y - SIZE.1));
+        self.0.panel.setFrameOrigin(CGPoint::new(x, main_height(self.0.panel.mtm()) - y - WINDOW.1));
     }
 
     /// Physical pixels for each logical one.
@@ -283,7 +283,7 @@ fn highest(pointer: CGPoint, main: MainThreadMarker) -> Option<f64> {
             && pointer.y <= origin.y + size.height
     })?;
     let CGRect { origin, size } = screen.visibleFrame();
-    Some(origin.y + size.height + HEAD_TOP - SIZE.1)
+    Some(origin.y + size.height + HEAD_TOP - WINDOW.1)
 }
 
 fn from_top(CGRect { origin, size }: CGRect) -> Frame {
@@ -333,7 +333,9 @@ mod picture {
     }
 
     impl Picture {
-        pub fn new(main: MainThreadMarker, content: &NSView, frame: CGRect) -> Self {
+        pub fn new(main: MainThreadMarker, content: &NSView) -> Self {
+            // It is at the top of the window, and views count from the bottom.
+            let frame = CGRect::new(CGPoint::new(0.0, WINDOW.1 - SIZE.1), CGSize::new(SIZE.0, SIZE.1));
             let layer = CAMetalLayer::new();
             // SAFETY: the constant is there on every version of macOS.
             layer.setContentsGravity(unsafe { kCAGravityTopLeft });
