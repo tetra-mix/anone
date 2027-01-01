@@ -33,6 +33,17 @@ struct Stem {
     sequence: i32,
 }
 
+/// Lets go of the examples that were not used for the longest time, until there is room for one more with `needs` tokens. Gives the
+/// sequences that are free then.
+fn makes_room(stems: &mut Vec<Stem>, needs: usize) -> Vec<i32> {
+    let mut free = vec![];
+    let used = |stems: &[Stem]| stems.iter().map(|stem| stem.tokens.len()).sum::<usize>();
+    while !stems.is_empty() && (stems.len() >= MOST_STEMS || used(stems) + needs > CONTEXT as usize) {
+        free.push(stems.remove(0).sequence);
+    }
+    free
+}
+
 type GoOn<'a> = &'a dyn Fn() -> Result<(), ModelError>;
 
 pub struct Llama {
@@ -109,32 +120,34 @@ impl Llama {
 
     /// Gets `tokens` into `ASKED`. The first `stem` of them are likely to come again.
     fn prepare(&mut self, tokens: &[LlamaToken], stem: usize, room: usize, go_on: GoOn) -> Result<(), ModelError> {
-        if self.asked == tokens {
-            return Ok(());
-        }
-        self.asked.clear();
         self.drop_all(ANSWER)?;
-        self.drop_all(ASKED)?;
-        if let Some(at) = self.stems.iter().position(|known| known.tokens == tokens[..stem]) {
-            let known = self.stems.remove(at);
-            self.copy(known.sequence, ASKED)?;
-            self.stems.push(known);
-        } else if stem > 0 {
-            let used = |stems: &[Stem]| stems.iter().map(|stem| stem.tokens.len()).sum::<usize>();
-            while self.stems.len() >= MOST_STEMS
-                || (!self.stems.is_empty() && used(&self.stems) + tokens.len() + room > CONTEXT as usize)
-            {
-                let oldest = self.stems.remove(0);
-                self.drop_all(oldest.sequence)?;
+        // All of them share the same room. What is read already of these examples counts only once, with `tokens`.
+        let known = self.stems.iter().position(|known| known.tokens == tokens[..stem]);
+        let known = known.map(|at| self.stems.remove(at));
+        for sequence in makes_room(&mut self.stems, tokens.len() + room) {
+            self.drop_all(sequence)?;
+        }
+        let is_there = self.asked == tokens;
+        if !is_there {
+            self.asked.clear();
+            self.drop_all(ASKED)?;
+        }
+        if let Some(known) = known {
+            if !is_there {
+                self.copy(known.sequence, ASKED)?;
             }
+            self.stems.push(known);
+        } else if !is_there && stem > 0 {
             self.read(&tokens[..stem], 0, go_on)?;
             let is_free = |sequence: &i32| self.stems.iter().all(|stem| stem.sequence != *sequence);
             let sequence = (STEMS..).find(is_free).expect("there is room for one more");
             self.copy(ASKED, sequence)?;
             self.stems.push(Stem { tokens: tokens[..stem].to_vec(), sequence });
         }
-        self.read(tokens, stem, go_on)?;
-        self.asked = tokens.to_vec();
+        if !is_there {
+            self.read(tokens, stem, go_on)?;
+            self.asked = tokens.to_vec();
+        }
         Ok(())
     }
 
@@ -200,10 +213,12 @@ impl Llama {
         let texts: Vec<Vec<LlamaToken>> =
             ask.weighs.iter().map(|text| self.cut(&format!(" {text}\n"), false)).collect();
         let longest = texts.iter().map(Vec::len).max().unwrap_or_default();
-        if tokens.len() < stem || longest >= BATCH || tokens.len() + 1 + longest > CONTEXT as usize {
+        // As much as it reads at once, below.
+        let room = texts.iter().map(Vec::len).sum::<usize>().min(BATCH);
+        if tokens.len() < stem || longest >= BATCH || tokens.len() + room > CONTEXT as usize {
             return Err(ModelError::Failed);
         }
-        self.prepare(&tokens, stem, 1 + longest, go_on)?;
+        self.prepare(&tokens, stem, room, go_on)?;
         let mut weights = Vec::with_capacity(texts.len());
         // As many together as it reads at once, each in a sequence of its own. One by one takes several times as long.
         let mut rest = &texts[..];
@@ -296,5 +311,26 @@ impl Engine for Llama {
             self.forget();
         }
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stem(sequence: i32, tokens: usize) -> Stem {
+        Stem { tokens: vec![LlamaToken(0); tokens], sequence }
+    }
+
+    #[test]
+    fn the_longest_talk_still_finds_room() {
+        let all = || vec![stem(2, 600), stem(3, 500), stem(4, 600)];
+        assert!(makes_room(&mut all(), 340).is_empty());
+        let mut stems = all();
+        assert_eq!(makes_room(&mut stems, 900), [2]);
+        assert_eq!(stems.len(), 2);
+        assert_eq!(makes_room(&mut all(), CONTEXT as usize), [2, 3, 4]);
+        let mut many = vec![stem(2, 1), stem(3, 1), stem(4, 1), stem(5, 1)];
+        assert_eq!(makes_room(&mut many, 1), [2], "each needs a sequence of its own");
     }
 }
