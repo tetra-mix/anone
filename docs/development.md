@@ -64,7 +64,7 @@ ANONE_PROFILE=ren pnpm dev:desktop:second
 
 ## Ambit で描く
 
-[ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine) は非公開なので、読める git の設定が要る。
+マスコットを描くのは [ambit-character-engine](https://github.com/tetra-mix/ambit-character-engine)。anone には含まれないので、先に取り込む。
 
 ```sh
 pnpm ambit    # ambit.json の版を vendor/ambit に取り込む

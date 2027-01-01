@@ -3,7 +3,7 @@ https://github.com/tetra-mix/anone
 
 MIT License
 
-Copyright (c) 2026 tetra-mix
+Copyright (c) 2026 Ryouma Yoshitaka
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -26,8 +26,9 @@ SOFTWARE.
 --------------------------------------------------------------------------------
 
 Ambit, which draws the characters
+https://github.com/tetra-mix/ambit-character-engine
 
-It is built into the app and is a work of its own. Its source is not public, and the license of anone does not cover it: all rights are reserved.
+MIT License. Its text is with those of the software.
 
 --------------------------------------------------------------------------------
 
