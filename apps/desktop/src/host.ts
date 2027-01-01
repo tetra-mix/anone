@@ -91,7 +91,23 @@ export interface Wardrobe {
   slots: { id: string; name: string; first: string | null; required: boolean; parts: { id: string; part: string; name: string }[] }[]
   colors: { id: string; name: string; slot: string | null; swatches: string[] }[]
   faces: { name: string; morphs: Record<string, number> }[]
-  wear: { material: string; swatches: string[]; slots: { id: string; name: string; assets: { id: string; name: string }[] }[] }
+  wear: { material: string; swatches: string[]; slots: WearSlot[] }
+}
+
+/** Something that the mascot has come by, and its person has not been told of. See gift.rs. */
+export interface Gift {
+  id: string
+  /** What the mascot says of it. */
+  says: string
+}
+
+export interface WearSlot {
+  id: string
+  name: string
+  /** With how the mascot came by it, unless that was there from the first day. */
+  assets: { id: string; name: string; from: string | null; isNew: boolean }[]
+  /** There are others, which the mascot has not come by yet. */
+  hasMore: boolean
 }
 
 /** What the own mascot remembers. See diary.rs. */
@@ -178,6 +194,14 @@ export const host = {
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),
   forget: (id: number) => invoke<void>('forget', { id }),
   fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),
+  gift: () => invoke<Gift | null>('gift'),
+  /** So that the mascot stands still with it. */
+  reachForGift: () => invoke<void>('reach_for_gift'),
+  /** `tries`: to see it on the mascot, in the window of the home. */
+  answerGift: (id: string, tries: boolean) => invoke<void>('answer_gift', { id, tries }),
+  /** What is to be seen on the mascot. Said once, and there may be one after a `tries`. */
+  takeTry: () => invoke<string | null>('take_try'),
+  hasSeenThing: (id: string) => invoke<void>('has_seen_thing', { id }),
   chatWith: () => invoke<string | null>('chat_with'),
   close: () => invoke<void>('close_window'),
   dressNewborn: (look: Look) => invoke<void>('dress_newborn', { look }),

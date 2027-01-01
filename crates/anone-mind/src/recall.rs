@@ -119,7 +119,7 @@ fn score(entry: &Entry, cue: &Cue, words: &[[char; 2]]) -> f32 {
 /// How much it meant to the mascot, from 0 to 1.
 pub(crate) fn weight(entry: &Entry) -> f32 {
     let kind = match entry.event.kind {
-        Kind::Quarrelled | Kind::MadeUp | Kind::Liked => 0.6,
+        Kind::Quarrelled | Kind::MadeUp | Kind::Liked | Kind::Got | Kind::Gave => 0.6,
         Kind::Played | Kind::Visited | Kind::Hosted | Kind::Seen => 0.4,
         Kind::Talked => 0.3,
         Kind::Refused | Kind::Rested => 0.1,

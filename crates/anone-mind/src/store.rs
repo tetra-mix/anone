@@ -54,6 +54,11 @@ const SHAPES: &[&str] = &["
     "create table permits (app text primary key) without rowid;",
     // What each fact means, as far as the model on this PC has read it.
     "create table meanings (event integer primary key references events(id) on delete cascade, model text not null, place blob not null);",
+    // What it has come to wear since the first day, see things.rs. `news`: 2 until its person has been told, 1 until they have
+    // looked at it in the wardrobe, and then 0. It keeps that, also when it does not remember how it came by it.
+    "create table things (
+        id text primary key, at integer not null, event integer references events(id) on delete set null, news integer not null
+    ) without rowid;",
     // Friends used to be told only once the person had switched that on. For whoever had not, all that is there is crossed out.
     "update diary set share = 'blocked', left_ms = 0 where share <> 'private'
         and not exists (select 1 from settings where name = 'shares' and value = 1)
@@ -385,12 +390,15 @@ impl Store {
         Ok(())
     }
 
-    /// Lets go of what is long past.
+    /// Lets go of what is long past, but not of how it came by what it wears.
     pub fn tidy(&mut self, now: i64) -> Result<(), Error> {
         let tx = self.sql.transaction()?;
         let old: Vec<i64> = tx
             .prepare(
-                "select id from events where at < ? or id not in (select id from events order by at desc limit ?)",
+                "with recursive kept(id) as (
+                    select event from things where event is not null union select origin from event_from join kept on event = kept.id
+                ) select id from events where (at < ? or id not in (select id from events order by at desc limit ?))
+                    and id not in (select id from kept)",
             )?
             .query_map(params![now - KEEP_MS, MOST_EVENTS], |row| row.get(0))?
             .collect::<Result<_, _>>()?;

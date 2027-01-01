@@ -6,8 +6,11 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke}
 use uuid::Uuid;
 
 use crate::{
-    App, Snapshot, diary, diary::Diary, manner, menu, network, newborn, stage, wardrobe::Wardrobe, watch, windows,
-    words,
+    App, Snapshot, diary,
+    diary::Diary,
+    gift, manner, menu, network, newborn, stage,
+    wardrobe::{Found, Wardrobe},
+    watch, windows, words,
 };
 
 /// What the windows get when something fails: a code they have words for.
@@ -60,6 +63,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         correct,
         forget,
         fit_bubble,
+        gift,
+        answer_gift,
+        reach_for_gift,
+        take_try,
+        has_seen_thing,
         chat_with,
         close_window,
         dress_newborn,
@@ -262,8 +270,37 @@ async fn forget(handle: AppHandle, id: i64) -> Answer {
 }
 
 #[tauri::command]
-fn fit_bubble(handle: AppHandle, height: f64) -> Answer {
-    windows::fit_bubble(&handle, height).map_err(|e| e.to_string())
+fn fit_bubble(window: WebviewWindow, height: f64) -> Answer {
+    windows::fit_bubble(&window, height).map_err(|e| e.to_string())
+}
+
+/// What the mascot has come by, and its person has not been told of.
+#[tauri::command]
+async fn gift(handle: AppHandle) -> Option<gift::Gift> {
+    gift::waiting(&handle)
+}
+
+#[tauri::command]
+async fn answer_gift(handle: AppHandle, id: String, tries: bool) -> Answer {
+    gift::answer(&handle, &id, tries).map_err(|error| diary::code(&error))
+}
+
+/// The person is about to press something in there, so the mascot had better not walk on with it.
+#[tauri::command]
+fn reach_for_gift(handle: AppHandle, app: State<App>) {
+    stage::heed(&handle, app.mascot());
+}
+
+/// What the person would like to see on their mascot. It is only said once.
+#[tauri::command]
+fn take_try(app: State<App>) -> Option<String> {
+    app.tries.lock().unwrap().take()
+}
+
+/// The person has looked at it in the wardrobe.
+#[tauri::command]
+async fn has_seen_thing(handle: AppHandle, id: String) -> Answer {
+    write(&handle, |store| store.has_seen_thing(&id))
 }
 
 #[tauri::command]
@@ -388,8 +425,14 @@ async fn unfriend(handle: AppHandle, app: State<'_, App>, friend: Uuid) -> Answe
 
 /// None when the app draws its mascots without Ambit.
 #[tauri::command]
-async fn wardrobe(handle: AppHandle) -> Option<Wardrobe> {
-    Wardrobe::read(&stage::catalog(&handle)).ok()
+async fn wardrobe(handle: AppHandle, app: State<'_, App>) -> Answer<Option<Wardrobe>> {
+    // A mascot whose head is at the server has no memory here, and comes by nothing. Before one lives here, it is the first day.
+    let has_memory = app.with_head(|_, _| ()).is_some() || app.engine().is_none();
+    let things = || {
+        let all = diary::with(&handle, |store| store.things()).ok().flatten().unwrap_or_default();
+        all.into_iter().map(|(id, has)| (id, Found { from: has.from, is_new: has.is_new })).collect()
+    };
+    Ok(Wardrobe::read(&stage::catalog(&handle), has_memory.then(things).as_ref()).ok())
 }
 
 /// Who is in the window of the home.

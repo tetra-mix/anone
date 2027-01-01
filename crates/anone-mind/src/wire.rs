@@ -52,6 +52,12 @@ pub enum Message {
     Body {
         deed: BodyDeed,
     },
+    /// To a guest: it may take something to wear home.
+    Present,
+    /// What it has taken, which is one of [`crate::THINGS`]. It says nothing when it does not take any.
+    Took {
+        thing: String,
+    },
     Leave {
         why: Why,
     },
