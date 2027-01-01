@@ -79,7 +79,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
         {/* A code that was used is of no use any more. */}
         <Invites key={state.friends.length} first={!state.friends.length} />
       </Section>
-      {me.remembers !== undefined && (
+      {me.remembers !== undefined && !snapshot.ownHead && (
         <Section title="会話">
           <Remembers on={me.remembers} />
           {me.answersBy && <p className="text-sm">{whoAnswers(me.answersBy)}</p>}

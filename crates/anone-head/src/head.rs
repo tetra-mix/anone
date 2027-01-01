@@ -202,7 +202,7 @@ impl<H: Home> All<H> {
     }
 
     pub fn shows(&self, mascot: Uuid, text: &str) {
-        let says = Says { turn: Uuid::new_v4(), text: text.into(), done: true, at: unix_now() };
+        let says = Says { turn: Uuid::new_v4(), text: text.into(), done: true, at: unix_now(), aside: true };
         self.home.show(mascot, says);
     }
 

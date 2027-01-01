@@ -67,6 +67,8 @@ pub struct Talk {
     lines: usize,
     has_greeted: bool,
     has_reacted: bool,
+    /// One question is enough for one talk.
+    has_asked: bool,
 }
 
 impl Talk {
@@ -80,12 +82,13 @@ impl Talk {
             lines: 0,
             has_greeted: false,
             has_reacted: false,
+            has_asked: false,
         }
     }
 
     /// They talk again after a while.
     pub fn begin_again(&mut self) {
-        (self.lines, self.has_reacted, self.waits_for) = (0, false, None);
+        (self.lines, self.has_reacted, self.has_asked, self.waits_for) = (0, false, false, None);
     }
 
     /// None: it has nothing more to say, which is fine.
@@ -99,6 +102,7 @@ impl Talk {
             Some(Next::Tell(atom)) => drop(self.told.insert(atom.event())),
             Some(Next::Ask(kind)) => {
                 self.asked.insert(kind);
+                self.has_asked = true;
                 self.waits_for = Some(kind);
             }
             _ => {}
@@ -125,7 +129,7 @@ impl Talk {
         if let Some(atom) = self.news(store, heard, now)? {
             return Ok(Some(Next::Tell(atom)));
         }
-        self.wonders(store)
+        if self.has_asked { Ok(None) } else { self.wonders(store) }
     }
 
     /// To a question. None if it is none.

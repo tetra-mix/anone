@@ -2,13 +2,14 @@
 //! what to show from wherever it is.
 
 use anone_core::{
-    Place, Scene,
-    types::{Deed, Look},
+    Place, Says, Scene,
+    types::{Deed, Errand, Look},
 };
 use anone_stage::{Event, Frame, Heard, Heed, Options, Roams, Stage, Target, Wishes};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{Mutex, atomic::Ordering},
     time::{Duration, Instant},
@@ -35,6 +36,9 @@ pub struct Shared {
     heard: Mutex<Vec<Heard>>,
     /// What the own mascot tries on, on this screen only.
     trying: Mutex<Option<Look>>,
+    /// What the head on this PC lets the mascots say to each other, and what it would like its own body to do.
+    says: Mutex<HashMap<Uuid, Says>>,
+    errand: Mutex<Option<Errand>>,
     changed: Notify,
     around: Mutex<Option<Around>>,
 }
@@ -135,6 +139,34 @@ pub fn set_writing(app: &AppHandle, writing: bool) {
     let shared = app.state::<Shared>();
     shared.wishes.lock().unwrap().writing = writing;
     shared.changed.notify_one();
+}
+
+/// Something that a mascot says to the other one.
+pub fn set_says(app: &AppHandle, mascot: Uuid, says: Says) {
+    let shared = app.state::<Shared>();
+    shared.says.lock().unwrap().insert(mascot, says);
+    shared.changed.notify_one();
+}
+
+pub fn set_errand(app: &AppHandle, errand: Option<Errand>) {
+    let shared = app.state::<Shared>();
+    *shared.errand.lock().unwrap() = errand;
+    shared.changed.notify_one();
+}
+
+/// The server knows nothing of what a head on this PC makes of things.
+fn add_head(shared: &Shared, scene: &mut Scene) {
+    let mut all = shared.says.lock().unwrap();
+    all.retain(|mascot, _| scene.actors.iter().any(|actor| actor.mascot_id == *mascot));
+    for actor in &mut scene.actors {
+        let says = all.get(&actor.mascot_id);
+        if let Some(says) = says.filter(|says| actor.says.as_ref().is_none_or(|known| known.at < says.at)) {
+            actor.says = Some(says.clone());
+        }
+        if actor.place == Place::Own {
+            actor.errand = actor.errand.or(*shared.errand.lock().unwrap());
+        }
+    }
 }
 
 /// Shows the own mascot in another look, without telling anyone. None ends that.
@@ -270,6 +302,7 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let stage = stage.as_mut()?;
         let shared = app.state::<Shared>();
         let mut scene = shared.scene.lock().unwrap().clone();
+        add_head(&shared, &mut scene);
         let mut wishes = *shared.wishes.lock().unwrap();
         let trying = shared.trying.lock().unwrap().clone();
         if trying.is_some()
@@ -308,6 +341,11 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         if !(deeds.is_empty() && told.is_empty() && moods.is_empty() && errands.is_empty())
             && let Some(engine) = app.state::<App>().engine()
         {
+            app.state::<App>().with_head(|head, own| {
+                deeds.iter().for_each(|(mascot, deed)| head.lived(*mascot, *deed));
+                moods.iter().filter(|(mascot, _)| *mascot == own).for_each(|(_, mood)| head.feels(*mood));
+                errands.iter().filter(|(mascot, _)| *mascot == own).for_each(|(_, done)| head.ran_errand(*done));
+            });
             tauri::async_runtime::spawn(async move {
                 for (mascot, deed) in deeds {
                     engine.lived(mascot, deed).await;

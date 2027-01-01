@@ -42,7 +42,7 @@ ANONE_PROFILE=aki pnpm dev:desktop
 ANONE_PROFILE=ren pnpm dev:desktop:second
 ```
 
-`ANONE_BRAIN=local` を付けると、その子の頭はサーバーではなくアプリの側にあるものとして動きます（作りかけの v2）。頭はまだアプリに入っていないので、返事も外出もしません。付けずに起動すると元に戻ります。
+子の頭（記憶、考えること、ことば）は、アプリの側にあります。`ANONE_BRAIN=server` を付けると、版1のようにサーバーが考えます。
 
 マスコットは数時間に一度しか出かけません。すぐ見たいときは、`.dev.vars` に `PACE=60` を足すと、60倍の速さで一日が過ぎます。`THINKING=off` を足すと、マスコットは自分で次のことを決めなくなります。
 

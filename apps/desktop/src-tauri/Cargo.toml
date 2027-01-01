@@ -10,8 +10,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 ambit = { path = "../../../crates/ambit", optional = true }
 anone-core = { path = "../../../crates/anone-core" }
+anone-head = { path = "../../../crates/anone-head" }
 anone-mind = { path = "../../../crates/anone-mind" }
 anone-stage = { path = "../../../crates/stage" }
+anone-voice = { path = "../../../crates/anone-voice" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 keyring = "4"
 # See crates/stage.
 muda = { version = "0.22", default-features = false, features = ["gtk3"] }
@@ -25,4 +28,6 @@ uuid.workspace = true
 [features]
 # Draws the mascots with Ambit, which `pnpm ambit` gets. Without it they are simple drawings that do not move.
 ambit = ["dep:ambit", "anone-stage/ambit"]
+# Runs a small language model for the words of the mascots, in a process of its own. Without it they speak in set phrases.
+llama = ["anone-voice/llama"]
 custom-protocol = ["tauri/custom-protocol"]

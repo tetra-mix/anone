@@ -31,6 +31,8 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
   const here = Boolean(state && mascotId && name && snapshot?.here.includes(mascotId))
   // Who else is here. When that one leaves, what was meant for both does not go to one alone.
   const guest = state?.visits.find((v) => v.hostId === state.me.userId && v.state === 'active' && snapshot?.here.includes(v.mascotId))
+  // The server has nothing to do with what is said then.
+  const direct = visit ? Boolean(visit.link) : Boolean(snapshot?.ownHead)
   const both = here && state && guest && snapshot?.here.includes(state.me.mascotId) ? guest : null
   return (
     <div ref={box} className={`bubble bubble-${tail?.side ?? 'right'}`} style={{ '--at': `${tail?.at ?? 0}px` } as React.CSSProperties}>
@@ -40,12 +42,13 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
           {both && toAll ? (
             <WritingToAll key={both.id} visitId={both.id} />
           ) : (
-            <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online} sentTo={state?.me.answersBy} />
+            <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online || (direct && !visit)} sentTo={direct ? undefined : state?.me.answersBy} />
           )}
           {here && !(both && toAll) && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
-          {here && state && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
-          {here && state?.me.answersBy && !(both && toAll) && <Once id={`answers:${state.me.answersBy}`}>{whoAnswers(state.me.answersBy)}</Once>}
-          {here && state?.me.remembers && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」でやめられます</Once>}
+          {here && state && !direct && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
+          {here && state?.me.answersBy && !direct && !(both && toAll) && <Once id={`answers:${state.me.answersBy}`}>{whoAnswers(state.me.answersBy)}</Once>}
+          {here && state?.me.remembers && !direct && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」でやめられます</Once>}
+          {here && visit && direct && !(both && toAll) && <Once id={`direct:${visit.ownerId}`}>話したことは、{visit.ownerName}のPCに届きます</Once>}
           <p className="sr-only" aria-live="polite">
             {snapshot.turns[mascotId]?.findLast((turn) => turn.status !== 'pending')?.answer}
           </p>

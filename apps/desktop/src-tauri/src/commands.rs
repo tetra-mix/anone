@@ -295,7 +295,21 @@ async fn give_pin(app: State<'_, App>, mascot: Uuid, visit: Uuid, pin: Pin) -> A
 
 #[tauri::command]
 async fn say(app: State<'_, App>, mascot: Uuid, text: String, sent_to: Option<String>) -> Answer {
-    engine(&app)?.say(mascot, text, sent_to).await.map(drop).map_err(code)
+    let engine = engine(&app)?;
+    // A guest whose head is at its home gets it directly from here. For any other one the server answers.
+    let is_linked = engine.meetings().borrow().iter().any(|meeting| meeting.mascot == mascot);
+    let hears = app.with_head(|head, own| {
+        let hears = mascot == own || is_linked;
+        if hears {
+            head.hear(mascot, text.clone());
+        }
+        hears
+    });
+    if hears == Some(true) {
+        engine.lived(mascot, Deed::Talk).await;
+        return Ok(());
+    }
+    engine.say(mascot, text, sent_to).await.map(drop).map_err(code)
 }
 
 #[tauri::command]

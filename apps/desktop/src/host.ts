@@ -12,6 +12,8 @@ export interface Snapshot {
   unreadable: boolean
   /** Ambit cannot draw the mascots for now, so they are simple drawings. */
   drawnSimply: boolean
+  /** What the own mascot hears and says stays on this PC. */
+  ownHead: boolean
   /** The mascot that is not registered yet. */
   newborn: Newborn | null
   online: boolean
