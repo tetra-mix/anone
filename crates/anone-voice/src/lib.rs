@@ -1,0 +1,26 @@
+//! How a mascot puts what it has to say. What that is has been decided before, and a set phrase for it is always there. A small model
+//! on this PC may find nicer words, which count only if they pass every check. The design is in `docs/design/v2/04-voice.md`.
+//!
+//! The model runs in a process of its own, so that it can fall over without taking the mascots along, and so that the memory comes
+//! back when nobody talks. The app starts itself again with `--voice` and the file, and calls [`serve`] in there.
+
+mod check;
+mod helper;
+#[cfg(feature = "llama")]
+mod llama;
+mod say;
+mod serve;
+mod shelf;
+mod wire;
+
+pub use check::Fault;
+pub use helper::{Helper, Line, Rank, Timing};
+pub use say::{Answer, Manner, Say, Scene, Spoken, Ways, answer, rehearse, say, set_phrase};
+#[cfg(feature = "llama")]
+pub use serve::serve;
+pub use serve::{Engine, serve_with};
+pub use shelf::{FetchError, OFFERS, Offer, Shelf};
+pub use wire::Ask;
+
+/// What the app is started with to be the process of the model. The file of the model comes after it.
+pub const FLAG: &str = "--voice";
