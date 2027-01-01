@@ -167,6 +167,24 @@ fn beside(Around { window: at, area, units }: Around, feet: Feet, height: f64) -
     }
 }
 
+/// What the mascot remembers. Without one there is the home, where it all begins.
+pub fn open_diary(app: &AppHandle) -> tauri::Result<()> {
+    if app.state::<App>().mascot().is_none() {
+        return open_home(app);
+    }
+    if let Some(window) = app.get_webview_window("diary") {
+        window.unminimize()?;
+        return window.set_focus();
+    }
+    WebviewWindowBuilder::new(app, "diary", WebviewUrl::default())
+        .title("日記")
+        .inner_size(460.0, 640.0)
+        .min_inner_size(340.0, 360.0)
+        .center()
+        .build()?
+        .set_focus()
+}
+
 /// What was said before, to read.
 pub fn open_history(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("history") {

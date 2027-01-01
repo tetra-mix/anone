@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Call, Code, Introduce, Make } from '../src/Birth.tsx'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
+import { DiaryPage } from '../src/DiaryView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
 import { Card, FriendCard, House, Invites, PinCard, Rejected, Remembers, Rest, Told, VisitCard } from '../src/HomeView.tsx'
@@ -14,7 +15,7 @@ import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, given, going, newborn, pin, snapshot, state, visited } from './sample.ts'
+import { aki, coming, diary, given, going, newborn, pin, snapshot, state, visited } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -26,6 +27,7 @@ const SECTIONS = {
   birth: 'はじめての日',
   write: '話しかける',
   history: '前の話',
+  diary: '日記',
   home: '家',
   dressing: '着せ替え',
   basics: 'ボタンと入力',
@@ -98,6 +100,23 @@ function Gallery() {
           </Window>
           <Window title="まだ話していない" height={440}>
             <History snapshot={{ ...snapshot, turns: {} }} mascotId={state.me.mascotId} />
+          </Window>
+        </Grid>
+      </Section>
+
+      <Section id="diary">
+        <Grid>
+          <Window title="日記" height={640}>
+            <DiaryPage diary={diary} state={state} />
+          </Window>
+          <Window title="友達に話さない・つながらない" height={640}>
+            <DiaryPage diary={{ ...diary, shares: false, more: false }} state={null} />
+          </Window>
+          <Window title="まだ何もない" height={360}>
+            <DiaryPage diary={{ shares: false, lines: [], more: false }} state={state} />
+          </Window>
+          <Window title="開けない" height={220}>
+            <DiaryPage diary={undefined} error="日記を開けませんでした" state={state} />
           </Window>
         </Grid>
       </Section>

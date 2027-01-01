@@ -59,7 +59,10 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
         <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
       {snapshot.drawnSimply && <Problem text="3Dの絵を描けないので、仮の絵で出しています。" />}
-      {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
+      <div className="flex flex-wrap gap-2">
+        {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
+        <Button onClick={() => void host.openDiary()}>日記を読む</Button>
+      </div>
       {state.friends.length > 0 && (
         <Section title="おでかけと来客">
           {untold.length > 0 && <Told friends={untold} />}
@@ -102,6 +105,7 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 
   const text = {
     preparing: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
+    connecting: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
     active: isOwner ? (asked ? `は${visit.hostName}のところ` : 'はおでかけ中') : 'が来ています',
     returning: 'が帰り道です',
     closed: '',
@@ -147,7 +151,7 @@ export const Remembers = ({ on }: { on: boolean }) => (
   <Switch label="前に話したことを覚えていてもらう" hint="やめても、「前の話」は30日残り、いつでも消せます。" on={on} change={host.remember} />
 )
 
-function Switch({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
+export function Switch({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
   const { busy, error, run } = useAction()
   return (
     <Card>

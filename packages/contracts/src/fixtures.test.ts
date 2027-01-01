@@ -16,6 +16,8 @@ const schemas = {
   new_account: contracts.createAccount,
   lived: contracts.lived,
 }
+/** Only between apps and servers that both know of links. They are not published yet. */
+const unpublished = { visit_link: contracts.visit, signal: contracts.signal, event_signal: contracts.event }
 
 test('a look names official parts, and nothing else', () => {
   const look = { version: 2, characterId: 'human-v1', parts: { hair: 'hair-bob@1', nose: null }, morphs: {}, materials: {} }
@@ -32,7 +34,7 @@ test('a look names official parts, and nothing else', () => {
   expect(accepts({ accessories: { headwear: { asset: 'beanie', transform: { scale: [9, 9, 9] } } } })).toBe(false)
 })
 
-test.each(Object.entries(schemas))('%s.json matches its schema', (name, schema) => {
+test.each(Object.entries({ ...schemas, ...unpublished }))('%s.json matches its schema', (name, schema) => {
   const value = JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'))
   expect(schema.parse(value)).toEqual(value)
 })

@@ -8,13 +8,14 @@ import type {
   Nature,
   ReceiveMode,
   SendTurn,
+  Signal,
   State,
   Tale,
   TaleKind,
   Turn,
   Visit,
 } from '@anone/contracts'
-import { CONVERSATION_MS, PROTOCOL } from '@anone/contracts'
+import { BRAIN_HEADER, CONVERSATION_MS, PROTOCOL } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf, mascotOf } from './env.ts'
 import { dayOf, newborn, startOf } from './growth.ts'
@@ -30,6 +31,8 @@ import { isLoose } from './tale.ts'
 import { traitsOf } from './traits.ts'
 
 const DAY = 24 * 3_600_000
+/** Marks the connections of apps that can link to another PC. */
+const LINKS = 'links'
 const INVITE_MS = DAY
 const MAX_INVITES_PER_DAY = 10
 const MAX_FRIENDS = 50
@@ -143,7 +146,13 @@ export class Home extends DurableObject<Env> {
     return { me, revision: this.revision() }
   }
 
-  state(): State {
+  /** Whether the app thinks for the mascot itself. Each time it connects, it says so. */
+  private get thinksItself() {
+    return this.ctx.storage.kv.get<boolean>('local') ?? false
+  }
+
+  /** `knowsLinks`: the app that asks has a brain of its own. Others would not know what to make of a visit that is connecting. */
+  state(knowsLinks = false): State {
     const rows = <T>(query: string) =>
       this.sql
         .exec<{ data: string }>(query)
@@ -165,7 +174,9 @@ export class Home extends DurableObject<Env> {
         ...(this.responder.company && { answersBy: this.responder.company }),
       },
       friends: this.friends(),
-      visits: rows<Visit>('select data from visits order by updated_at, id'),
+      visits: rows<Visit>('select data from visits order by updated_at, id').map((visit) =>
+        visit.state === 'connecting' && !knowsLinks ? { ...visit, state: 'preparing' } : visit,
+      ),
       memories: rows<Memory>('select data from memories order by at desc limit 200'),
       tales: this.tales(),
     }
@@ -173,23 +184,36 @@ export class Home extends DurableObject<Env> {
 
   // ---- Events ----
 
-  override async fetch(): Promise<Response> {
+  override async fetch(request: Request): Promise<Response> {
+    const local = request.headers.get(BRAIN_HEADER) === 'local'
+    if (local !== this.thinksItself) {
+      // The mascot first. If that fails, the app connects again.
+      await mascotOf(this.env, this.me()!.mascotId).thinkElsewhere(local)
+      this.ctx.storage.kv.put('local', local)
+    }
     const { 0: client, 1: server } = new WebSocketPair()
-    this.ctx.acceptWebSocket(server)
+    this.ctx.acceptWebSocket(server, local ? [LINKS] : [])
     server.send(JSON.stringify({ type: 'changed', revision: this.revision() } satisfies Event))
     return new Response(null, { status: 101, webSocket: client })
   }
 
   override webSocketMessage() {}
 
-  private send(event: Event) {
-    for (const socket of this.ctx.getWebSockets()) {
+  private send(event: Event, tag?: string) {
+    for (const socket of this.ctx.getWebSockets(tag)) {
       try {
         socket.send(JSON.stringify(event))
       } catch {
         // It is closing. The app reads the state again when it is back.
       }
     }
+  }
+
+  /** Hands on what the other PC of a visit says, and keeps nothing of it. false: nobody is there to hear it. */
+  signal(visitId: string, signal: Signal): boolean {
+    if (!this.ctx.getWebSockets(LINKS).length) return false
+    this.send({ type: 'signal', visitId, signal }, LINKS)
+    return true
   }
 
   private changed() {
@@ -326,9 +350,10 @@ export class Home extends DurableObject<Env> {
   }
 
   /** Keeps the one place for a guest when it can come, and says whose home this is. null says nothing of the reason: the
-   * person here may not want anyone to know that they rest. */
-  receive(visitId: string, ownerId: string, until: number): { name: string; mascotName: string } | null {
-    if (this.friend(ownerId)?.receive !== 'auto' || this.restUntil() || !this.ctx.getWebSockets().length || this.room())
+   * person here may not want anyone to know that they rest. A mascot whose head stays at home needs a PC that can link to it. */
+  receive(visitId: string, ownerId: string, until: number, links = false): { name: string; mascotName: string } | null {
+    const isThere = this.ctx.getWebSockets(links ? LINKS : undefined).length > 0
+    if (this.friend(ownerId)?.receive !== 'auto' || this.restUntil() || !isThere || this.room())
       return null
     this.ctx.storage.kv.put<Room>('room', { visitId, until })
     const { name, mascotName } = this.me()!
@@ -374,7 +399,7 @@ export class Home extends DurableObject<Env> {
       JSON.stringify(visit),
     )
     // One that never got there has told nothing. It takes that along the next time.
-    const hasLeft = visit.state !== 'preparing' && visit.reason !== 'prepare_failed'
+    const hasLeft = visit.state !== 'preparing' && visit.state !== 'connecting' && visit.reason !== 'prepare_failed'
     const friend = visit.ownerId === me.userId && hasLeft && this.friend(visit.hostId)
     if (friend && visit.note && friend.note === visit.note) this.saveFriend({ ...friend, note: null })
     if (visit.state === 'closed') {
@@ -464,6 +489,8 @@ export class Home extends DurableObject<Env> {
     const me = this.me()!
     const audience = await mascotOf(this.env, input.mascotId).audience(me.userId, input.epoch)
     if (!audience) return fail('LEASE_LOST')
+    // Its head is on a PC, and what is said to it goes there.
+    if (audience.thinksElsewhere) return fail('UNAVAILABLE')
 
     const now = this.now()
     const again = this.turn(input.id)

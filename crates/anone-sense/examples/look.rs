@@ -1,0 +1,57 @@
+//! Looks at a real window, to try it out on a PC: `cargo run -p anone-sense --example look`. It lists the apps with a window. With the
+//! id of one behind it, it waits until that app is at the front, shows the two seconds, looks, and says what it has found. It writes
+//! nothing down.
+
+use anone_sense::{Observer, Permits, can_be_allowed, system};
+use std::{
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+fn main() {
+    let Some(mut eyes) = system::eyes() else { return println!("It cannot look at windows on this system.") };
+    let Some(id) = std::env::args().nth(1) else {
+        for window in eyes.windows() {
+            let note = if can_be_allowed(&window.app) { "" } else { "  (is never looked at)" };
+            println!("{}  {}{note}", window.app.id, window.app.name);
+        }
+        return;
+    };
+    if !system::may_read() {
+        system::ask_to_read();
+        return println!("Allow it in the settings of the system, and start it again.");
+    }
+    let Some(window) = eyes.windows().into_iter().find(|window| window.app.id == id) else {
+        return println!("It has no window.");
+    };
+    let permits = Permits::new(true, []);
+    if let Err(why) = permits.allow(&window.app) {
+        return println!("{why}");
+    }
+    println!("Bring it to the front.");
+    while !eyes.windows().first().is_some_and(|front| front.app.id == id) {
+        sleep(Duration::from_millis(200));
+    }
+    let front = eyes.windows().remove(0);
+    let mut observer = Observer::new(permits);
+    observer.begin(&front, Instant::now(), 0).expect("it is allowed");
+    observer.arrived(Instant::now());
+    println!("About to look ...");
+    let job = loop {
+        match observer.job(Instant::now()) {
+            Some(job) => break job,
+            None => sleep(Duration::from_millis(50)),
+        }
+    };
+    let began = Instant::now();
+    let answer = job.run(&mut *eyes, None);
+    let took = began.elapsed();
+    match observer.take(answer).expect("nothing has stopped it") {
+        Ok(found) => match found.and_then(|found| found.event("あなた", 0)) {
+            Some(event) => println!("{}", event.fact),
+            None => println!("It does not know what that is."),
+        },
+        Err(why) => println!("Nothing: {why}."),
+    }
+    println!("{} ms", took.as_millis());
+}

@@ -7,11 +7,11 @@ publish.workspace = true
 
 [dependencies]
 anone-mind = { path = "../anone-mind" }
-llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp", "common"], optional = true }
+anone-voice = { path = "../anone-voice" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 
 [features]
 # Runs real models, from files in the GGUF format. It needs CMake and a C++ compiler.
-llama = ["dep:llama-cpp-2"]
+llama = ["anone-voice/llama"]

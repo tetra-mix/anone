@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ambit", "crates/anone-behavior", "crates/anone-core", "crates/anone-eval", "crates/anone-mind", "crates/stage", "apps/desktop/src-tauri"]
+members = ["crates/ambit", "crates/anone-behavior", "crates/anone-core", "crates/anone-eval", "crates/anone-mind", "crates/anone-peer", "crates/anone-sense", "crates/anone-voice", "crates/stage", "apps/desktop/src-tauri"]
 resolver = "3"
 
 [workspace.package]

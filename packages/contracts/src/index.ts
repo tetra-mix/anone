@@ -6,6 +6,8 @@ import { z } from 'zod'
  */
 export const PROTOCOL = 1
 export const REVISION_HEADER = 'x-anone-revision'
+/** `local`: this app thinks for its mascot itself, and the server does not. Apps that do not send it leave that to the server. */
+export const BRAIN_HEADER = 'x-anone-brain'
 
 export const PINS = ['paper-plane', 'star', 'leaf', 'coffee'] as const
 
@@ -13,12 +15,15 @@ export const id = z.uuid()
 export const pin = z.enum(PINS)
 /** `ask`: this person has not been told yet that mascots come without asking, so none comes. */
 export const receiveMode = z.enum(['ask', 'auto', 'deny'])
-export const visitState = z.enum(['preparing', 'active', 'returning', 'closed'])
+/** `connecting` is only for visits with a `link`. Apps without a brain of their own never hear of it. */
+export const visitState = z.enum(['preparing', 'connecting', 'active', 'returning', 'closed'])
 /** How two mascots get along, as far as it is to be seen. `made_up`: they had a quarrel, and this is the first time since. */
 export const bond = z.enum(['close', 'plain', 'distant', 'made_up'])
 /** How attached a mascot is to its owner. It has no words for that, and nobody is told. */
 export const fondness = z.enum(['close', 'plain', 'apart'])
-export const visitAction = z.enum(['ready', 'hidden', 'call', 'dismiss'])
+export const visitAction = z.enum(['ready', 'hidden', 'call', 'dismiss', 'leave'])
+/** What both PCs say of the link between them. */
+export const linkAction = z.enum(['connected', 'lost'])
 export const closeReason = z.enum([
   'prepare_failed',
   'went_home',
@@ -80,6 +85,18 @@ const text = (max: number) => z.string().trim().min(1).max(max)
 export const displayName = text(24)
 export const note = text(160)
 
+/** How two PCs find each other for a visit. What they then say to each other never comes by the server. */
+export const link = z.object({
+  /** Of the visit. It goes up with each one of this mascot. */
+  epoch: z.number().int(),
+  /** For one connection. There is a new one each time that they have to find each other again. */
+  nonce: id,
+  /** Both have said that they are connected. */
+  up: z.boolean(),
+  /** What helps them to find each other. */
+  ice: z.array(z.object({ urls: z.array(z.string()), username: z.string().optional(), credential: z.string().optional() })),
+})
+
 export const visit = z.object({
   id,
   mascotId: id,
@@ -107,6 +124,8 @@ export const visit = z.object({
   /** The host sees it at once. The owner sees it when the mascot is back. */
   pin: pin.nullable(),
   version: z.number().int(),
+  /** Only while the mascot is on its way or there, and only when its head stays at home. Without it, the server speaks for it. */
+  link: link.optional(),
 })
 
 export const friend = z.object({
@@ -200,9 +219,14 @@ export const turn = z.object({
 })
 export const turns = z.object({ turns: z.array(turn) })
 
+/** The owner's PC offers, and the other one answers. All that they need is in the one text, an SDP. */
+export const signal = z.strictObject({ nonce: id, kind: z.enum(['offer', 'answer']), sdp: z.string().min(1).max(12_000) })
+
 export const event = z.discriminatedUnion('type', [
   z.object({ type: z.literal('changed'), revision: z.number().int() }),
   z.object({ type: z.literal('turn'), turn }),
+  /** From the other PC of a visit. The server keeps no copy. */
+  z.object({ type: z.literal('signal'), visitId: id, signal }),
 ])
 
 const code = text(200)
@@ -224,7 +248,9 @@ export const setNote = z.object({ note: note.nullable() })
 export const setRest = z.object({ on: z.boolean() })
 export const setRemembers = z.object({ on: z.boolean() })
 export const setReply = z.object({ note })
-export const actOnVisit = z.object({ action: visitAction })
+export const actOnVisit = z.union([z.object({ action: visitAction }), z.object({ action: linkAction, nonce: id })])
+/** The own mascot wants to go and see someone. Only for apps that think for it. */
+export const setOut = z.object({ hostId: id })
 export const setLook = z.object({ look })
 export const givePin = z.object({ pin })
 export const updateMemory = z.object({ worn: z.boolean() })
@@ -309,6 +335,9 @@ export type Pin = z.infer<typeof pin>
 export type ReceiveMode = z.infer<typeof receiveMode>
 export type VisitState = z.infer<typeof visitState>
 export type VisitAction = z.infer<typeof visitAction>
+export type LinkAction = z.infer<typeof linkAction>
+export type Link = z.infer<typeof link>
+export type Signal = z.infer<typeof signal>
 export type CloseReason = z.infer<typeof closeReason>
 export type Visit = z.infer<typeof visit>
 export type Friend = z.infer<typeof friend>

@@ -1,5 +1,5 @@
 import type { Account, Event, Invite, Lease, State, Turn, Visit, VisitAction } from '@anone/contracts'
-import { event, state } from '@anone/contracts'
+import { BRAIN_HEADER, event, state } from '@anone/contracts'
 import { SELF, env, runInDurableObject } from 'cloudflare:test'
 import { expect, vi } from 'vitest'
 import { homeOf, mascotOf } from '../src/env.ts'
@@ -20,6 +20,7 @@ export const join = (over: object = {}, address = newId()) =>
 export class Person {
   events: Event[] = []
   private socket: WebSocket | null = null
+  private local = false
 
   private constructor(
     readonly name: string,
@@ -43,12 +44,15 @@ export class Person {
   get id() {
     return this.account.userId
   }
+  private get headers(): Record<string, string> {
+    return { authorization: `Bearer ${this.account.token}`, ...(this.local && { [BRAIN_HEADER]: 'local' }) }
+  }
   get mascot() {
     return this.account.mascotId
   }
 
   call(method: string, path: string, body?: unknown) {
-    return call(method, path, body, { authorization: `Bearer ${this.account.token}` })
+    return call(method, path, body, this.headers)
   }
 
   async ok<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -65,9 +69,11 @@ export class Person {
     return json.code
   }
 
-  async connect() {
+  /** `local`: the app thinks for the mascot itself. */
+  async connect(local = this.local) {
+    this.local = local
     const response = await SELF.fetch('https://anone.test/v1/events', {
-      headers: { authorization: `Bearer ${this.account.token}`, upgrade: 'websocket' },
+      headers: { ...this.headers, upgrade: 'websocket' },
     })
     expect(response.status).toBe(101)
     const socket = response.webSocket!

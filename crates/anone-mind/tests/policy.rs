@@ -184,5 +184,7 @@ fn it_is_gone_from_the_disk_and_the_rest_is_still_there() {
     assert!(!has(PICTURE) && has("レンが歌を聴いていた"));
     let store = Store::open(&file).unwrap();
     assert!(store.entry(kept).unwrap().is_some() && store.shares().unwrap());
+    // Windows does not delete a file that is open.
+    drop(store);
     std::fs::remove_dir_all(folder).unwrap();
 }
