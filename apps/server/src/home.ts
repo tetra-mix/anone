@@ -7,7 +7,6 @@ import type {
   Nature,
   ReceiveMode,
   SendTurn,
-  Signal,
   State,
   Tale,
   TaleKind,
@@ -253,7 +252,7 @@ export class Home extends DurableObject<Env> {
       const visits = this.sql.exec<{ data: string }>("select data from visits where state in ('connecting', 'active')").toArray()
       for (const { data } of visits) {
         const visit: Visit = JSON.parse(data)
-        if (visit.link?.way === 'iroh') await mascotOf(this.env, visit.mascotId).rekey(this.me()!.userId, visit.id)
+        if (visit.link) await mascotOf(this.env, visit.mascotId).rekey(this.me()!.userId, visit.id)
       }
     } catch (error) {
       // The app connects again, and then this is still to be done.
@@ -262,28 +261,21 @@ export class Home extends DurableObject<Env> {
     }
   }
 
-  /** null: nobody is there who could be reached with iroh. */
+  /** null: nobody is there whom another PC could reach. */
   peerKey(): string | null {
     return this.ctx.getWebSockets(LINKS).length ? (this.ctx.storage.kv.get<string>('peer') ?? null) : null
   }
 
   override webSocketMessage() {}
 
-  private send(event: Event, tag?: string) {
-    for (const socket of this.ctx.getWebSockets(tag)) {
+  private send(event: Event) {
+    for (const socket of this.ctx.getWebSockets()) {
       try {
         socket.send(JSON.stringify(event))
       } catch {
         // It is closing. The app reads the state again when it is back.
       }
     }
-  }
-
-  /** Hands on what the other PC of a visit says, and keeps nothing of it. false: nobody is there to hear it. */
-  signal(visitId: string, signal: Signal): boolean {
-    if (!this.ctx.getWebSockets(LINKS).length) return false
-    this.send({ type: 'signal', visitId, signal }, LINKS)
-    return true
   }
 
   private changed() {
@@ -420,13 +412,13 @@ export class Home extends DurableObject<Env> {
 
   /** Keeps the one place for a guest when it can come, and says whose home this is. null says nothing of the reason: the
    * person here may not want anyone to know that they rest. A mascot whose head stays at home needs a PC that can link to it. */
-  receive(visitId: string, ownerId: string, until: number, links = false): { name: string; mascotName: string; knowsIroh: boolean } | null {
-    const isThere = this.ctx.getWebSockets(links ? LINKS : undefined).length > 0
+  receive(visitId: string, ownerId: string, until: number, links = false): { name: string; mascotName: string } | null {
+    const isThere = links ? !!this.peerKey() : this.ctx.getWebSockets().length > 0
     if (this.friend(ownerId)?.receive !== 'auto' || this.restUntil() || !isThere || this.room())
       return null
     this.ctx.storage.kv.put<Room>('room', { visitId, until })
     const { name, mascotName } = this.me()!
-    return { name, mascotName, knowsIroh: !!this.peerKey() }
+    return { name, mascotName }
   }
 
   rest(on: boolean) {

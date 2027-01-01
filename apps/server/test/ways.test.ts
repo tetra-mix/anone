@@ -39,36 +39,30 @@ async function there() {
   return { aki, ren, visit: await aki.act(leaves, 'hidden') }
 }
 
-describe('a visit by iroh', () => {
+describe('how two PCs find each other', () => {
   test('tells each of the two the key of the other, and nobody else', async () => {
     const { aki, ren } = await pair()
     const visit = await goes(aki, ren)
-    expect(visit.link).toMatchObject({ way: 'iroh' })
-    expect((await ren.visit(visit.id))!.link).toMatchObject({ way: 'iroh' })
     const known = { relays: RELAYS, token: 'the-token' }
-    expect(await aki.ok<Ways>(...ways(visit))).toEqual({ ice: [], iroh: { peer: KEYS.ren, ...known } })
-    expect(await ren.ok<Ways>(...ways(visit))).toEqual({ ice: [], iroh: { peer: KEYS.aki, ...known } })
+    expect(await aki.ok<Ways>(...ways(visit))).toEqual({ peer: KEYS.ren, ...known })
+    expect(await ren.ok<Ways>(...ways(visit))).toEqual({ peer: KEYS.aki, ...known })
 
     const mio = await Person.join('ミオ')
     expect(await mio.refused(...ways(visit))).toBe('NOT_FOUND')
     expect(await aki.refused(...ways(visit, newId()))).toBe('CONFLICT')
     const states = JSON.stringify([await aki.state(), await ren.state()])
     for (const secret of [KEYS.aki, KEYS.ren, 'the-token']) expect(states).not.toContain(secret)
-    const offer = { nonce: visit.link!.nonce, kind: 'offer', sdp: 'v=0' }
-    expect(await aki.refused('POST', path(visit, 'signal'), offer), 'it does not change to the other way').toBe('INVALID')
   })
 
   test.each([
     ['the one who goes', { ...KEYS, aki: null }, irohEnv],
     ['the one who is visited', { ...KEYS, ren: null }, irohEnv],
-    ['the server', KEYS, env],
+    ['the server', KEYS, { ...env, IROH_RELAYS: '' }],
     ['someone who has sent no key but something else', { ...KEYS, ren: 'nonsense' }, irohEnv],
-  ])('is none when %s does not know it', async (_, keys, settings) => {
+  ])('is none when %s does not know how', async (_, keys, settings) => {
     const { aki, ren } = await pair(keys, settings)
-    const visit = await goes(aki, ren)
-    expect(visit.link).not.toHaveProperty('way')
-    expect(await aki.ok<Ways>(...ways(visit))).not.toHaveProperty('iroh')
-    await aki.ok('POST', path(visit, 'signal'), { nonce: visit.link!.nonce, kind: 'offer', sdp: 'v=0' })
+    expect(await aki.refused('POST', '/v1/visits', { hostId: ren.id })).toBe('UNAVAILABLE')
+    expect((await aki.state()).visits).toEqual([])
   })
 
   test('goes on with the same key after the app was closed for a moment', async () => {
@@ -84,10 +78,10 @@ describe('a visit by iroh', () => {
     const { aki, ren, visit } = await there()
     await again(aki, KEYS.new)
     const now = (await ren.visit(visit.id))!
-    expect(now).toMatchObject({ state: 'active', link: { way: 'iroh', up: false, epoch: visit.link!.epoch } })
+    expect(now).toMatchObject({ state: 'active', link: { up: false, epoch: visit.link!.epoch } })
     expect(now.link!.nonce).not.toBe(visit.link!.nonce)
     expect(await ren.refused(...ways(visit)), 'the old connection').toBe('CONFLICT')
-    expect((await ren.ok<Ways>(...ways(now))).iroh!.peer).toBe(KEYS.new)
+    expect((await ren.ok<Ways>(...ways(now))).peer).toBe(KEYS.new)
     await report(aki, now, 'connected')
     await report(ren, now, 'connected')
     await pass(aki.mascot, RELINK_MS)

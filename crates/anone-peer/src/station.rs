@@ -26,8 +26,9 @@ use tokio::{
 use uuid::Uuid;
 
 const ALPN: &[u8] = b"anone/visit/1";
-/// Without a sign of life for this long, the line is dead. There is one every second.
-const SILENCE: Duration = Duration::from_secs(4);
+/// Without a sign of life for this long, the line is dead. QUIC counts from the last sign of this side that came after the last one
+/// from there, and there is one every second. So it can take 4 seconds.
+const SILENCE: Duration = Duration::from_secs(3);
 const SIGN: Duration = Duration::from_secs(1);
 /// How long it may take to get there and back, as long as nobody knows.
 const FIRST_GUESS: Duration = Duration::from_millis(100);

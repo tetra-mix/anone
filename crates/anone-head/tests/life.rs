@@ -1,11 +1,15 @@
 //! Two mascots with heads of their own, a real server and a real connection. Nobody tells them what to do. `pnpm test:e2e` runs this.
 
+#[path = "../../anone-peer/tests/relay/mod.rs"]
+mod relay;
+
 use anone_core::{Api, Engine, Place, Says, Scene, Stage, types::*};
 use anone_head::{Head, Home, Looked, Pace};
 use anone_mind::{Error, Event, Feeling, GoalKind, HOLD_MS, Kind, Source, Store, Who, model::NoModel};
+use anone_peer::Key;
 use anone_voice::Manner;
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::time::{sleep, timeout};
@@ -14,6 +18,10 @@ use uuid::Uuid;
 /// `scripts/e2e.mjs` looks for this in everything that the server has written down.
 const PAINTED: &str = "アキが青い絵を描いていた";
 const SECRET: &str = "アキが緑の手紙を書いていた";
+
+/// The server has been told where it is.
+static RELAY: LazyLock<relay::Relay> =
+    LazyLock::new(|| relay::Relay::stays(std::env::var("ANONE_E2E_RELAY").expect("ANONE_E2E_RELAY").parse().unwrap()));
 
 #[derive(Clone)]
 struct Pc {
@@ -86,6 +94,7 @@ impl Pc {
         let server = std::env::var("ANONE_E2E_SERVER").expect("ANONE_E2E_SERVER");
         let api = Api::new(&server, &me.token).with_own_head();
         api.use_relay_only(false);
+        api.use_key(Key::from_bytes(&std::array::from_fn(|i| me.mascot_id.as_bytes()[i % 16])));
         let engine = Arc::new(Engine::start(api, self.clone()));
         let pace = Pace {
             thinks,
@@ -137,6 +146,7 @@ fn event(ago: Duration, kind: Kind, source: Source, who: Who, fact: &str, topics
 }
 
 async fn friends() -> (Account, Account) {
+    LazyLock::force(&RELAY);
     let server = std::env::var("ANONE_E2E_SERVER").expect("ANONE_E2E_SERVER");
     let code = std::env::var("ANONE_E2E_CODE").expect("ANONE_E2E_CODE");
     let join = async |name: &str, mascot_name: &str, code: String| {

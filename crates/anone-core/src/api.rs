@@ -74,9 +74,8 @@ impl Api {
     }
 
     /// Whether other PCs are only ever reached by way of a relay, so that they do not learn the address of this one. So it is
-    /// until this says otherwise. Connections by
-    /// iroh begin anew when it changes, and for others it counts from the next one on. Where there is no relay there is no visit.
-    /// The server is not told.
+    /// until this says otherwise. Connections begin anew when it changes. When the relay is out of reach there is no visit. The server
+    /// is not told.
     pub fn use_relay_only(&self, on: bool) {
         self.relay_only.send_if_modified(|now| std::mem::replace(now, on) != on);
     }
@@ -85,8 +84,8 @@ impl Api {
         self.relay_only.subscribe()
     }
 
-    /// From now on this PC can be reached with iroh, by this key. The server only hears of the public half. Without a key, visits
-    /// are by WebRTC.
+    /// From now on this PC can be reached with iroh, by this key. The server only hears of the public half. Without a key
+    /// there are no visits.
     pub fn use_key(&self, key: Key) {
         self.station.send_replace(Some(Station::new(key)));
     }
@@ -175,10 +174,6 @@ impl Api {
     pub(crate) async fn ways(&self, mascot: Uuid, visit: Uuid, nonce: Uuid) -> Result<Ways, Error> {
         let path = format!("/v1/mascots/{mascot}/visits/{visit}/ways");
         self.call(Method::POST, &path, json!({ "nonce": nonce })).await
-    }
-
-    pub(crate) async fn signal(&self, mascot: Uuid, visit: Uuid, signal: &Signal) -> Result<(), Error> {
-        self.call(Method::POST, &format!("/v1/mascots/{mascot}/visits/{visit}/signal"), signal).await
     }
 
     /// Gives a guest something to say at home.

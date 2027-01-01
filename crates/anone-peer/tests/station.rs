@@ -1,20 +1,20 @@
 //! Real connections with iroh, between two PCs in one process, and a relay in the same.
 
-mod iroh_relay;
+mod relay;
 
 use anone_peer::{Key, Link, Net, Peer, Station};
 use iroh::{
     Endpoint, EndpointAddr, RelayMap, RelayMode, SecretKey, TransportAddr,
     endpoint::{Connection, presets},
 };
-use iroh_relay::{IrohRelay, WORD};
+use relay::{Relay, WORD};
 use std::time::Duration;
 use tokio::time::{Instant, sleep, timeout};
 use uuid::Uuid;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
-fn net(relay: &IrohRelay, relay_only: bool) -> Net {
+fn net(relay: &Relay, relay_only: bool) -> Net {
     Net { relays: vec![relay.url.clone()], token: Some(WORD.into()), relay_only }
 }
 
@@ -49,7 +49,7 @@ async fn ends(link: &mut Link) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn texts_arrive_in_order_and_both_notice_when_one_hangs_up() {
-    let relay = IrohRelay::open(0).await;
+    let relay = Relay::open(0).await;
     for relay_only in [false, true] {
         let net = net(&relay, relay_only);
         let (here, mut there) = meet((&station(), &net), (&station(), &net)).await;
@@ -79,7 +79,7 @@ async fn texts_arrive_in_order_and_both_notice_when_one_hangs_up() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn it_can_call_before_the_other_one_waits() {
-    let relay = IrohRelay::open(0).await;
+    let relay = Relay::open(0).await;
     let (net, aki, ren) = (net(&relay, false), station(), station());
     let nonce = Uuid::new_v4();
     let (to, from) = (peer(&ren, nonce), peer(&aki, nonce));
@@ -94,7 +94,7 @@ async fn it_can_call_before_the_other_one_waits() {
 /// Each of them gets nowhere, and the right one still gets through after that.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_right_one_gets_in_and_only_once() {
-    let relay = IrohRelay::open(0).await;
+    let relay = Relay::open(0).await;
     let (net, aki, ren, mio) = (net(&relay, false), station(), station(), station());
     let nonce = Uuid::new_v4();
     let (to, from) = (peer(&ren, nonce), peer(&aki, nonce));
@@ -118,7 +118,7 @@ async fn only_the_right_one_gets_in_and_only_once() {
 /// The server has named another key than the one that the other PC has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_for_another_key_does_not_arrive() {
-    let relay = IrohRelay::open(0).await;
+    let relay = Relay::open(0).await;
     let (net, aki, ren) = (net(&relay, false), station(), station());
     let nonce = Uuid::new_v4();
     let (to, from) = (peer(&station(), nonce), peer(&aki, nonce));
@@ -131,7 +131,7 @@ async fn a_call_for_another_key_does_not_arrive() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_relay_that_lets_it_in_there_is_no_way() {
-    let relay = IrohRelay::open(0).await;
+    let relay = Relay::open(0).await;
     let (aki, ren) = (station(), station());
     let none = Net { relays: vec![], token: None, relay_only: false };
     assert!(aki.call(&none, &peer(&ren, Uuid::new_v4())).await.is_none());
@@ -148,7 +148,7 @@ async fn without_a_relay_that_lets_it_in_there_is_no_way() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_lines_can_share_a_station_and_another_net_ends_them() {
-    let relay = IrohRelay::open(0).await;
+    let relay = Relay::open(0).await;
     let (open, hidden) = (net(&relay, false), net(&relay, true));
     let (aki, ren) = (station(), station());
     let mut out = meet((&aki, &open), (&ren, &open)).await;
@@ -170,7 +170,7 @@ async fn two_lines_can_share_a_station_and_another_net_ends_them() {
 }
 
 /// The other PC, with nothing but iroh. It tells by which ways it is connected to `to` within a few seconds.
-async fn looks_at(relay: &IrohRelay, aki: SecretKey, to: &Peer) -> (Connection, Vec<TransportAddr>, Endpoint) {
+async fn looks_at(relay: &Relay, aki: SecretKey, to: &Peer) -> (Connection, Vec<TransportAddr>, Endpoint) {
     let url: iroh::RelayUrl = relay.url.parse().unwrap();
     let map = RelayMap::from(url.clone()).with_auth_token(WORD);
     let builder = Endpoint::builder(presets::Minimal).secret_key(aki).relay_mode(RelayMode::Custom(map));
@@ -203,7 +203,7 @@ async fn looks_at(relay: &IrohRelay, aki: SecretKey, to: &Peer) -> (Connection, 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn with_only_the_relay_the_other_one_never_sees_an_address() {
-    let relay = IrohRelay::open(0).await;
+    let relay = Relay::open(0).await;
     for relay_only in [false, true] {
         let (ren, aki, nonce) = (station(), SecretKey::generate(), Uuid::new_v4());
         let (from, to) = (Peer { id: aki.public().to_string(), nonce }, peer(&ren, nonce));
@@ -221,7 +221,7 @@ async fn with_only_the_relay_the_other_one_never_sees_an_address() {
 /// With nothing but the relay, it has to be noticed when that is gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_relay_a_hidden_line_ends() {
-    let relay = IrohRelay::open(0).await;
+    let relay = Relay::open(0).await;
     let net = net(&relay, true);
     let (aki, ren) = (station(), station());
     let mut both = meet((&aki, &net), (&ren, &net)).await;

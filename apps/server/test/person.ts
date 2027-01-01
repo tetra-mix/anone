@@ -21,8 +21,8 @@ export class Person {
   events: Event[] = []
   private socket: WebSocket | null = null
   private local = false
-  /** With which iroh could reach this PC. */
-  key: string | null = null
+  /** By which another PC can reach this one. */
+  key: string | null = newId().replaceAll('-', '').repeat(2)
 
   private constructor(
     readonly name: string,

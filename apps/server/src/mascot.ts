@@ -1,9 +1,8 @@
-import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, LinkAction, Look, Mood, Nature, Pastime, Signal, Visit, VisitAction, Ways } from '@anone/contracts'
+import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, LinkAction, Look, Mood, Nature, Pastime, Visit, VisitAction, Ways } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Outcome, type Ties, areCross, bondOf, closeness, lived, outcomeOf, strangers } from './bond.ts'
-import { type Env, homeOf, mascotOf } from './env.ts'
+import { type Env, homeOf, mascotOf, relaysOf } from './env.ts'
 import { type Diary, type Tally, begin, dayOf, emptyDiary, fondnessOf, goOut, grow, hear, newborn, nothing, startOf, sum } from './growth.ts'
-import { iceOf, relaysOf } from './ice.ts'
 import { type Felt, moodAfter } from './mood.ts'
 import { MAX_OUTINGS_PER_DAY, SAME_HOME_MS, answerCall, soonMs, stayFor, waitMs } from './outing.ts'
 import { type Done, type Likings, afterDay, afterVisit, into, unattached } from './pastimes.ts'
@@ -28,10 +27,6 @@ const SETTLES_MS = 20_000
 const KEEP_CLOSED_MS = 30 * 24 * 3_600_000
 /** From one try to get to a friend until the next, when nothing came of the first. */
 const TRY_AGAIN_MS = 60_000
-/** How often one side may send the same connection. What is lost is sent again. */
-const MOST_SIGNALS = 20
-/** A relay can be used for this much longer than the visit should last. */
-const RELAY_SPARE_MS = 10 * 60_000
 
 /** It thinks this long after someone has begun to show it, and then again after the last time. */
 const THINKS_FIRST_MS = 5 * 60_000
@@ -117,10 +112,6 @@ export class Mascot extends DurableObject<Env> {
   /** Who has stopped being a friend while it looked for someone to visit. */
   private readonly parted = new Set<string>()
   private readonly settling = new Set<string>()
-  /** For the latest connection, by who has sent them. */
-  private signals = { nonce: '', owner: 0, host: 0 }
-  /** For the latest connection, too. Whoever asks again gets the same. */
-  private handed: { nonce: string; to: Partial<Record<Party, ReturnType<typeof iceOf>>> } = { nonce: '', to: {} }
   /** For trying it out: how many times faster the days go by. */
   private readonly pace = Number(this.env.PACE) || 1
 
@@ -195,35 +186,10 @@ export class Mascot extends DurableObject<Env> {
     const party = trip && this.partyOf(trip, userId)
     if (!trip || !party) return fail('NOT_FOUND')
     if (!isOnItsWay(trip) || trip.line?.nonce !== nonce) return fail('CONFLICT')
-    if (trip.line.way === 'iroh') {
-      const peer = await homeOf(this.env, party === 'owner' ? trip.hostId : trip.ownerId).peerKey()
-      if (!peer) return fail('UNAVAILABLE')
-      const token = this.env.IROH_RELAY_TOKEN
-      return ok({ ice: [], iroh: { peer, relays: relaysOf(this.env), ...(token && { token }) } })
-    }
-    if (this.handed.nonce !== nonce) this.handed = { nonce, to: {} }
-    const { to } = this.handed
-    const left = trip.deadline - this.now() + (trip.state === 'connecting' ? CONNECT_MS + trip.stayMs : 0)
-    const { ice, isWhole } = await (to[party] ??= iceOf(this.env, left + RELAY_SPARE_MS))
-    if (!isWhole) delete to[party]
-    return ok({ ice })
-  }
-
-  /** Hands on what one of the two PCs needs to find the other, and keeps nothing of it. */
-  async signal(userId: string, visitId: string, signal: Signal): Promise<Result<null>> {
-    if (!this.self()) return fail('NOT_FOUND')
-    this.tick()
-    const trip = this.trip(visitId)
-    const party = trip && this.partyOf(trip, userId)
-    if (!trip || !party) return fail('NOT_FOUND')
-    const isOpen = trip.state === 'connecting' || trip.state === 'active'
-    if (!isOpen || trip.line?.nonce !== signal.nonce) return fail('CONFLICT')
-    if (trip.line.way) return fail('INVALID')
-    if ((signal.kind === 'offer') !== (party === 'owner')) return fail('INVALID')
-    if (this.signals.nonce !== signal.nonce) this.signals = { nonce: signal.nonce, owner: 0, host: 0 }
-    if (++this.signals[party] > MOST_SIGNALS) return fail('TOO_MANY')
-    const isHeard = await homeOf(this.env, party === 'owner' ? trip.hostId : trip.ownerId).signal(visitId, signal)
-    return isHeard ? ok(null) : fail('UNAVAILABLE')
+    const peer = await homeOf(this.env, party === 'owner' ? trip.hostId : trip.ownerId).peerKey()
+    if (!peer) return fail('UNAVAILABLE')
+    const token = this.env.IROH_RELAY_TOKEN
+    return ok({ peer, relays: relaysOf(this.env), ...(token && { token }) })
   }
 
   /** From now on its head is on the PC of its owner, or here again. */
@@ -638,18 +604,17 @@ export class Mascot extends DurableObject<Env> {
     // It stays longer with someone it likes, but never beyond the hour.
     const stayMs = Math.max(15 * 60_000, stayFor(this.traits(), this.dice) * (0.6 + 0.004 * closeness(me, ties))) / this.pace
     const host = homeOf(this.env, userId)
-    // Both have to know it. It is never tried as well when the other way fails.
-    const knowsIroh = links && relaysOf(this.env).length > 0 && !!(await homeOf(this.env, ownerId).peerKey().catch(() => null))
+    // The other PC could not find this one.
+    if (links && !(relaysOf(this.env).length && (await homeOf(this.env, ownerId).peerKey().catch(() => null)))) return null
     const until = this.now() + PREPARE_MS + stayMs + 10 * 60_000
     const there = await host.receive(id, ownerId, until, links).catch(() => null)
     if (!there) return null
-    const way = knowsIroh && there.knowsIroh ? ('iroh' as const) : undefined
     if (this.parted.has(userId) || !goes()) {
       await host.releaseRoom(id).catch(() => {})
       return null
     }
     const goal = wanted()
-    const line = links && { epoch: this.nextLine(), nonce: crypto.randomUUID(), up: { owner: false, host: false }, lostAt: null, ...(way && { way }) }
+    const line = links && { epoch: this.nextLine(), nonce: crypto.randomUUID(), up: { owner: false, host: false }, lostAt: null }
     const trip: Trip = {
       id,
       mascotId: me,

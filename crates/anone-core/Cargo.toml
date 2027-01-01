@@ -20,8 +20,6 @@ uuid.workspace = true
 [dev-dependencies]
 iroh-relay = { version = "1.7.0", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 tokio = { workspace = true, features = ["io-util", "process"] }
-turn = "0.17.5"
-webrtc-util = "0.17.5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

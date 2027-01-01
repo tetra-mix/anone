@@ -413,65 +413,17 @@ pub struct LinkTo {
     pub nonce: Uuid,
     /// Both have said that they are connected.
     pub up: bool,
-    /// None is WebRTC.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub way: Option<LinkWay>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LinkWay {
-    Iroh,
 }
 
 /// What helps this PC to find the other one, for one connection.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Ways {
-    pub ice: Vec<IceServer>,
-    /// Only for a link by iroh.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub iroh: Option<IrohWays>,
-}
-
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub struct IrohWays {
     /// The key of the other PC.
     pub peer: String,
     pub relays: Vec<String>,
     /// Lets this PC use the relays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
-}
-
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub struct IceServer {
-    pub urls: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub username: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credential: Option<String>,
-}
-
-/// What the other PC needs to find this one.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub struct Signal {
-    pub nonce: Uuid,
-    pub kind: SignalKind,
-    pub sdp: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SignalKind {
-    Offer,
-    Answer,
-}
-
-/// It has the addresses of someone's PC in it.
-impl std::fmt::Debug for Signal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Signal({:?})", self.kind)
-    }
 }
 
 /// Otherwise `null` would be the same as nothing.
@@ -556,17 +508,8 @@ pub struct Turns {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    Changed {
-        revision: u64,
-    },
-    Turn {
-        turn: Turn,
-    },
-    Signal {
-        #[serde(rename = "visitId")]
-        visit_id: Uuid,
-        signal: Signal,
-    },
+    Changed { revision: u64 },
+    Turn { turn: Turn },
 }
 
 /// Someone who starts, with a mascot that has lived on this PC only so far. The PC makes the token and the ID of the mascot, so
@@ -698,10 +641,6 @@ mod tests {
         round_trip::<Lived>(fixture!("lived"));
         round_trip::<Visit>(fixture!("visit_link"));
         round_trip::<Ways>(fixture!("ways"));
-        round_trip::<Visit>(fixture!("visit_iroh"));
-        round_trip::<Ways>(fixture!("ways_iroh"));
-        round_trip::<Signal>(fixture!("signal"));
-        round_trip::<Event>(fixture!("event_signal"));
     }
 
     /// What a server from before says. See `PROTOCOL` in packages/contracts.

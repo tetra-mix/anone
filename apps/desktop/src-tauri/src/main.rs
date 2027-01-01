@@ -206,7 +206,7 @@ impl App {
         let has_own_head = !std::env::var("ANONE_BRAIN").is_ok_and(|brain| brain == "server");
         let api = if has_own_head { api.with_own_head() } else { api };
         if has_own_head {
-            // The system may ask the person for it. Nobody waits for that: until then visits are by WebRTC.
+            // The system may ask the person for it. Nobody waits for that: until then there are no visits.
             let (api, profile) = (api.clone(), self.profile.clone());
             tauri::async_runtime::spawn(async move {
                 if let Some(key) = credentials::key(&profile).await {

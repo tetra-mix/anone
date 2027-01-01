@@ -1,4 +1,4 @@
-import type { Bond, CloseReason, Link, Look, Nature, Visit } from '@anone/contracts'
+import type { Bond, CloseReason, Look, Nature, Visit } from '@anone/contracts'
 
 const MINUTE = 60_000
 
@@ -23,8 +23,6 @@ export interface Line {
   nonce: string
   up: Record<Party, boolean>
   lostAt: number | null
-  /** Not there when it is WebRTC. */
-  way?: Link['way']
 }
 
 /** The visit as the mascot's home base knows it. */
@@ -198,7 +196,7 @@ export function nextTick(trip: Trip, leaseUntil: number): number | null {
 export function viewFor(party: Party, trip: Trip, loose: boolean): Visit {
   const { line, stayMs, hostReady, sourceHidden, startedAt, calledAt, endedAt, hostMascotId, hostMascotName, epochs, goalId, ...rest } =
     trip
-  const link = line && isOnItsWay(trip) && { epoch: line.epoch, nonce: line.nonce, up: isLinked(trip), ...(line.way && { way: line.way }) }
+  const link = line && isOnItsWay(trip) && { epoch: line.epoch, nonce: line.nonce, up: isLinked(trip) }
   // Trips from before may still have a pin.
   const visit = { ...rest, pin: null, ...(link && { link }) }
   if (party === 'host') return { ...visit, loose, called: null }

@@ -4,12 +4,10 @@
 mod frames;
 mod keep;
 mod link;
-mod rtc;
 mod session;
 mod station;
 
 pub use keep::{Ask, News, Over, keep};
 pub use link::Link;
-pub use rtc::{Dial, Ice, Ways, answer, offer};
 pub use session::{ANSWER, Call, Cut, Got, LONGEST_PERSON, LONGEST_SAY, Session, Side, TURN, Tell, Untold};
 pub use station::{Key, Net, Peer, Station};

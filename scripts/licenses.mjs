@@ -26,7 +26,6 @@ const AT_PAGE = {
   'rusticata/asn1-rs': 'asn1-rs',
   'servo/stylo': 'stylo',
   'utilityai/llama-cpp-rs': 'llama-cpp-rs',
-  'webrtc-rs/rtc': 'rtc',
   'wravery/webview2-rs': 'webview2-rs',
 }
 /** Their packages only have the license of the parts that they have from others. */
