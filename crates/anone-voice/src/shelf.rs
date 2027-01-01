@@ -32,6 +32,30 @@ pub struct Offer {
 /// The first is the one to suggest.
 pub const OFFERS: &[Offer] = &[
     Offer {
+        id: "gemma-3-270m-it-q8_0",
+        name: "Gemma 3 270M",
+        made_by: "Google（GGUF への変換: ggml-org）",
+        page: "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF",
+        terms: "Gemma Terms of Use（使ってはいけない用途の決まりがあります）。Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms",
+        terms_page: "https://ai.google.dev/gemma/terms",
+        bytes: 291_545_600,
+        needs_mb: 400,
+        sha256: "0ef57d2c838458a1952664260dcba38e5bdda37494f3af732f06e4add24068e3",
+        url: "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF/resolve/e7647be17ae1108f2f605ed061ca0608b171afff/gemma-3-270m-it-Q8_0.gguf",
+    },
+    Offer {
+        id: "lfm2.5-1.2b-jp-202606-q4_k_m",
+        name: "LFM2.5 1.2B JP",
+        made_by: "Liquid AI",
+        page: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF",
+        terms: "LFM Open License v1.0（年間売上 1,000 万ドル以上の組織は商用利用できません）",
+        terms_page: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF/blob/main/LICENSE",
+        bytes: 730_894_624,
+        needs_mb: 800,
+        sha256: "23d4d4060cb06463563f6e8644bbbc7d1cb0bfe4cf21d5edf3ccc6f515fd44bb",
+        url: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF/resolve/448ba3f7d408c2f5c32cec8038612f7c1ed9f054/LFM2.5-1.2B-JP-202606-Q4_K_M.gguf",
+    },
+    Offer {
         id: "sarashina2.2-0.5b-instruct-q4_k_m",
         name: "sarashina2.2 0.5B",
         made_by: "SB Intuitions（GGUF への変換: mmnga）",
@@ -39,21 +63,9 @@ pub const OFFERS: &[Offer] = &[
         terms: "MIT License",
         terms_page: "https://huggingface.co/sbintuitions/sarashina2.2-0.5b-instruct-v0.1/blob/main/LICENSE",
         bytes: 528_204_672,
-        needs_mb: 900,
+        needs_mb: 700,
         sha256: "bb03044eff8f15f6517c568312ee4b6b84945e3bd177e81beb4e2d4baa83cdff",
         url: "https://huggingface.co/mmnga/sarashina2.2-0.5b-instruct-v0.1-gguf/resolve/5c71186a7a57b8c0325dec70ba2f295303effcd8/sarashina2.2-0.5b-instruct-v0.1-Q4_K_M.gguf",
-    },
-    Offer {
-        id: "lfm2.5-1.2b-jp-q4_k_m",
-        name: "LFM2.5 1.2B JP",
-        made_by: "Liquid AI",
-        page: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-GGUF",
-        terms: "LFM Open License v1.0（年間売上 1,000 万ドル以上の組織は商用利用できません）",
-        terms_page: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-GGUF/blob/main/LICENSE",
-        bytes: 730_895_296,
-        needs_mb: 1_300,
-        sha256: "608beed14e975a4edd8932c42ac3e64cf1c97da4ee2c5f2c7b6bfbcdb1a90680",
-        url: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-GGUF/resolve/170ae1cecf0e74b0b25bd704047160fba9f613c6/LFM2.5-1.2B-JP-Q4_K_M.gguf",
     },
 ];
 
