@@ -18,7 +18,7 @@ const CALL: &str = "そろそろ帰っておいで";
 const DISMISS: &str = "お客さんを帰してあげる";
 const REST: &str = "今日はおやすみ（誰も来ない）";
 const PUT_AWAY: &str = "画面から隠す";
-const WATCH: &str = "許した窓を見る";
+const WATCH: &str = "アプリの画面を見る";
 const ROAMS: &str = "動きまわる";
 const HOW_OFTEN: [(&str, &str, Roams); 3] = [
     ("roams_never", "じっとしている", Roams::Never),
