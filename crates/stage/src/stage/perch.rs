@@ -26,6 +26,8 @@ pub(super) struct Climb {
     /// When to go home after a fall.
     returns: Option<Instant>,
     fell: Vec<Instant>,
+    /// On its way home from the window that it has come out of. Its home may be on top of another one.
+    pub comes_home: bool,
 }
 
 struct Perch {
@@ -73,7 +75,7 @@ impl Climb {
     }
 
     /// Soon looks for something to stand on at the place where it is.
-    fn settles(&mut self, now: Instant) {
+    pub(super) fn settles(&mut self, now: Instant) {
         self.drops = Some((now + LET_GO, false));
     }
 
@@ -169,7 +171,8 @@ impl Stage {
         });
         let Some(y) = y else { return };
         let flight = Flight::fall(at, y, self.window.units(), now);
-        self.climb.air = Some(Air { flight, ledge, is_home: true, is_fall: false });
+        // One that has come out of its house goes home from there.
+        self.climb.air = Some(Air { flight, ledge, is_home: !self.play.is_out, is_fall: false });
         self.artist.is_in_the_air(false, None);
     }
 

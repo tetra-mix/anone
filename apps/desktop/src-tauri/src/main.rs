@@ -48,6 +48,8 @@ pub struct App {
     pub newborn: Mutex<Option<newborn::Newborn>>,
     pub drafts: Mutex<HashMap<Uuid, String>>,
     pub chat_with: Mutex<Option<Uuid>>,
+    /// Where the one that the person talks to has its feet in the window of the home.
+    pub indoors_at: Mutex<Option<(f64, f64)>>,
     /// In logical pixels, as its content needs it.
     pub bubble_height: Mutex<f64>,
     /// The system did not say whether someone has signed in here before.
@@ -260,6 +262,7 @@ fn main() {
         newborn: Mutex::default(),
         drafts: Mutex::default(),
         chat_with: Mutex::default(),
+        indoors_at: Mutex::default(),
         bubble_height: Mutex::new(60.0),
         unreadable: AtomicBool::default(),
         drawn_simply: AtomicBool::default(),

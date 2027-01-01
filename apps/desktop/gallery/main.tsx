@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryBook } from '../src/DiaryView.tsx'
-import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
 import { FriendCard, House, Invites, MayShare, Rejected, RelayOnly, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
@@ -44,7 +43,6 @@ const SECTIONS = {
   history: '前の話',
   diary: '日記',
   home: '家',
-  dressing: '着せ替え',
   basics: 'ボタンと入力',
 }
 
@@ -136,10 +134,18 @@ function Gallery() {
       </Section>
 
       <Section id="home">
-        <Grid wide>
-          <Window title="家" height={640}>
-            <House snapshot={{ ...snapshot, here: [] }} state={state} />
+        <Grid one>
+          <Window title="家。着せ替えもここから" height={650} width={900}>
+            <House snapshot={snapshot} state={{ ...state, visits: [] }} />
           </Window>
+          <Window title="友達" height={650} width={900}>
+            <House snapshot={snapshot} state={{ ...state, visits: [] }} start="friends" />
+          </Window>
+          <Window title="まだ友達がいない" height={650} width={900}>
+            <House snapshot={{ ...snapshot, alone: true }} state={{ ...state, visits: [], friends: [] }} start="friends" />
+          </Window>
+        </Grid>
+        <Grid wide>
           <Window title="言語モデル" height={430}>
             <Page>
               <Offers offers={offers} isBusy />
@@ -199,16 +205,8 @@ function Gallery() {
             <Told friends={[aki]} />
           </Part>
           <Part title="招待">
-            <Invites first={false} />
+            <Invites />
           </Part>
-        </Grid>
-      </Section>
-
-      <Section id="dressing">
-        <Grid wide>
-          <Window title="着せ替え" height={640}>
-            <Dressing wardrobe={wardrobe as Wardrobe} me={state.me} done={() => {}} />
-          </Window>
         </Grid>
       </Section>
 

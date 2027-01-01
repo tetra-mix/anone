@@ -134,6 +134,8 @@ export const friend = z.object({
   name: z.string(),
   mascotId: id,
   mascotName: z.string(),
+  /** null: the look that everyone starts with. Not there: nobody has told this home yet. */
+  look: look.nullable().optional(),
   /** How I receive this friend's mascot. */
   receive: receiveMode,
   /** What my mascot tells this friend when it is there the next time. */

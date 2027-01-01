@@ -2,8 +2,8 @@
 //! what to show from wherever it is.
 
 use anone_core::{
-    Place, Says, Scene,
-    types::{Deed, Errand, Look},
+    Actor, Place, Says, Scene,
+    types::{Deed, Errand},
 };
 use anone_stage::{Event, Frame, Heard, Heed, Look as LookAt, Options, Roams, Stage, Target, Wishes};
 use serde::{Deserialize, Serialize};
@@ -34,14 +34,27 @@ pub struct Shared {
     wishes: Mutex<Wishes>,
     /// What the person said to everyone here, as far as the mascots get to know it.
     heard: Mutex<Vec<Heard>>,
-    /// What the own mascot tries on, on this screen only.
-    trying: Mutex<Option<Look>>,
+    indoors: Mutex<Indoors>,
     /// What the head on this PC lets the mascots say to each other, and what it would like its own body to do.
     says: Mutex<HashMap<Uuid, Says>>,
     errand: Mutex<Option<Errand>>,
     comes_from: Mutex<Option<(f64, f64)>>,
     changed: Notify,
     around: Mutex<Option<Around>>,
+}
+
+/// Whoever is here is in the window of the home as long as that is open, and not on the desktop.
+#[derive(Default)]
+struct Indoors {
+    is_in: bool,
+    /// The window goes once they are on the desktop again.
+    closes: bool,
+    /// Where they come down from then.
+    feet: Option<(f64, f64)>,
+    /// What had been said when they came in or went out. Nobody says it once more there.
+    said: Vec<Uuid>,
+    /// Who is in there, as the page knows it.
+    actors: Vec<Actor>,
 }
 
 /// Where the window is, for what opens next to it.
@@ -120,7 +133,7 @@ pub fn has_guest(app: &AppHandle) -> bool {
 /// Whether the own mascot is here, and not out of sight.
 pub fn is_seen(app: &AppHandle) -> bool {
     let shared = app.state::<Shared>();
-    let is_away = shared.wishes.lock().unwrap().put_away;
+    let is_away = shared.wishes.lock().unwrap().put_away || is_indoors(app);
     !is_away && shared.scene.lock().unwrap().actors.iter().any(|actor| actor.place == Place::Own)
 }
 
@@ -213,11 +226,49 @@ fn add_head(shared: &Shared, scene: &mut Scene) {
     }
 }
 
-/// Shows the own mascot in another look, without telling anyone. None ends that.
-pub fn try_on(app: &AppHandle, look: Option<Look>) {
+fn turns(scene: &Scene, shared: &Shared) -> Vec<Uuid> {
+    let here = scene.actors.iter().filter_map(|actor| actor.says.as_ref());
+    here.chain(shared.says.lock().unwrap().values()).map(|says| says.turn).collect()
+}
+
+/// They come into the window of the home.
+pub fn come_in(app: &AppHandle) {
     let shared = app.state::<Shared>();
-    *shared.trying.lock().unwrap() = look;
+    {
+        let scene = shared.scene.lock().unwrap();
+        let mut indoors = shared.indoors.lock().unwrap();
+        if indoors.is_in || indoors.closes {
+            return;
+        }
+        *indoors = Indoors { is_in: true, said: turns(&scene, &shared), ..Indoors::default() };
+    }
+    // There it cannot be looking at a window.
+    watch::interrupt(app);
     shared.changed.notify_one();
+}
+
+/// They go back to the desktop, and come down from `feet`, which counts as a [`Frame`] does. None: they are where they live.
+/// `closes`: the window goes, but not before they are there. Says whether there is anything to wait for.
+pub fn go_out(app: &AppHandle, feet: Option<(f64, f64)>, closes: bool) -> bool {
+    let shared = app.state::<Shared>();
+    let scene = shared.scene.lock().unwrap();
+    let mut indoors = shared.indoors.lock().unwrap();
+    if !indoors.is_in {
+        return false;
+    }
+    let feet = feet.filter(|_| !indoors.actors.is_empty());
+    *indoors = Indoors { closes, feet, said: turns(&scene, &shared), ..Indoors::default() };
+    shared.changed.notify_one();
+    true
+}
+
+pub fn is_indoors(app: &AppHandle) -> bool {
+    app.state::<Shared>().indoors.lock().unwrap().is_in
+}
+
+/// Who is in the window of the home.
+pub fn indoors(app: &AppHandle) -> Vec<Actor> {
+    app.state::<Shared>().indoors.lock().unwrap().actors.clone()
 }
 
 /// The part of the window that must not be covered, in logical pixels from its left, and the middle of one mascot.
@@ -348,16 +399,8 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let shared = app.state::<Shared>();
         let mut scene = shared.scene.lock().unwrap().clone();
         add_head(&shared, &mut scene);
-        let mut wishes = *shared.wishes.lock().unwrap();
-        let trying = shared.trying.lock().unwrap().clone();
-        if trying.is_some()
-            && let Some(own) = scene.actors.iter_mut().find(|actor| actor.place == Place::Own)
-        {
-            own.look = trying;
-            // It stands still and shows its face.
-            wishes.writing = true;
-            wishes.heed = Some(Heed { mascot: own.mascot_id, at: Instant::now() });
-        }
+        let wishes = *shared.wishes.lock().unwrap();
+        let closes = keep_indoors(app, &shared, stage, &mut scene);
         for heard in shared.heard.lock().unwrap().drain(..) {
             stage.hear(heard);
         }
@@ -369,6 +412,9 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let pause = stage.tick(&scene, wishes);
         if !scene.actors.is_empty() {
             windows::close_setup(app);
+        }
+        if closes {
+            windows::close_home(app);
         }
         if let Some(window) = stage.shows_look() {
             watch::arrived(app, window);
@@ -419,6 +465,29 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         }
         pause
     })
+}
+
+/// Takes those who are in the window of the home off the desktop. Says whether that window is to go now.
+fn keep_indoors(app: &AppHandle, shared: &Shared, stage: &mut Stage, scene: &mut Scene) -> bool {
+    let mut indoors = shared.indoors.lock().unwrap();
+    for actor in &mut scene.actors {
+        actor.says.take_if(|says| indoors.said.contains(&says.turn));
+    }
+    if indoors.is_in {
+        scene.tales.clear();
+        let mut actors = std::mem::take(&mut scene.actors);
+        // It does not run errands in there.
+        actors.iter_mut().for_each(|actor| actor.errand = None);
+        if indoors.actors != actors {
+            indoors.actors.clone_from(&actors);
+            let _ = app.emit("indoors", actors);
+        }
+    } else if let Some(feet) = indoors.feet.take()
+        && !scene.actors.is_empty()
+    {
+        stage.comes_out(feet);
+    }
+    std::mem::take(&mut indoors.closes)
 }
 
 pub fn catalog(app: &AppHandle) -> PathBuf {

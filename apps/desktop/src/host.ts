@@ -74,6 +74,17 @@ export interface Play {
   still: boolean
 }
 
+/** Someone who is in the window of the home. See anone-core's `Actor`. */
+export interface Inside {
+  mascotId: string
+  place: 'own' | 'guest'
+  name: string
+  /** null: the look that everyone starts with. */
+  look: Look | null
+  /** Empty until the first words come. */
+  says: { turn: string; text: string; done: boolean } | null
+}
+
 /** What there is to choose from. See wardrobe.rs. */
 export interface Wardrobe {
   characterId: Look['characterId']
@@ -190,7 +201,10 @@ export const host = {
   remember: (on: boolean) => invoke<void>('remember', { on }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
   wardrobe: () => invoke<Wardrobe | null>('wardrobe'),
-  tryOn: (look: Look | null) => invoke<void>('try_on', { look }),
+  indoors: () => invoke<Inside[]>('indoors'),
+  /** `seen`: the window of the home is there to be seen. */
+  comeIn: (seen: boolean) => invoke<void>('come_in', { seen }),
+  talkIndoors: (mascot: string, feet: [x: number, y: number]) => invoke<void>('talk_indoors', { mascot, feet }),
   setLook: (mascot: string, look: Look) => invoke<void>('set_look', { mascot, look }),
   act: (mascot: string, visit: string, action: VisitAction) => invoke<void>('act', { mascot, visit, action }),
   /** `sentTo` is the company that the person has been told it goes to. */
