@@ -33,4 +33,4 @@ It is built into the app and is a work of its own. Its source is not public, and
 
 The 3D models of the characters, and of what they wear and hold
 
-CC0 1.0, other than Soft Boy, which is part of Ambit: https://creativecommons.org/publicdomain/zero/1.0/
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
