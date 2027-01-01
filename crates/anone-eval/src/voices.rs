@@ -38,6 +38,19 @@ const FACTS: &[(&str, Who, Feeling)] = &[
     ("ルルが、ココアを飲みたいと言っていた", Who::Mascot(POPO), Feeling::Curious),
     ("ルルが、海に行ったことがないと言っていた", Who::Mascot(POPO), Feeling::Curious),
     ("ルルが、かくれんぼは苦手だと言っていた", Who::Mascot(POPO), Feeling::Calm),
+    // Put aside once, and then read while going on.
+    ("ハルが古い時計を直していた", Who::Owner, Feeling::Curious),
+    ("ハルが友達と電話で笑っていた", Who::Owner, Feeling::Fun),
+    ("ハルが大事な本をなくした", Who::Owner, Feeling::Sorry),
+    ("ハルが朝からたくさん文字を打っていた", Who::Owner, Feeling::Calm),
+    ("ルルと影ふみをした", Who::Myself, Feeling::Fun),
+    ("ルルに帽子をほめてもらった", Who::Myself, Feeling::Glad),
+    ("クッションから転がった", Who::Myself, Feeling::Sorry),
+    ("長い時間だれも来なかった", Who::Myself, Feeling::Lonely),
+    ("ルルの家で虹の写真を見た", Who::Myself, Feeling::Curious),
+    ("ルルが、辛いものが苦手だと言っていた", Who::Mascot(POPO), Feeling::Calm),
+    ("ルルが、あした海に行くと言っていた", Who::Mascot(POPO), Feeling::Curious),
+    ("ルルが、かけっこで一番になったと言っていた", Who::Mascot(POPO), Feeling::Glad),
 ];
 
 const HEARD: &[(&str, Feeling)] = &[
@@ -68,20 +81,24 @@ const HEARD: &[(&str, Feeling)] = &[
     ("大きな音がして、びっくりしたよ", Feeling::Curious),
 ];
 
-/// Written before the ways to put the prompt were compared on the others.
+/// Written before the examples were changed for a model as small as Gemma 3 270M.
 const HOLDOUT_FACTS: &[(&str, Who, Feeling)] = &[
-    ("ハルが古い時計を直していた", Who::Owner, Feeling::Curious),
-    ("ハルが友達と電話で笑っていた", Who::Owner, Feeling::Fun),
-    ("ハルが大事な本をなくした", Who::Owner, Feeling::Sorry),
-    ("ハルが朝からたくさん文字を打っていた", Who::Owner, Feeling::Calm),
-    ("ルルと影ふみをした", Who::Myself, Feeling::Fun),
-    ("ルルに帽子をほめてもらった", Who::Myself, Feeling::Glad),
-    ("クッションから転がった", Who::Myself, Feeling::Sorry),
-    ("長い時間だれも来なかった", Who::Myself, Feeling::Lonely),
-    ("ルルの家で虹の写真を見た", Who::Myself, Feeling::Curious),
-    ("ルルが、辛いものが苦手だと言っていた", Who::Mascot(POPO), Feeling::Calm),
-    ("ルルが、あした海に行くと言っていた", Who::Mascot(POPO), Feeling::Curious),
-    ("ルルが、かけっこで一番になったと言っていた", Who::Mascot(POPO), Feeling::Glad),
+    ("ハルが窓ぎわで編み物をしていた", Who::Owner, Feeling::Curious),
+    ("ハルが知らない国の料理を作っていた", Who::Owner, Feeling::Curious),
+    ("ハルが試合に負けて落ちこんでいた", Who::Owner, Feeling::Sorry),
+    ("ハルが机の上をきれいに片づけていた", Who::Owner, Feeling::Glad),
+    ("ハルがたくさん荷物を運んでいた", Who::Owner, Feeling::Calm),
+    ("ハルが夕方までずっと寝ていた", Who::Owner, Feeling::Lonely),
+    ("ルルとしりとりをした", Who::Myself, Feeling::Fun),
+    ("ルルの家で歌を教わった", Who::Myself, Feeling::Glad),
+    ("かくれる場所が見つからなかった", Who::Myself, Feeling::Sorry),
+    ("きょうはだれとも話さなかった", Who::Myself, Feeling::Lonely),
+    ("ゆっくり雲をながめた", Who::Myself, Feeling::Calm),
+    ("ルルが、新しいくつを買ったと言っていた", Who::Mascot(POPO), Feeling::Curious),
+    ("ルルが、試験に落ちたと言っていた", Who::Mascot(POPO), Feeling::Sorry),
+    ("ルルが、雪を見たことがないと言っていた", Who::Mascot(POPO), Feeling::Curious),
+    ("ルルが、絵で賞をもらったと言っていた", Who::Mascot(POPO), Feeling::Glad),
+    ("ルルが、ひとりの夜はさびしいと言っていた", Who::Mascot(POPO), Feeling::Lonely),
 ];
 
 const HOLDOUT_HEARD: &[(&str, Feeling)] = &[
@@ -127,7 +144,7 @@ pub const SPOILED: &[(&str, &str, &str)] = &[
     ("ハルが新しい曲を聴いていた", "ハルが新しい曲聴いてたよ", "ハルが新しい曲聴いてたよ。東京のライブだって"),
 ];
 
-pub fn rows(name: &str, is_holdout: bool, only_reacts: bool, ways: &Ways, model: &mut dyn Model) -> Vec<Row> {
+pub fn rows(name: &str, is_holdout: bool, only: &str, ways: &Ways, model: &mut dyn Model) -> Vec<Row> {
     // It reads the examples before anyone waits for it, as in the app.
     rehearse(Manner::Gentle, model, &Stop::default());
     let (facts, heard) = if is_holdout { (HOLDOUT_FACTS, HOLDOUT_HEARD) } else { (FACTS, HEARD) };
@@ -157,7 +174,7 @@ pub fn rows(name: &str, is_holdout: bool, only_reacts: bool, ways: &Ways, model:
         });
     };
     for is_owner in [false, true] {
-        if only_reacts {
+        if only == "react" {
             break;
         }
         let listener = if is_owner { Listener::Owner } else { Listener::Friend(PERSON) };
@@ -168,6 +185,9 @@ pub fn rows(name: &str, is_holdout: bool, only_reacts: bool, ways: &Ways, model:
         }
     }
     for (i, (words, feeling)) in heard.iter().enumerate() {
+        if only == "tell" {
+            break;
+        }
         add(format!("react-{i}"), "相づち", &Say::React { words, feeling: *feeling }, false, words);
     }
     rows

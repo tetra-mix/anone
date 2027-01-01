@@ -21,7 +21,7 @@ anone-eval check-judge|judge --model a.gguf [one/scores.jsonl other/scores.jsonl
   --holdout      only once, when everything is decided
   --model        needs --features llama
   --no-examples  for voices: the model is told what to do instead
-  --reacts       for voices: only how it nods along
+  --only tell|react  for voices: one of the two
   --no-checks    for voices: whatever it says";
 
 fn main() {
@@ -35,14 +35,14 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let what = args.next().unwrap_or_default();
     let (mut is_holdout, mut model, mut out, mut files) = (false, None, None, Vec::new());
-    let (mut ways, mut only_reacts) = (Ways::default(), false);
+    let (mut ways, mut only) = (Ways::default(), String::new());
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--holdout" => is_holdout = true,
             "--model" => model = args.next().map(PathBuf::from),
             "--out" => out = args.next().map(PathBuf::from),
             "--no-examples" => ways.has_examples = false,
-            "--reacts" => only_reacts = true,
+            "--only" => only = args.next().unwrap_or_default(),
             "--no-checks" => ways.has_checks = false,
             file => files.push(PathBuf::from(file)),
         }
@@ -62,7 +62,7 @@ fn main() {
         "voices" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
             let name = name.as_deref().unwrap_or_default();
-            (voices::rows(name, is_holdout, only_reacts, &ways, &mut open(path)), name)
+            (voices::rows(name, is_holdout, &only, &ways, &mut open(path)), name)
         }
         "check-judge" | "judge" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
