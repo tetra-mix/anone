@@ -1,4 +1,4 @@
-import type { Bond, CloseReason, Link, Look, Nature, Pin, Visit } from '@anone/contracts'
+import type { Bond, CloseReason, Look, Nature, Pin, Visit } from '@anone/contracts'
 
 const MINUTE = 60_000
 
@@ -170,7 +170,7 @@ const hostLostAt = (trip: Trip, leaseUntil: number) => Math.max(leaseUntil, trip
 
 /** When the host need not wait for its head any more. */
 const headLostAt = ({ line }: Trip) => (line && line.lostAt !== null ? line.lostAt + RELINK_MS : Infinity)
-const isOnItsWay = ({ state }: Trip) => state === 'connecting' || state === 'active'
+export const isOnItsWay = ({ state }: Trip) => state === 'connecting' || state === 'active'
 
 const begin = (trip: Trip, now: number): Trip => ({
   ...trip,
@@ -198,10 +198,10 @@ export function nextTick(trip: Trip, leaseUntil: number): number | null {
 }
 
 /** What one of the two may know. */
-export function viewFor(party: Party, trip: Trip, loose: boolean, ice: Link['ice'] = []): Visit {
+export function viewFor(party: Party, trip: Trip, loose: boolean): Visit {
   const { line, stayMs, hostReady, sourceHidden, startedAt, calledAt, endedAt, hostMascotId, hostMascotName, epochs, goalId, ...rest } =
     trip
-  const link = line && isOnItsWay(trip) && { epoch: line.epoch, nonce: line.nonce, up: isLinked(trip), ice }
+  const link = line && isOnItsWay(trip) && { epoch: line.epoch, nonce: line.nonce, up: isLinked(trip) }
   const visit = { ...rest, ...(link && { link }) }
   if (party === 'host') return { ...visit, loose, called: null }
   return {
