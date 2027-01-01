@@ -1,6 +1,7 @@
 import type { Look } from '@anone/contracts'
 import { useEffect, useRef, useState } from 'react'
 import { Choice } from '../Dressing.tsx'
+import { Terms } from '../HomeView.tsx'
 import { type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from '../host.ts'
 import { Problem, Tabs } from '../ui.tsx'
 import { Director, type Scene } from './director.ts'
@@ -288,8 +289,9 @@ function Model({ offer, director, back, done }: { offer: Offer; director: Direct
             <span className="text-lg font-semibold text-ink">{offer.name}</span>
             {offer.madeBy}・約{mb(offer.bytes)}
           </p>
-          <p className="mt-2">{offer.terms}</p>
-          <p className="mt-1.5 break-all select-text">{offer.termsPage}</p>
+          <div className="mt-2">
+            <Terms offer={offer} />
+          </div>
         </div>
         <div className="mt-3">
           <Problem text={error ?? (offer.failed && FAILED[offer.failed])} />

@@ -46,6 +46,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         asks_to_share,
         offers,
         get_offer,
+        open_terms,
         stop_offer,
         remove_offer,
         manners,
@@ -179,6 +180,11 @@ async fn offers(handle: AppHandle) -> Vec<words::Shown> {
 #[tauri::command]
 async fn get_offer(handle: AppHandle, id: String) -> Answer {
     if words::get(&handle, &id) { Ok(()) } else { Err("INVALID".into()) }
+}
+
+#[tauri::command]
+async fn open_terms(id: String) -> Answer {
+    if words::open_terms(&id) { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 #[tauri::command]

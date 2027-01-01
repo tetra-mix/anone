@@ -47,11 +47,9 @@ fn offer(url: &'static str, sha256: &'static str) -> Offer {
         id: "small",
         name: "",
         made_by: "",
-        page: "",
         terms: "",
         terms_page: "",
         bytes: FILE.len() as u64,
-        needs_mb: 1,
         sha256,
         url,
     }

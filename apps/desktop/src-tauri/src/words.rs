@@ -44,11 +44,9 @@ pub struct Shown {
     id: &'static str,
     name: &'static str,
     made_by: &'static str,
-    page: &'static str,
     terms: &'static str,
     terms_page: &'static str,
     bytes: u64,
-    needs_mb: u32,
     job: Job,
     in_use: bool,
     /// How much of it is here, while it is coming.
@@ -90,6 +88,11 @@ fn offer(id: &str) -> Option<&'static Offer> {
     all().find(|offer| offer.id == id)
 }
 
+/// Opens the license of a model in the browser.
+pub fn open_terms(id: &str) -> bool {
+    offer(id).is_some_and(|offer| tauri_plugin_opener::open_url(offer.terms_page, None::<&str>).is_ok())
+}
+
 /// All that there is to get.
 pub fn offers(handle: &AppHandle) -> Vec<Shown> {
     let now = inner(handle);
@@ -101,11 +104,9 @@ fn show(now: &Inner, offer: &Offer) -> Shown {
         id: offer.id,
         name: offer.name,
         made_by: offer.made_by,
-        page: offer.page,
         terms: offer.terms,
         terms_page: offer.terms_page,
         bytes: offer.bytes,
-        needs_mb: offer.needs_mb,
         job: job(offer),
         in_use: match job(offer) {
             Job::Words => now.helper.as_ref().is_some_and(|(id, _)| *id == offer.id),

@@ -121,11 +121,9 @@ export interface Offer {
   id: string
   name: string
   madeBy: string
-  page: string
   terms: string
   termsPage: string
   bytes: number
-  needsMb: number
   /** To find the words, to tell what a text means, or what is on a picture. */
   job: 'words' | 'meanings' | 'pictures'
   inUse: boolean
@@ -164,6 +162,7 @@ export const host = {
   readDiary: () => invoke<Diary | null>('read_diary'),
   offers: () => invoke<Offer[]>('offers'),
   getOffer: (id: string) => invoke<void>('get_offer', { id }),
+  openTerms: (id: string) => invoke<void>('open_terms', { id }),
   stopOffer: () => invoke<void>('stop_offer'),
   removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   manners: () => invoke<Manner[]>('manners'),

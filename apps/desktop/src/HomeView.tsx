@@ -396,12 +396,30 @@ function OfferRows({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
   )
 }
 
+/** The license in its own words. The address in it, or else its name, opens it. */
+export function Terms({ offer }: { offer: Offer }) {
+  const { error, run } = useAction()
+  const address = offer.termsPage.replace('https://', '')
+  const before = offer.terms.endsWith(address) ? offer.terms.slice(0, -address.length) : ''
+  return (
+    <>
+      <p lang="en" className="break-words select-text">
+        {before}
+        <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => run(() => host.openTerms(offer.id))}>
+          {offer.terms.slice(before.length)}
+        </button>
+      </p>
+      <Problem text={error} />
+    </>
+  )
+}
+
 /** One model, with all that the person should know before they get it. */
 export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: string; primary: boolean; waits: boolean }) {
   const { busy, error, run } = useAction()
   return (
     <div className="space-y-3">
-      <Row title={offer.name} hint={`${offer.madeBy}・${mb(offer.bytes)}・使う間のメモリ 約${offer.needsMb}MB`}>
+      <Row title={offer.name} hint={`${offer.madeBy}・約${mb(offer.bytes)}`}>
         {offer.getting !== null ? (
           <Button onClick={() => run(host.stopOffer)}>やめる</Button>
         ) : offer.inUse ? (
@@ -424,9 +442,9 @@ export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: st
           <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${(offer.getting / offer.bytes) * 100}%` }} />
         </div>
       )}
-      <p className="text-xs break-words text-sub select-text">
-        使うときの条件: {offer.terms} {offer.termsPage}
-      </p>
+      <div className="text-xs text-sub">
+        <Terms offer={offer} />
+      </div>
       <Problem text={offer.failed && FAILED[offer.failed]} />
       <Problem text={error} />
     </div>
