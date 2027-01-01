@@ -134,6 +134,9 @@ export interface Offer {
   failed: 'DISK' | 'OFFLINE' | 'GONE' | null
 }
 
+/** How much the own mascot talks by itself. That is chosen once, as a part of what it is like. See chatter.rs. */
+export type Chattiness = 'chatty' | 'usual' | 'quiet'
+
 /** A way for the own mascot to talk. See manner.rs. */
 export interface Manner {
   id: 'gentle' | 'lively' | 'shy' | 'easygoing' | 'blunt' | 'kansai'
@@ -168,6 +171,7 @@ export const host = {
   removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   manners: () => invoke<Manner[]>('manners'),
   setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
+  setChattiness: (chattiness: Chattiness) => invoke<void>('set_chattiness', { chattiness }),
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),

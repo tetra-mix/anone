@@ -1,4 +1,5 @@
 use anone_core::{Actor, Engine, Error, types::*};
+use anone_head::Chattiness;
 use anone_mind::{EventId, Store};
 use anone_voice::Manner;
 use std::sync::Arc;
@@ -6,8 +7,8 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke}
 use uuid::Uuid;
 
 use crate::{
-    App, Snapshot, diary, diary::Diary, manner, menu, network, newborn, stage, wardrobe::Wardrobe, watch, windows,
-    words,
+    App, Snapshot, chatter, diary, diary::Diary, manner, menu, network, newborn, stage, wardrobe::Wardrobe, watch,
+    windows, words,
 };
 
 /// What the windows get when something fails: a code they have words for.
@@ -50,6 +51,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_offer,
         manners,
         set_manner,
+        set_chattiness,
         set_shares,
         set_relay_only,
         watching,
@@ -200,6 +202,12 @@ async fn manners(handle: AppHandle) -> Vec<manner::Shown> {
 #[tauri::command]
 async fn set_manner(handle: AppHandle, manner: Manner) -> Answer {
     if manner::choose(&handle, manner) { Ok(()) } else { Err("INTERNAL".into()) }
+}
+
+/// The person chooses this once, with the rest of what it is like.
+#[tauri::command]
+async fn set_chattiness(handle: AppHandle, chattiness: Chattiness) -> Answer {
+    if chatter::choose(&handle, chattiness) { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 /// Which windows it may look at.
