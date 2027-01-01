@@ -145,7 +145,7 @@ export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBoo
         </div>
         <Turn label="次のページ" shape="m6 3 5 5-5 5" disabled={now === last || now === COVER} onClick={() => turn(now + 1)} />
       </div>
-      <div className="flex min-h-13 items-center gap-6">
+      <div data-panel className="flex min-h-13 items-center gap-6">
         {diary && <Shares on={diary.shares} />}
         {stop}
       </div>
