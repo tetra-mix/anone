@@ -72,6 +72,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         has_seen_thing,
         chat_with,
         close_window,
+        menu,
+        choose,
         dress_newborn,
         call_newborn,
         introduce,
@@ -314,6 +316,18 @@ async fn has_seen_thing(handle: AppHandle, id: String) -> Answer {
 #[tauri::command]
 fn chat_with(app: State<App>) -> Option<Uuid> {
     *app.chat_with.lock().unwrap()
+}
+
+/// What the menu beside a mascot shows.
+#[tauri::command]
+fn menu(handle: AppHandle) -> menu::Shown {
+    menu::shown(&handle)
+}
+
+/// The person has chosen something in the menu beside a mascot.
+#[tauri::command]
+async fn choose(handle: AppHandle, id: String) {
+    menu::choose(&handle, &id);
 }
 
 #[tauri::command]

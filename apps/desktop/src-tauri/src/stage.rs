@@ -338,14 +338,6 @@ pub fn around(app: &AppHandle) -> Option<Around> {
     *app.state::<Shared>().around.lock().unwrap()
 }
 
-/// Runs `with` with the window of the mascots. Call it on the main thread. A menu may run its loop in there.
-pub fn with_window(with: impl FnOnce(&anone_stage::Window)) {
-    let window = STAGE.with_borrow(|stage| stage.as_ref().map(Stage::window));
-    if let Some(window) = window {
-        with(&window);
-    }
-}
-
 /// Call it on the main thread.
 pub fn create(app: &AppHandle) -> Result<(), String> {
     let (tell, mut told) = mpsc::unbounded_channel();
@@ -384,9 +376,12 @@ fn on_event(app: &AppHandle, event: Event) {
             Ok(())
         }
         Event::Click(Target::Mascot(_)) => Ok(()),
-        Event::Menu => {
-            let handle = app.clone();
-            app.run_on_main_thread(move || menu::show(&handle))
+        Event::Menu(target) => {
+            let mascot = match target {
+                Target::Mascot(mascot) => Some(mascot),
+                Target::Cushion => None,
+            };
+            windows::open_menu(app, mascot)
         }
         Event::Changed => {
             app.state::<Shared>().changed.notify_one();
@@ -464,6 +459,7 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let before = std::mem::replace(&mut *shared.around.lock().unwrap(), around);
         if before.map(|around| around.window) != around.map(|around| around.window) {
             windows::place_bubble(app);
+            windows::place_menu(app);
             windows::place_gift(app);
         }
         windows::hide_gift(app);

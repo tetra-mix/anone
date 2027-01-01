@@ -5,7 +5,6 @@ use crate::{
     input::Input,
     overlay::{HEAD_TOP, Overlay},
 };
-use muda::{ContextMenu, Menu};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSPanel, NSScreen, NSView,
@@ -240,12 +239,6 @@ impl Window {
     fn pointer_at(&self) -> (f64, f64) {
         let (pointer, frame) = (NSEvent::mouseLocation(), self.0.panel.frame());
         (pointer.x - frame.origin.x, frame.origin.y + frame.size.height - pointer.y)
-    }
-
-    pub fn show_menu(&self, menu: &Menu) {
-        let view = Retained::as_ptr(&self.0.overlay).cast();
-        // SAFETY: the view is in a window, and `self` keeps both.
-        unsafe { menu.show_context_menu_for_nsview(view, None) };
     }
 }
 
