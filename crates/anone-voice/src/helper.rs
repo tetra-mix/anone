@@ -2,7 +2,7 @@
 //! there was nothing for a while, which gives all of the memory back.
 
 use crate::{
-    FLAG,
+    FLAG, READER_FLAG,
     wire::{Ask, FromModel, ToModel},
 };
 use anone_mind::model::{Limits, Model, ModelError, Prompt, Stop};
@@ -95,11 +95,20 @@ struct Job {
 impl Helper {
     /// With this app itself as the process. It has to call `serve` when it is started with [`FLAG`].
     pub fn new(model: &Path) -> std::io::Result<Self> {
+        Self::with_flag(FLAG, model)
+    }
+
+    /// The same for a model that finds what a text means. The app calls `serve_reader` for it.
+    pub fn reader(model: &Path) -> std::io::Result<Self> {
+        Self::with_flag(READER_FLAG, model)
+    }
+
+    fn with_flag(flag: &'static str, model: &Path) -> std::io::Result<Self> {
         let app = std::env::current_exe()?;
         let model = model.to_path_buf();
         let command = move || {
             let mut command = Command::new(&app);
-            command.arg(FLAG).arg(&model);
+            command.arg(flag).arg(&model);
             command
         };
         Ok(Self::with(command, Timing::default()))

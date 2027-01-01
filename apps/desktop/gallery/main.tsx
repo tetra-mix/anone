@@ -5,7 +5,7 @@ import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryBook } from '../src/DiaryView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { FriendCard, House, Invites, MayShare, Rejected, RelayOnly, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
+import { FriendCard, House, Invites, MayShare, Rejected, RelayOnly, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Manners } from '../src/Manners.tsx'
 import type { Scene } from '../src/setup/director.ts'
@@ -17,7 +17,7 @@ import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, going, newborn, snapshot, state, offers, visited, watching } from './sample.ts'
+import { aki, coming, diary, going, newborn, snapshot, state, offers, reader, visited, watching } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -142,7 +142,12 @@ function Gallery() {
           </Window>
           <Window title="言語モデル" height={430}>
             <Page>
-              <Offers offers={offers} />
+              <Offers offers={offers} isBusy />
+            </Page>
+          </Window>
+          <Window title="思い出を探すモデル" height={250}>
+            <Page>
+              <Readers offers={[reader]} isBusy={false} />
             </Page>
           </Window>
           <Window title="見てもいいアプリを選ぶ" height={700}>

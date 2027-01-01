@@ -1,8 +1,8 @@
-//! The model that finds the words, if the person wants one: what there is to get, getting it, and putting it to use. There is
-//! never more than one here.
+//! The models that the person may want: one that finds the words, of which there is never more than one here, and one that tells
+//! what a text means, by which a mascot remembers. What there is to get, getting it, and putting it to use.
 
 use anone_mind::model::{Model, NoModel};
-use anone_voice::{FetchError, Helper, OFFERS, Offer, Rank, Shelf};
+use anone_voice::{FetchError, Helper, OFFERS, Offer, READER, Rank, Shelf};
 use serde::Serialize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, async_runtime::JoinHandle};
@@ -19,6 +19,7 @@ pub struct Words(Mutex<Inner>);
 struct Inner {
     /// Ready to be started. It takes up no room before there is something to say.
     helper: Option<(&'static str, Helper)>,
+    reader: Option<Helper>,
     getting: Option<Getting>,
     failed: Option<(&'static str, &'static str)>,
 }
@@ -41,6 +42,8 @@ pub struct Shown {
     terms_page: &'static str,
     bytes: u64,
     needs_mb: u32,
+    /// It is for remembering, and not for words.
+    reads: bool,
     in_use: bool,
     /// How much of it is here, while it is coming.
     getting: Option<u64>,
@@ -55,8 +58,16 @@ fn shelf(handle: &AppHandle) -> Option<Shelf> {
     Some(Shelf::new(handle.path().app_local_data_dir().ok()?.join("models")))
 }
 
+fn all() -> impl Iterator<Item = &'static Offer> {
+    OFFERS.iter().chain([&READER])
+}
+
+fn reads(offer: &Offer) -> bool {
+    offer.id == READER.id
+}
+
 fn offer(id: &str) -> Option<&'static Offer> {
-    OFFERS.iter().find(|offer| offer.id == id)
+    all().find(|offer| offer.id == id)
 }
 
 /// All that there is to get. Empty if this app was built without the part that runs them.
@@ -74,11 +85,16 @@ pub fn offers(handle: &AppHandle) -> Vec<Shown> {
         terms_page: offer.terms_page,
         bytes: offer.bytes,
         needs_mb: offer.needs_mb,
-        in_use: now.helper.as_ref().is_some_and(|(id, _)| *id == offer.id),
+        reads: reads(offer),
+        in_use: if reads(offer) {
+            now.reader.is_some()
+        } else {
+            now.helper.as_ref().is_some_and(|(id, _)| *id == offer.id)
+        },
         getting: now.getting.as_ref().filter(|getting| getting.id == offer.id).map(|getting| getting.has),
         failed: now.failed.filter(|(id, _)| *id == offer.id).map(|(_, why)| why),
     };
-    OFFERS.iter().map(show).collect()
+    all().map(show).collect()
 }
 
 fn changed(handle: &AppHandle) {
@@ -95,21 +111,33 @@ pub fn start(handle: &AppHandle) {
         let Some(shelf) = shelf(&handle) else { return };
         for offer in OFFERS {
             if let Some(file) = shelf.open(offer).await {
-                return put_to_use(&handle, offer, &file);
+                put_to_use(&handle, offer, &file);
+                break;
             }
+        }
+        if let Some(file) = shelf.open(&READER).await {
+            put_to_use(&handle, &READER, &file);
         }
     });
 }
 
 fn put_to_use(handle: &AppHandle, offer: &Offer, file: &std::path::Path) {
-    let helper = Helper::new(file).inspect_err(|error| log::note(&format!("the model does not start: {error}"))).ok();
+    let helper = if reads(offer) { Helper::reader(file) } else { Helper::new(file) };
+    let helper = helper.inspect_err(|error| log::note(&format!("the model does not start: {error}"))).ok();
     // The one before ends outside of the lock: it is a process, and may take a moment.
-    let before = std::mem::replace(&mut inner(handle).helper, helper.map(|helper| (offer.id, helper)));
+    let before = {
+        let mut now = inner(handle);
+        if reads(offer) {
+            std::mem::replace(&mut now.reader, helper)
+        } else {
+            std::mem::replace(&mut now.helper, helper.map(|helper| (offer.id, helper))).map(|(_, helper)| helper)
+        }
+    };
     drop(before);
     changed(handle);
 }
 
-/// The person has read what it is, and wants it. Any other one goes once this one is here.
+/// The person has read what it is, and wants it. Any other one for the same goes once this one is here.
 pub fn get(handle: &AppHandle, id: &str) -> bool {
     let (Some(offer), true) = (offer(id), cfg!(feature = "llama")) else { return false };
     let mut now = inner(handle);
@@ -154,7 +182,7 @@ async fn fetch(handle: &AppHandle, offer: &'static Offer) -> Result<(), FetchErr
     };
     let file = shelf.fetch(&reqwest::Client::new(), offer, progress).await?;
     put_to_use(handle, offer, &file);
-    for other in OFFERS.iter().filter(|other| other.id != offer.id) {
+    for other in all().filter(|other| other.id != offer.id && reads(other) == reads(offer)) {
         shelf.remove(other).await?;
     }
     Ok(())
@@ -168,14 +196,22 @@ pub fn stop(handle: &AppHandle) {
     changed(handle);
 }
 
-/// Back to set phrases. Frees the disk, too.
-pub async fn remove(handle: &AppHandle) -> bool {
-    stop(handle);
-    let before = inner(handle).helper.take();
+/// Does without it from now on, and for words, without any. Frees the disk, too.
+pub async fn remove(handle: &AppHandle, id: &str) -> bool {
+    let Some(offer) = offer(id) else { return false };
+    let same = || all().filter(|other| reads(other) == reads(offer));
+    let is_coming = inner(handle).getting.as_ref().is_some_and(|getting| same().any(|other| other.id == getting.id));
+    if is_coming {
+        stop(handle);
+    }
+    let before = {
+        let mut now = inner(handle);
+        if reads(offer) { now.reader.take() } else { now.helper.take().map(|(_, helper)| helper) }
+    };
     drop(before);
     let mut is_gone = true;
     if let Some(shelf) = shelf(handle) {
-        for offer in OFFERS {
+        for offer in same() {
             is_gone &= shelf.remove(offer).await.is_ok();
         }
     }
@@ -195,4 +231,9 @@ pub fn voice(handle: &AppHandle) -> Arc<dyn Fn() -> Box<dyn Model> + Send + Sync
         Some((_, helper)) => Box::new(helper.line(Rank::Chat)),
         None => Box::new(NoModel),
     })
+}
+
+/// The model that can tell what a text means, with its name.
+pub fn meanings(handle: &AppHandle) -> Option<(&'static str, Box<dyn Model>)> {
+    inner(handle).reader.as_ref().map(|helper| (READER.id, Box::new(helper.line(Rank::Chat)) as _))
 }

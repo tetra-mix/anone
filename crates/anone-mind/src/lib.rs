@@ -5,6 +5,7 @@
 
 mod event;
 mod goal;
+mod meaning;
 pub mod model;
 mod policy;
 mod recall;
@@ -15,7 +16,8 @@ mod words;
 
 pub use event::{Event, EventId, Feeling, Kind, Source, Who};
 pub use goal::{Candidate, End, Goal, GoalKind, MOST_GOALS, Peer, Situation, candidates, choose, is_possible, resume};
+pub use meaning::{Meaning, meaning};
 pub use policy::{Atom, Draft, Epoch, HOLD_MS, Listener, Refusal, Released, Share, Together};
-pub use recall::{Cue, Method, recall};
+pub use recall::{Cue, Method, recall, surely_about};
 pub use store::{Entry, Error, Note, Store};
 pub use words::{adds_nothing, is_sensitive, keeps_secret, one_line};

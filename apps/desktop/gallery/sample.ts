@@ -137,6 +137,7 @@ const offer = {
   terms: 'MIT License',
   termsPage: 'https://example.com/model/LICENSE',
   needsMb: 900,
+  reads: false,
   inUse: false,
   getting: null,
   failed: null,
@@ -155,6 +156,8 @@ export const manners: Manner[] = [
   { id: 'blunt', sample: 'ボールで遊んだぞ。たのしいぞ', chosen: false },
   { id: 'kansai', sample: 'ボールで遊んだで。たのしいわ', chosen: false },
 ]
+
+export const reader: Offer = { ...offer, id: 'reader', name: '意味のわかるモデル', bytes: 77_000_000, needsMb: 150, reads: true }
 
 export const watching: Watching = {
   possible: true,

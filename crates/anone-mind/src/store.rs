@@ -2,6 +2,7 @@
 
 use crate::{
     event::{Event, EventId, Feeling, Kind, Source, Who},
+    meaning::Meaning,
     policy::{HOLD_MS, Share},
     words::{is_sensitive, keeps_secret},
 };
@@ -51,6 +52,8 @@ const SHAPES: &[&str] = &["
 ",
     // The apps that it may look at.
     "create table permits (app text primary key) without rowid;",
+    // What each fact means, as far as the model on this PC has read it.
+    "create table meanings (event integer primary key references events(id) on delete cascade, model text not null, place blob not null);",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -187,6 +190,35 @@ impl Store {
         Ok(entries)
     }
 
+    /// Some facts that `model` has not read yet, the latest first. What another model has read does not count, and goes.
+    pub fn unread(&mut self, model: &str, most: usize) -> Result<Vec<(EventId, String)>, Error> {
+        self.sql.execute("delete from meanings where model != ?", [model])?;
+        let mut query = self.sql.prepare_cached(
+            "select id, fact from events where id not in (select event from meanings) order by at desc, id desc limit ?",
+        )?;
+        let unread = query.query_map([most as i64], |row| Ok((EventId(row.get(0)?), row.get(1)?)))?;
+        Ok(unread.collect::<Result<_, _>>()?)
+    }
+
+    /// Keeps what `fact` means. It does nothing if the event is gone or says something else by now.
+    pub fn has_read(&mut self, id: EventId, fact: &str, model: &str, meaning: &Meaning) -> Result<(), Error> {
+        self.sql.execute(
+            "insert or replace into meanings select id, ?, ? from events where id = ? and fact = ?",
+            params![model, meaning.bytes(), id.0, fact],
+        )?;
+        Ok(())
+    }
+
+    /// How close everything that it has read comes to `meaning`.
+    pub(crate) fn alike(&self, meaning: &Meaning) -> Result<HashMap<EventId, f32>, Error> {
+        let mut query = self.sql.prepare_cached("select event, place from meanings")?;
+        let rows = query.query_map([], |row| {
+            let place = Meaning::from_bytes(row.get_ref(1)?.as_blob()?);
+            Ok((EventId(row.get(0)?), place.map_or(0.0, |place| place.is_like(meaning))))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     fn origins(&self, id: EventId) -> Result<Vec<EventId>, Error> {
         let mut query = self.sql.prepare_cached("select origin from event_from where event = ?")?;
         let origins = query.query_map([id.0], |row| row.get(0).map(EventId))?.collect::<Result<_, _>>()?;
@@ -236,6 +268,7 @@ impl Store {
         }
         tx.execute("delete from notes where id in (select note from note_from where event = ?)", [id.0])?;
         tx.execute("update events set fact = ?, topics = '' where id = ?", params![fact, id.0])?;
+        tx.execute("delete from meanings where event = ?", [id.0])?;
         tx.execute("update diary set text = ?, revision = revision + 1 where event = ?", params![fact, id.0])?;
         tx.commit()?;
         if is_sensitive(fact) {
