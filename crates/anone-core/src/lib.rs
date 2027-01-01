@@ -1,6 +1,7 @@
 //! The part of anone that runs on a person's PC and knows nothing of windows: what the server said, which mascots may be
 //! shown right now, and what is therefore on the desktop.
 
+mod alone;
 mod api;
 mod clock;
 mod core;

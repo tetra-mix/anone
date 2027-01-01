@@ -16,16 +16,18 @@ const BUBBLE_WIDTH: f64 = 300.0;
 const BUBBLE_HEIGHT: f64 = 320.0;
 const GAP: f64 = 8.0;
 
+/// The home, or as long as nobody lives here the window where the person makes their mascot.
 pub fn open_home(app: &AppHandle) -> tauri::Result<()> {
+    if app.state::<App>().engine().is_none() {
+        return open_setup(app);
+    }
     if let Some(window) = app.get_webview_window("home") {
         window.unminimize()?;
         return window.set_focus();
     }
-    // While a mascot is made, it is the one to look at, and not the window.
-    let (title, width) = if app.state::<App>().engine().is_some() { ("anoneの家", 620.0) } else { ("anone", 440.0) };
     let window = WebviewWindowBuilder::new(app, "home", WebviewUrl::default())
-        .title(title)
-        .inner_size(width, 640.0)
+        .title("anoneの家")
+        .inner_size(620.0, 640.0)
         .min_inner_size(420.0, 420.0)
         .center()
         .build()?;
@@ -36,6 +38,80 @@ pub fn open_home(app: &AppHandle) -> tauri::Result<()> {
         }
     });
     window.set_focus()
+}
+
+/// What is in it is laid out for this size, see src/setup.
+const SETUP: (f64, f64) = (900.0, 650.0);
+/// Where the feet of the mascot are in it at the end.
+const FEET: (f64, f64) = (450.0, 296.0);
+
+fn open_setup(app: &AppHandle) -> tauri::Result<()> {
+    // Its home has nobody in it any more.
+    if let Some(home) = app.get_webview_window("home") {
+        home.close()?;
+    }
+    if let Some(window) = app.get_webview_window("setup") {
+        window.unminimize()?;
+        return window.set_focus();
+    }
+    set_in_dock(app, true);
+    let window = WebviewWindowBuilder::new(app, "setup", WebviewUrl::default())
+        .title("anone")
+        .inner_size(SETUP.0, SETUP.1)
+        .resizable(false)
+        .maximizable(false)
+        .center();
+    // The page goes up to the top of the window, as in the assistants of the system.
+    #[cfg(target_os = "macos")]
+    let window = window.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    let window = window.build()?;
+    #[cfg(feature = "ambit")]
+    window.on_window_event(|event| {
+        if let WindowEvent::Destroyed = event {
+            crate::theater::close();
+        }
+    });
+    window.set_focus()
+}
+
+/// The mascot goes to the desktop, and comes down from where it was in the window where it was made.
+pub async fn let_out(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("setup")
+        && let (Ok(at), Ok(scale)) = (window.inner_position(), window.scale_factor())
+    {
+        // As the system counts. See `Frame`.
+        let (pixel, unit) = if cfg!(target_os = "windows") { (1.0, scale) } else { (1.0 / scale, 1.0) };
+        let feet = |at: i32, feet: f64| f64::from(at) * pixel + feet * unit;
+        stage::comes_from(app, (feet(at.x, FEET.0), feet(at.y, FEET.1)));
+    }
+    // What it was drawn with is not needed any more.
+    #[cfg(feature = "ambit")]
+    {
+        let (tell, told) = tokio::sync::oneshot::channel();
+        let _ = app.run_on_main_thread(move || {
+            crate::theater::close();
+            let _ = tell.send(());
+        });
+        let _ = told.await;
+    }
+}
+
+/// Until the mascot is to be seen on the desktop, the window keeps the last picture of it. Nobody is gone for a moment.
+pub fn close_setup(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("setup") {
+        let _ = window.destroy();
+    }
+}
+
+/// While the mascot is made, the app is a window like those of other apps. After that the mascot is the app.
+pub fn set_in_dock(app: &AppHandle, is_in: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::ActivationPolicy::{Accessory, Regular};
+        let _ = app.set_activation_policy(if is_in { Regular } else { Accessory });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, is_in);
 }
 
 /// The bubble that the person writes in. There is one, and talking to the other mascot takes it over.

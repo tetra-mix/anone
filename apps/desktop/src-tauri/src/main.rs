@@ -9,6 +9,8 @@ mod menu;
 mod network;
 mod newborn;
 mod stage;
+#[cfg(feature = "ambit")]
+mod theater;
 #[cfg(all(target_os = "linux", debug_assertions))]
 mod try_eyes;
 mod wardrobe;
@@ -41,7 +43,8 @@ pub struct App {
     /// Lets one PC run the app for several people, to try visits alone.
     pub profile: String,
     session: Mutex<Option<Session>>,
-    pub cradle: Mutex<Option<newborn::Cradle>>,
+    /// Who lives here as long as the server does not know them.
+    pub newborn: Mutex<Option<newborn::Newborn>>,
     pub drafts: Mutex<HashMap<Uuid, String>>,
     pub chat_with: Mutex<Option<Uuid>>,
     /// In logical pixels, as its content needs it.
@@ -54,12 +57,20 @@ pub struct App {
     lock: Mutex<Option<File>>,
 }
 
+struct Kind {
+    has_own_head: bool,
+    saved: bool,
+    alone: bool,
+}
+
 struct Session {
     mascot: Uuid,
     /// None: the server thinks for the mascot, as in version 1.
     head: Option<Head>,
     engine: Arc<Engine>,
     saved: bool,
+    /// Nobody is registered. So there are no friends, and no server either.
+    alone: bool,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -67,6 +78,7 @@ struct Session {
 pub struct Snapshot {
     signed_in: bool,
     saved: bool,
+    alone: bool,
     unreadable: bool,
     drawn_simply: bool,
     /// Whatever the own mascot hears and says stays on this PC.
@@ -88,6 +100,11 @@ impl App {
         self.session.lock().unwrap().as_ref().map(|s| s.mascot)
     }
 
+    /// Whether whoever lives here is not registered.
+    pub fn is_alone_here(&self) -> bool {
+        self.session.lock().unwrap().as_ref().is_some_and(|s| s.alone)
+    }
+
     /// Only if the own mascot thinks here. Gets its ID, too.
     pub fn with_head<T>(&self, action: impl FnOnce(&Head, Uuid) -> T) -> Option<T> {
         let session = self.session.lock().unwrap();
@@ -101,6 +118,7 @@ impl App {
             Some(session) => Snapshot {
                 signed_in: true,
                 saved: session.saved,
+                alone: session.alone,
                 own_head: session.head.is_some(),
                 relay_only: session.engine.api().uses_relay_only(),
                 drawn_simply,
@@ -108,14 +126,14 @@ impl App {
                 ..Snapshot::default()
             },
             None => {
-                let newborn = self.cradle.lock().unwrap().as_ref().map(|cradle| cradle.newborn.clone());
+                let newborn = self.newborn.lock().unwrap().clone();
                 let unreadable = self.unreadable.load(Ordering::Relaxed);
                 Snapshot { newborn, unreadable, drawn_simply, ..Snapshot::default() }
             }
         }
     }
 
-    /// Goes on as whoever has signed in here before, or asks for a code.
+    /// Goes on as whoever lives here already, or lets the person make their mascot.
     pub async fn open(&self, handle: &AppHandle) {
         let known = credentials::load(&self.profile).await;
         // Someone may have moved in while the system asked for permission.
@@ -124,13 +142,18 @@ impl App {
         }
         self.unreadable.store(known.is_err(), Ordering::Relaxed);
         if let Ok(Some(account)) = known {
-            self.cradle.lock().unwrap().take();
             self.begin(handle, &account, true);
             newborn::forget(handle).await;
+            windows::close_setup(handle);
             return;
         }
-        if self.cradle.lock().unwrap().is_none() {
-            newborn::resume(handle).await;
+        if self.newborn.lock().unwrap().is_none() {
+            newborn::resume(handle);
+        }
+        let newborn = self.newborn.lock().unwrap().clone().filter(newborn::Newborn::has_moved_in);
+        if let Some(newborn) = newborn {
+            self.begin_alone(handle, &newborn);
+            return;
         }
         let _ = handle.emit("snapshot", self.snapshot());
         let _ = windows::open_home(handle);
@@ -153,11 +176,22 @@ impl App {
         // To go back to version 1, for as long as servers can still think.
         let has_own_head = !std::env::var("ANONE_BRAIN").is_ok_and(|brain| brain == "server");
         let api = if has_own_head { api.with_own_head() } else { api };
+        self.begin_with(handle, api, account.mascot_id, Kind { has_own_head, saved, alone: false });
+    }
+
+    /// Nobody but the one at this PC knows of them.
+    pub fn begin_alone(&self, handle: &AppHandle, newborn: &newborn::Newborn) {
+        let kind = Kind { has_own_head: true, saved: true, alone: true };
+        self.begin_with(handle, Api::alone(newborn.me()), newborn.mascot(), kind);
+    }
+
+    fn begin_with(&self, handle: &AppHandle, api: Api, mascot: Uuid, kind: Kind) {
+        let Kind { has_own_head, saved, alone } = kind;
+        windows::set_in_dock(handle, false);
         api.use_relay_only(network::relay_only(handle));
         let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
-        *self.session.lock().unwrap() =
-            Some(Session { mascot: account.mascot_id, head: None, engine: engine.clone(), saved });
+        *self.session.lock().unwrap() = Some(Session { mascot, head: None, engine: engine.clone(), saved, alone });
         if has_own_head {
             // It looks for its memory by who has signed in.
             let head = head::start(handle, engine);
@@ -181,13 +215,14 @@ impl App {
         watch::drop_it(handle);
         self.leave().await;
         credentials::forget(&self.profile).await;
+        newborn::forget(handle).await;
         self.drafts.lock().unwrap().clear();
         menu::update(handle, &View::default());
         let _ = handle.emit("snapshot", self.snapshot());
         diary::changed(handle);
     }
 
-    async fn leave(&self) {
+    pub async fn leave(&self) {
         let session = self.session.lock().unwrap().take();
         if let Some(session) = session {
             session.engine.stop().await;
@@ -215,7 +250,7 @@ fn main() {
         server: std::env::var("ANONE_SERVER_URL").unwrap_or_else(|_| SERVER.into()),
         profile: std::env::var("ANONE_PROFILE").unwrap_or_else(|_| "default".into()),
         session: Mutex::default(),
-        cradle: Mutex::default(),
+        newborn: Mutex::default(),
         drafts: Mutex::default(),
         chat_with: Mutex::default(),
         bubble_height: Mutex::new(60.0),
