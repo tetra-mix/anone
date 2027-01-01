@@ -3,9 +3,8 @@
 
 @theme {
   --font-sans: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans CJK JP', 'Noto Sans JP', system-ui, sans-serif;
-  /* What a mascot writes with, and what is on the cover of its diary. They come with the app, for the diary alone. */
+  /* What a mascot writes with. It comes with the app, for the diary alone. */
   --font-diary: 'Zen Maru Gothic', var(--font-sans);
-  --font-pop: 'Fredoka', 'Zen Maru Gothic', var(--font-sans);
 }
 
 html,
@@ -69,6 +68,7 @@ body {
 .book {
   --page-width: 400px;
   --page-height: 520px;
+  --cover: color-mix(in oklab, var(--color-own) 52%, var(--color-ink));
   position: relative;
   width: calc(var(--page-width) * 2);
   height: var(--page-height);
@@ -91,15 +91,15 @@ body {
   content: '';
   position: absolute;
   inset: -8px 0 -8px -8px;
-  border-radius: 14px 0 0 14px;
-  @apply bg-own;
+  border-radius: 18px 0 0 18px;
+  background: var(--cover);
 }
 .book-side:not(:empty)::before {
   box-shadow: 0 8px 24px #0002;
 }
 .book-right:not(:empty)::before {
   inset: -8px -8px -8px 0;
-  border-radius: 0 14px 14px 0;
+  border-radius: 0 18px 18px 0;
 }
 .book-side > *,
 .book-face > * {
@@ -160,36 +160,56 @@ body {
 
 .paper {
   --line: 32px;
-  --dot: --alpha(var(--color-ink) / 11%);
+  --rule: --alpha(var(--color-own) / 24%);
   width: 100%;
   height: 100%;
   padding: 44px 40px 60px;
-  border-radius: 8px 0 0 8px;
+  border-radius: 12px 0 0 12px;
   /* Towards the middle the paper bends down. */
   --bend: transparent 86%, --alpha(var(--color-ink) / 2%) 94%, --alpha(var(--color-ink) / 9%);
   background-image: linear-gradient(to right, var(--bend));
   @apply bg-paper;
 }
 .paper-right {
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 12px 12px 0;
   background-image: linear-gradient(to left, var(--bend));
 }
-/* All that is on it keeps to the dots. */
+/* It is squared, and all that is on it keeps to the squares. */
 .paper-lines {
   width: 320px;
   height: calc(var(--line) * 13);
   font-size: 16px;
   line-height: var(--line);
-  background: radial-gradient(circle, var(--dot) 1px, transparent 1.3px) 0 0 / 16px 16px;
+  background:
+    linear-gradient(var(--rule) 1px, transparent 1px) 0 0 / 16px 16px,
+    linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / 16px 16px;
+  box-shadow: inset -1px -1px var(--rule);
   @apply font-diary;
 }
 /* It lies between the pages, so only its end is seen. */
 .bookmark {
   position: absolute;
   top: calc(100% + 8px);
-  right: 48px;
-  width: 22px;
+  right: 60px;
+  width: 9px;
   height: 30px;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), 0 100%);
   @apply bg-guest;
+}
+/* It hides all of the pages below. */
+.book-side > .book-cover,
+.book-face > .book-cover {
+  position: absolute;
+  inset: -8px -8px -8px 0;
+  border-radius: 0 18px 18px 0;
+  background: var(--cover);
+}
+/* The band that keeps it closed. */
+.book-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0 52px 0 auto;
+  width: 12px;
+  background: color-mix(in oklab, var(--color-own) 28%, var(--color-ink));
+  box-shadow: 0 0 4px #0004;
 }

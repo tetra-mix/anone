@@ -4,7 +4,7 @@ import type { DiaryLine } from './host.ts'
 const LINES = 13
 /** One less than there is room for, as no line begins with a full stop. */
 const LETTERS = 19
-const HEADING_LINES = 4
+const HEADING_LINES = 3
 /** After so long without anything to write, a new paragraph begins. */
 const PAUSE_MS = 2 * 3_600_000
 

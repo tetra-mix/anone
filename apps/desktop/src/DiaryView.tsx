@@ -1,5 +1,4 @@
 import type { State } from '@anone/contracts'
-import '@fontsource/fredoka/latin-600.css'
 import '@fontsource/zen-maru-gothic/500.css'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
@@ -113,7 +112,7 @@ export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBoo
   const [left, right] = [turning?.from ?? now, turning?.to ?? now]
   return (
     <main
-      className="flex h-full flex-col items-center justify-center gap-6 bg-gift/25"
+      className="flex h-full flex-col items-center justify-center gap-6 bg-panel"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.nativeEvent.isComposing || !chosen) return
         // It is for this, and not for the window.
@@ -139,7 +138,7 @@ export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBoo
           )}
           {/* On the other page, so that what it is about can still be read. */}
           {diary && chosen && !turning && (
-            <div className={`absolute bottom-5 w-[21.5rem] rounded-2xl bg-paper p-4 shadow-[0_2px_16px_#0003] ${chosenSide === 0 ? 'right-7' : 'left-7'}`}>
+            <div className={`absolute bottom-5 w-[21.5rem] rounded-xl bg-paper p-4 shadow-[0_2px_16px_#0003] ${chosenSide === 0 ? 'right-7' : 'left-7'}`}>
               <Chosen key={chosen.id} line={chosen} shares={diary.shares} state={state} />
             </div>
           )}
@@ -163,16 +162,9 @@ const Turn = ({ label, shape, ...props }: { label: string; shape: string; disabl
 )
 
 const Cover = ({ name }: { name: string | null }) => (
-  <div className="relative size-full overflow-hidden rounded-r-lg bg-own font-pop font-semibold">
-    <svg viewBox="0 0 400 520" aria-hidden className="absolute inset-0">
-      <circle cx="318" cy="92" r="128" className="fill-gift" />
-      <path d="M0 520V372a148 148 0 0 1 148 148Z" className="fill-guest" />
-      <circle cx="322" cy="434" r="26" className="fill-paper" />
-    </svg>
-    <p className="relative px-10 pt-44 leading-none break-words">
-      {name && <span className="block text-4xl">{name}</span>}
-      <span className="mt-2 block text-7xl">Diary</span>
-    </p>
+  <div className="book-cover pt-38 pr-20 pl-10 font-diary text-paper">
+    <p className="text-3xl leading-tight break-words">{name}</p>
+    <p className="mt-1 text-lg tracking-widest">Diary</p>
   </div>
 )
 
@@ -196,7 +188,7 @@ function Page({ side, number, page, chosenId, choose, children }: PageProps) {
       </div>
       {/* Nobody has written on it yet, so it has no number either. */}
       {page && (
-        <p className={`absolute bottom-5 font-pop text-sm font-semibold ${side === 0 ? 'left-10' : 'right-10'}`}>{number}</p>
+        <p className={`absolute bottom-5 font-diary text-sm ${side === 0 ? 'left-10' : 'right-10'}`}>{number}</p>
       )}
     </article>
   )
@@ -213,21 +205,25 @@ const SheetText = ({ sheet, chosenId, choose }: { sheet: Sheet; chosenId: number
   </>
 )
 
-const DAY_MS = 24 * 3_600_000
-const TINTS = ['bg-gift', 'bg-guest', 'bg-own']
+const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
-/** As tall as book.ts has it. Each day has a color, and the next one has another. */
+/** As tall as book.ts has it. It has the week beside it, as in a planner, with Saturday in blue and Sunday in red. */
 function DayName({ day }: { day: number }) {
   const date = new Date(day)
   const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
-  const tint = TINTS[Math.round(day / DAY_MS) % TINTS.length]
+  const today = (date.getDay() + 6) % 7
+  const mark = today === 6 ? 'bg-guest' : today === 5 ? 'bg-own' : 'bg-ink text-paper'
   return (
-    <h2 className="h-[calc(var(--line)*4)] font-pop leading-none font-semibold" aria-label={date.toLocaleDateString('ja-JP', { dateStyle: 'full' })}>
-      <span aria-hidden className="flex items-center gap-4">
-        <span className={`grid size-24 place-items-center rounded-full text-5xl ${tint}`}>{date.getDate()}</span>
-        <span>
-          <span className="block text-2xl">{date.toLocaleDateString('en-US', { month: 'long', year })}</span>
-          <span className="mt-1.5 block text-base">{date.toLocaleDateString('en-US', { weekday: 'long' })}</span>
+    <h2 className="h-[calc(var(--line)*3)]" aria-label={date.toLocaleDateString('ja-JP', { dateStyle: 'full' })}>
+      <span aria-hidden className="flex h-16 items-center gap-4 border-b border-ink bg-paper leading-none">
+        <span className="text-5xl tabular-nums">{date.getDate()}</span>
+        <span className="text-sm">{date.toLocaleDateString('en-US', { month: 'long', year })}</span>
+        <span className="ml-auto flex text-xs">
+          {WEEK.map((letter, i) => (
+            <span key={i} className={`grid size-5 place-items-center rounded-full ${i === today ? mark : 'text-ink/60'}`}>
+              {letter}
+            </span>
+          ))}
         </span>
       </span>
     </h2>
@@ -236,13 +232,13 @@ function DayName({ day }: { day: number }) {
 
 /** A button cannot go on in the next line, and a sentence has to. */
 function Sentence({ line, chosen, choose }: { line: DiaryLine; chosen: boolean; choose: () => void }) {
-  const look = chosen ? 'bg-own/40' : 'hover:bg-own/20'
+  const look = chosen ? 'bg-gift/60' : 'hover:bg-gift/30'
   return (
     <span
       role="button"
       tabIndex={0}
       aria-pressed={chosen}
-      className={`cursor-pointer rounded-md box-decoration-clone py-1 transition-colors ${look} ${line.share.state === 'blocked' ? 'text-ink/60 line-through' : ''}`}
+      className={`cursor-pointer rounded-sm box-decoration-clone py-1 transition-colors ${look} ${line.share.state === 'blocked' ? 'text-ink/60 line-through' : ''}`}
       onClick={choose}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return
