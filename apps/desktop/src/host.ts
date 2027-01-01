@@ -1,4 +1,4 @@
-import type { Look, Pin, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
+import type { Look, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
@@ -14,6 +14,8 @@ export interface Snapshot {
   drawnSimply: boolean
   /** What the own mascot hears and says stays on this PC. */
   ownHead: boolean
+  /** Friends do not learn the address of this PC. */
+  relayOnly: boolean
   /** The mascot that is not registered yet. */
   newborn: Newborn | null
   online: boolean
@@ -91,6 +93,17 @@ export interface Manner {
   chosen: boolean
 }
 
+/** Which windows the own mascot may look at. See watch.rs. */
+export interface Watching {
+  /** Not on every system. */
+  possible: boolean
+  /** The system lets the app read titles. */
+  mayRead: boolean
+  on: boolean
+  /** Those that are allowed, and those that have a window open and could be. */
+  apps: { id: string; name: string; allowed: boolean }[]
+}
+
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   readAgain: () => invoke<void>('read_again'),
@@ -107,6 +120,10 @@ export const host = {
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),
+  setRelayOnly: (on: boolean) => invoke<void>('set_relay_only', { on }),
+  watching: () => invoke<Watching>('watching'),
+  setWatching: (on: boolean) => invoke<void>('set_watching', { on }),
+  allowApp: (id: string, name: string, allowed: boolean) => invoke<void>('allow_app', { id, name, allowed }),
   crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),
   forget: (id: number) => invoke<void>('forget', { id }),
@@ -127,12 +144,10 @@ export const host = {
   rest: (on: boolean) => invoke<void>('rest', { on }),
   remember: (on: boolean) => invoke<void>('remember', { on }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
-  setWorn: (visit: string, worn: boolean) => invoke<void>('set_worn', { visit, worn }),
   wardrobe: () => invoke<Wardrobe | null>('wardrobe'),
   tryOn: (look: Look | null) => invoke<void>('try_on', { look }),
   setLook: (mascot: string, look: Look) => invoke<void>('set_look', { mascot, look }),
   act: (mascot: string, visit: string, action: VisitAction) => invoke<void>('act', { mascot, visit, action }),
-  givePin: (mascot: string, visit: string, pin: Pin) => invoke<void>('give_pin', { mascot, visit, pin }),
   /** `sentTo` is the company that the person has been told it goes to. */
   say: (mascot: string, text: string, sentTo?: string) => invoke<void>('say', { mascot, text, sentTo }),
   clearTurns: (mascot: string) => invoke<void>('clear_turns', { mascot }),
@@ -172,6 +187,7 @@ const MESSAGES: Record<string, string> = {
   TOO_MANY: '少し待ってからどうぞ',
   NOBODY: 'いまは聞こえないみたい',
   INVALID: '入力を確かめてください',
+  DISK: 'PCに保存できませんでした',
   DIARY: '日記を開けませんでした',
   OFFLINE: 'つながりません',
   PROTOCOL: 'アプリを更新してください',

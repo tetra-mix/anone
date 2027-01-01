@@ -157,7 +157,7 @@ fn nothing_is_left_of_what_is_forgotten() {
     let second = told(&mut store, Source::Seen, "レンが赤い絵を描いていた");
     while store.dream(5_000).unwrap() {}
     assert_eq!(store.notes().unwrap().len(), 1);
-    let goal = Goal { kind: GoalKind::Revisit, peer: None, because: vec![id], not_before: 0, expires_at: 9_000 };
+    let goal = Goal { kind: GoalKind::Explore, peer: None, because: vec![id], not_before: 0, expires_at: 9_000 };
     store.plan_for(&goal).unwrap();
     store.has_told(OTHER, &[id], PERSON, 6_000).unwrap();
     assert_eq!((store.goals(5_000).unwrap().len(), store.told(id).unwrap().len()), (1, 1));

@@ -1,4 +1,4 @@
-use crate::overlay::Painter;
+use crate::overlay::{Bubble, Painter};
 use anone_core::{Place, Says, Scene};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -16,9 +16,7 @@ pub fn reading(text: &str) -> Duration {
 pub struct Speech {
     turn: Option<Uuid>,
     text: String,
-    bubbles: Vec<String>,
-    /// How many lines each has at most.
-    rows: usize,
+    bubbles: Vec<Bubble>,
     /// The bubble that is shown, and since when.
     at: usize,
     since: Option<Instant>,
@@ -27,8 +25,8 @@ pub struct Speech {
 }
 
 impl Speech {
-    /// What is to be seen at `now`, by whom, and whether the person is meant, when a bubble has room for `rows` lines.
-    pub fn tick(&mut self, scene: &Scene, painter: &Painter, rows: usize, now: Instant) -> Option<(Place, &str, bool)> {
+    /// What is to be seen at `now`, by whom, and whether the person is meant.
+    pub fn tick(&mut self, scene: &Scene, painter: &Painter, now: Instant) -> Option<(Place, &Bubble, bool)> {
         let said = scene.actors.iter().filter_map(|actor| Some((actor.place, actor.says.as_ref()?)));
         let (place, Says { turn, text, done, aside, .. }) = said.max_by_key(|(_, says)| says.at)?;
         if self.turn != Some(*turn) {
@@ -37,12 +35,16 @@ impl Speech {
         if self.read {
             return None;
         }
-        if self.text != *text || self.rows != rows {
+        if self.bubbles.is_empty() || self.text != *text {
+            let before = self.bubbles.iter().take(self.at).map(letters).sum();
             self.text.clone_from(text);
-            self.bubbles = painter.bubbles(text, rows);
-            // It goes on with the line that was the first one.
-            self.at = self.at * self.rows / rows;
-            self.rows = rows;
+            self.bubbles = painter.bubbles(text);
+            // It goes on with the letter that was the first one.
+            let ends = self.bubbles.iter().scan(0, |end, bubble| {
+                *end += letters(bubble);
+                Some(*end)
+            });
+            self.at = ends.take_while(|end| *end <= before).count();
         }
         if self.done != *done {
             // What came last is still new.
@@ -54,7 +56,7 @@ impl Speech {
         let since = *self.since.get_or_insert(now);
         let shown = now.saturating_duration_since(since);
         let last = self.at + 1 >= self.bubbles.len();
-        let enough = reading(&self.bubbles[self.at.min(self.bubbles.len() - 1)]);
+        let enough = reading(&self.bubbles[self.at.min(self.bubbles.len() - 1)].text);
         if !last && shown >= enough {
             self.at += 1;
             self.since = Some(now);
@@ -67,10 +69,14 @@ impl Speech {
     }
 }
 
+/// How many there are, however the lines are broken.
+fn letters(bubble: &Bubble) -> usize {
+    bubble.text.chars().filter(|letter| !letter.is_whitespace()).count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::SPEECH_ROWS;
     use anone_core::Actor;
 
     #[test]
@@ -78,7 +84,7 @@ mod tests {
         let painter = Painter::new();
         let start = Instant::now();
         let mut speech = Speech::default();
-        let mut seen_in = |rows, seconds: u64, turn: u128, text: &str, done| {
+        let mut seen = |seconds: u64, turn: u128, text: &str, done| {
             let says = Says { turn: Uuid::from_u128(turn), text: text.into(), done, at: turn as i64, aside: false };
             let actor = Actor {
                 mascot_id: Uuid::nil(),
@@ -91,7 +97,6 @@ mod tests {
                 bond: Default::default(),
                 fondness: Default::default(),
                 loose: false,
-                pin: None,
                 thinking: false,
                 asleep: false,
                 mood: None,
@@ -101,9 +106,8 @@ mod tests {
             };
             let scene = Scene { actors: vec![actor], ..Scene::default() };
             let now = start + Duration::from_secs(seconds);
-            speech.tick(&scene, &painter, rows, now).map(|(_, text, _)| text.to_owned())
+            speech.tick(&scene, &painter, now).map(|(_, bubble, _)| bubble.text.clone())
         };
-        let mut seen = |seconds, turn, text: &str, done| seen_in(SPEECH_ROWS, seconds, turn, text, done);
         assert_eq!(seen(0, 1, "", false).as_deref(), Some("…"));
         assert_eq!(seen(1, 1, "うん、", false).as_deref(), Some("うん、"));
         assert_eq!(seen(60, 1, "うん、聞いてるよ。", false).as_deref(), Some("うん、聞いてるよ。"), "it is not over");
@@ -117,9 +121,5 @@ mod tests {
         let second = seen(100, 2, &long, true).unwrap();
         assert_ne!(first, second);
         assert!(long[first.replace('\n', "").len()..].starts_with(&second.replace('\n', "")), "nothing is left out");
-
-        let low = seen_in(1, 100, 2, &long, true).unwrap();
-        assert_eq!(second.lines().next(), Some(low.as_str()), "it goes on where it was");
-        assert_eq!(seen_in(SPEECH_ROWS, 100, 2, &long, true), Some(second));
     }
 }

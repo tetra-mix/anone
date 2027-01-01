@@ -164,10 +164,6 @@ app.put('/v1/remembers', async (c) => {
   return c.json(null)
 })
 app.delete('/v1/friends/:id', async (c) => c.json(unwrap(await myHome(c).unfriend(param(c, 'id')))))
-app.patch('/v1/memories/:id', async (c) => {
-  const { worn } = await read(c, contracts.updateMemory)
-  return c.json(unwrap(await myHome(c).setWorn(param(c, 'id'), worn)))
-})
 
 app.post('/v1/turns', async (c) => c.json(unwrap(await myHome(c).say(await read(c, contracts.sendTurn))), 202))
 app.put('/v1/turns/:id/secret', async (c) => c.json(unwrap(await myHome(c).setSecret(param(c, 'id')))))
@@ -193,12 +189,12 @@ app.post('/v1/mascots/:mascot/visits/:visit/actions', async (c) => {
   if ('nonce' in input) return c.json(unwrap(await mascot(c).link(me, visit, input.action, input.nonce)))
   return c.json(unwrap(await mascot(c).act(me, visit, input.action)))
 })
+app.post('/v1/mascots/:mascot/visits/:visit/ways', async (c) => {
+  const { nonce } = await read(c, contracts.askWays)
+  return c.json(unwrap(await mascot(c).ways(c.var.me.userId, param(c, 'visit'), nonce)))
+})
 app.post('/v1/mascots/:mascot/visits/:visit/signal', async (c) => {
   return c.json(unwrap(await mascot(c).signal(c.var.me.userId, param(c, 'visit'), await read(c, contracts.signal))))
-})
-app.put('/v1/mascots/:mascot/visits/:visit/pin', async (c) => {
-  const { pin } = await read(c, contracts.givePin)
-  return c.json(unwrap(await mascot(c).give(c.var.me.userId, param(c, 'visit'), pin)))
 })
 app.put('/v1/mascots/:mascot/visits/:visit/reply', async (c) => {
   const { note } = await read(c, contracts.setReply)

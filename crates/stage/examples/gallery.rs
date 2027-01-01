@@ -8,9 +8,9 @@ mod wardrobe;
 use ambit::{DEV_CATALOG, Rect, Renderer, Surface};
 use anone_core::{
     Actor, Cushion, Place, Scene,
-    types::{CHARACTER, Called, Pin},
+    types::{CHARACTER, Called},
 };
-use anone_stage::{Words, drawing};
+use anone_stage::{Bubble, Words, drawing};
 use resvg::tiny_skia::{IntSize, Pixmap};
 use std::{collections::BTreeMap, fs, path::Path, time::Duration};
 use uuid::Uuid;
@@ -42,7 +42,6 @@ fn drawings() -> BTreeMap<&'static str, String> {
         bond: Default::default(),
         fondness: Default::default(),
         loose: false,
-        pin: None,
         thinking: false,
         asleep: false,
         mood: None,
@@ -53,15 +52,15 @@ fn drawings() -> BTreeMap<&'static str, String> {
     let own = || actor(Place::Own, "ポポ");
     let guest = || Actor { owner_name: Some("アキ".into()), ..actor(Place::Guest, "ミモ") };
     let with = |actors| Scene { actors, ..Scene::default() };
-    let words = |place, text: &str| Words { place, text: text.into(), to_person: false };
+    let words =
+        |place, text: &str| Words { place, bubble: Bubble { text: text.into(), is_small: false }, to_person: false };
     let draw = |scene: &Scene, words: Option<Words>| drawing(scene, words.as_ref(), false);
     let both = with(vec![own(), guest()]);
     let away = |called| Scene { cushion: Some(Cushion { host_name: "アキ".into(), called }), ..Scene::default() };
     BTreeMap::from([
         ("own", draw(&with(vec![own()]), None)),
-        ("pin", draw(&with(vec![Actor { pin: Some(Pin::Star), ..own() }]), None)),
-        ("own-says", draw(&both, Some(words(Place::Own, "見て、もらった！")))),
-        ("guest-says", draw(&both, Some(words(Place::Guest, "いいなあ")))),
+        ("own-says", draw(&both, Some(words(Place::Own, "ボールしよ！")))),
+        ("guest-says", draw(&both, Some(words(Place::Guest, "いいよ！")))),
         (
             "long",
             draw(

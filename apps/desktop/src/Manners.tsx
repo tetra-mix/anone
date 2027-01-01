@@ -22,19 +22,21 @@ export function Manners({ name }: { name: string }) {
       setManners((all) => all.map((one) => ({ ...one, chosen: one.id === id })))
     })
   return (
-    <fieldset className="space-y-1 rounded-xl bg-panel p-4" disabled={busy}>
-      <legend className="sr-only">{name}の話し方</legend>
-      {manners.map(({ id, sample, chosen }) => (
-        <label key={id} className="flex min-h-10 items-center gap-2">
-          <input type="radio" name="manner" className="size-4 accent-ink" checked={chosen} onChange={() => choose(id)} />
-          <span>
-            <span className="font-medium">{NAMES[id]}</span>
-            <span className="block text-sm">「{sample}」</span>
-          </span>
-        </label>
-      ))}
-      <p className="text-sm">次のひとことから変わります。</p>
+    <>
+      <fieldset data-panel className="divide-y divide-line rounded-[20px] bg-panel px-5" disabled={busy}>
+        <legend className="sr-only">{name}の話し方</legend>
+        {manners.map(({ id, sample, chosen }) => (
+          <label key={id} className="flex items-center justify-between gap-4 py-3">
+            <span className="min-w-0">
+              <span className="block font-semibold">{NAMES[id]}</span>
+              <span className="mt-0.5 block text-[13px] text-sub">「{sample}」</span>
+            </span>
+            <input type="radio" name="manner" className="size-5 shrink-0 accent-ink" checked={chosen} onChange={() => choose(id)} />
+          </label>
+        ))}
+      </fieldset>
+      <p className="px-1 text-[13px] text-sub">次のひとことから変わります。</p>
       <Problem text={error} />
-    </fieldset>
+    </>
   )
 }

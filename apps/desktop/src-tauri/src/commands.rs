@@ -2,10 +2,13 @@ use anone_core::{Engine, Error, types::*};
 use anone_mind::{EventId, Store};
 use anone_voice::Manner;
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, diary, diary::Diary, manner, menu, newborn, stage, wardrobe::Wardrobe, windows, words};
+use crate::{
+    App, Snapshot, diary, diary::Diary, manner, menu, network, newborn, stage, wardrobe::Wardrobe, watch, windows,
+    words,
+};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -48,6 +51,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         manners,
         set_manner,
         set_shares,
+        set_relay_only,
+        watching,
+        set_watching,
+        allow_app,
         cross_out,
         correct,
         forget,
@@ -67,12 +74,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         keep_secret,
         rest,
         unfriend,
-        set_worn,
         wardrobe,
         try_on,
         set_look,
         act,
-        give_pin,
         say,
         clear_turns,
         remember,
@@ -192,6 +197,22 @@ async fn set_manner(handle: AppHandle, manner: Manner) -> Answer {
     if manner::choose(&handle, manner) { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
+/// Which windows it may look at.
+#[tauri::command]
+async fn watching(handle: AppHandle) -> watch::Shown {
+    watch::shown(&handle).await
+}
+
+#[tauri::command]
+async fn set_watching(handle: AppHandle, on: bool) {
+    watch::set_on(&handle, on);
+}
+
+#[tauri::command]
+async fn allow_app(handle: AppHandle, id: String, name: String, allowed: bool) -> Answer {
+    watch::allow(&handle, anone_sense::App { id, name }, allowed).map_err(|_| "INVALID".into())
+}
+
 /// Whether nobody has said yet if friends may be told.
 #[tauri::command]
 async fn asks_to_share(handle: AppHandle) -> Answer<bool> {
@@ -203,6 +224,16 @@ async fn asks_to_share(handle: AppHandle) -> Answer<bool> {
 #[tauri::command]
 async fn set_shares(handle: AppHandle, on: bool) -> Answer {
     write(&handle, |store| store.set_shares(on))
+}
+
+/// Whether friends are only ever reached by way of a relay, and do not learn the address of this PC.
+#[tauri::command]
+async fn set_relay_only(handle: AppHandle, app: State<'_, App>, on: bool) -> Answer {
+    let engine = engine(&app)?;
+    network::save(&handle, on)?;
+    engine.api().use_relay_only(on);
+    let _ = handle.emit("snapshot", app.snapshot());
+    Ok(())
 }
 
 #[tauri::command]
@@ -315,11 +346,6 @@ async fn unfriend(handle: AppHandle, app: State<'_, App>, friend: Uuid) -> Answe
     }
 }
 
-#[tauri::command]
-async fn set_worn(app: State<'_, App>, visit: Uuid, worn: bool) -> Answer {
-    change(&app, async |api| api.set_worn(visit, worn).await).await
-}
-
 /// None when the app draws its mascots without Ambit.
 #[tauri::command]
 async fn wardrobe(handle: AppHandle) -> Option<Wardrobe> {
@@ -339,11 +365,6 @@ async fn set_look(app: State<'_, App>, mascot: Uuid, look: Look) -> Answer {
 #[tauri::command]
 async fn act(app: State<'_, App>, mascot: Uuid, visit: Uuid, action: VisitAction) -> Answer {
     change(&app, async |api| api.act(mascot, visit, action).await).await.map(drop)
-}
-
-#[tauri::command]
-async fn give_pin(app: State<'_, App>, mascot: Uuid, visit: Uuid, pin: Pin) -> Answer {
-    change(&app, async |api| api.give_pin(mascot, visit, pin).await).await.map(drop)
 }
 
 #[tauri::command]

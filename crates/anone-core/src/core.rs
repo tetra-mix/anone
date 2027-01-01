@@ -4,7 +4,7 @@ use crate::{
     types::*,
 };
 use anone_mind::Together;
-use anone_peer::{Call, Ice, Side};
+use anone_peer::{Call, Side};
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -90,7 +90,6 @@ pub struct Line {
     pub call: Call,
     /// The guest.
     pub mascot: Uuid,
-    pub ice: Vec<Ice>,
 }
 
 struct Held {
@@ -518,8 +517,7 @@ impl Core {
         let is_own = self.state.as_ref().is_some_and(|s| s.me.mascot_id == mascot);
         if arrives {
             self.cues.remove(&mascot);
-            let entrance =
-                if is_own { self.was_out.take().map(|visit| self.comes_home(visit)) } else { self.guest_arrives() };
+            let entrance = if is_own { self.was_out.take().map(|_| Entrance::CameHome) } else { self.guest_arrives() };
             if let Some(entrance) = entrance {
                 self.cues_given += 1;
                 self.cues.insert(mascot, Cue { id: self.cues_given, entrance });
@@ -530,11 +528,6 @@ impl Core {
         let mood = self.leases.get(&mascot).map_or(lease.mood, |held| held.mood);
         let errand = lease.errand.map(|errand| (errand, sent + Duration::from_millis(errand.for_ms)));
         self.leases.insert(mascot, Held { epoch: lease.epoch, until, renew_at, mood, errand });
-    }
-
-    fn comes_home(&self, visit: Uuid) -> Entrance {
-        let brings_pin = self.state.as_ref().is_some_and(|s| s.memories.iter().any(|m| m.visit_id == visit));
-        if brings_pin { Entrance::BringsPin } else { Entrance::CameHome }
     }
 
     fn guest_arrives(&mut self) -> Option<Entrance> {
@@ -549,8 +542,7 @@ impl Core {
             use CloseReason::*;
             v.state == VisitState::Closed && matches!(v.reason, Some(WentHome | Dismissed | HostOffline))
         };
-        let again = state.memories.iter().any(|m| m.mascot_id == mascot && m.giver_id == me)
-            || state.visits.iter().any(|v| v.mascot_id == mascot && v.host_id == me && stayed(v));
+        let again = state.visits.iter().any(|v| v.mascot_id == mascot && v.host_id == me && stayed(v));
         Some(if again { Entrance::VisitAgain } else { Entrance::FirstVisit })
     }
 
@@ -566,9 +558,7 @@ impl Core {
                 return None;
             }
             let call = Call { side, visit: visit.id, epoch: link.epoch, nonce: link.nonce };
-            let ice = link.ice.iter().cloned();
-            let ice = ice.map(|IceServer { urls, username, credential }| Ice { urls, username, credential });
-            Some(Line { call, mascot: visit.mascot_id, ice: ice.collect() })
+            Some(Line { call, mascot: visit.mascot_id })
         };
         self.visits_with_sides().filter_map(|(visit, side)| line(visit, side)).collect()
     }
@@ -658,7 +648,7 @@ impl Core {
             let text = if failed { UNANSWERED.into() } else { turn.answer.clone() };
             Some(Says { turn: turn.id, text, done: turn.status != TurnStatus::Pending, at: turn.at, aside: false })
         };
-        let actor = |mascot_id: Uuid, place, name: &str, look: &Option<Look>, nature: &Nature, pin| Actor {
+        let actor = |mascot_id: Uuid, place, name: &str, look: &Option<Look>, nature: &Nature| Actor {
             mascot_id,
             place,
             name: name.to_owned(),
@@ -669,7 +659,6 @@ impl Core {
             bond: Bond::default(),
             fondness: Fondness::default(),
             loose: false,
-            pin,
             thinking: self.turns.get(&mascot_id).is_some_and(|t| t.iter().any(|t| t.status == TurnStatus::Pending)),
             asleep: false,
             says: says(mascot_id),
@@ -680,17 +669,13 @@ impl Core {
 
         let (mut actors, mut tales) = (Vec::new(), Vec::new());
         if self.leases.contains_key(&me.mascot_id) {
-            let worn = state.memories.iter().find(|m| m.owner_id == me.user_id && m.worn).map(|m| m.pin);
-            let own = actor(me.mascot_id, Place::Own, &me.mascot_name, &me.look, &me.nature, worn);
+            let own = actor(me.mascot_id, Place::Own, &me.mascot_name, &me.look, &me.nature);
             actors.push(Actor { fondness: me.fondness, loose: me.loose, ..own });
             tales.extend(self.tales(state).cloned());
         }
         let guest = state.visits.iter().find(|v| v.host_id == me.user_id && v.state == VisitState::Active);
         if let Some(visit) = guest.filter(|v| self.leases.contains_key(&v.mascot_id)) {
-            // A guest wears only what the person at this PC gave it. Pins of others stay their secret.
-            let given = state.memories.iter().find(|m| m.mascot_id == visit.mascot_id && m.giver_id == me.user_id);
-            let pin = visit.pin.or(given.map(|m| m.pin));
-            let guest = actor(visit.mascot_id, Place::Guest, &visit.mascot_name, &visit.look, &visit.nature, pin);
+            let guest = actor(visit.mascot_id, Place::Guest, &visit.mascot_name, &visit.look, &visit.nature);
             actors.push(Actor {
                 owner_name: Some(visit.owner_name.clone()),
                 leaves_at: visit.deadline,
@@ -805,7 +790,7 @@ mod tests {
         run(&mut core, &state(), at(0));
         assert_eq!(places(&core), [Place::Own, Place::Guest]);
         let guest = &core.scene().actors[1];
-        assert_eq!((guest.pin, guest.cue.map(|c| c.entrance)), (Some(Pin::PaperPlane), Some(Entrance::VisitAgain)));
+        assert_eq!(guest.cue.map(|c| c.entrance), Some(Entrance::VisitAgain));
     }
 
     #[test]
@@ -838,7 +823,6 @@ mod tests {
     #[test]
     fn a_guest_arrives_once() {
         let mut new = state();
-        new.memories.clear();
         new.visits.truncate(1);
         let mut core = Core::default();
         run(&mut core, &new, at(0));
@@ -945,7 +929,6 @@ mod tests {
         let scene = core.scene();
         assert_eq!(scene.cushion, None);
         assert_eq!(scene.actors[0].cue.map(|c| c.entrance), Some(Entrance::CameHome));
-        assert_eq!(scene.actors[0].pin, Some(Pin::Star));
     }
 
     #[test]
@@ -977,7 +960,7 @@ mod tests {
         let visit = &mut state.visits[0];
         let nonce = Uuid::from_u128(70);
         (visit.state, visit.deadline) = (VisitState::Connecting, None);
-        visit.link = Some(LinkTo { epoch: 4, nonce, up, ice: Vec::new() });
+        visit.link = Some(LinkTo { epoch: 4, nonce, up });
         state.me.user_id = visit.owner_id;
         state.me.mascot_id = visit.mascot_id;
         state.friends[0].user_id = visit.host_id;
@@ -1037,7 +1020,7 @@ mod tests {
         assert_eq!(core.lines(), []);
         // The server has made a new one of it.
         there.revision += 1;
-        there.visits[0].link = Some(LinkTo { epoch: 4, nonce: Uuid::from_u128(71), up: false, ice: Vec::new() });
+        there.visits[0].link = Some(LinkTo { epoch: 4, nonce: Uuid::from_u128(71), up: false });
         core.saw_revision(there.revision);
         assert_eq!(link_jobs(&run(&mut core, &there, at(1))), []);
         assert_eq!(core.lines()[0].call.nonce, Uuid::from_u128(71));

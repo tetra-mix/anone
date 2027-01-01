@@ -1,5 +1,5 @@
-import type { Friend, Memory, State, Visit } from '@anone/contracts'
-import type { Diary, DiaryLine, Newborn, Snapshot, Manner, Offer } from '../src/host.ts'
+import type { Friend, State, Visit } from '@anone/contracts'
+import type { Diary, DiaryLine, Newborn, Manner, Snapshot, Offer, Watching } from '../src/host.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const MINUTE = 60_000
@@ -31,7 +31,6 @@ export const coming: Visit = {
   reply: null,
   called: null,
   reason: null,
-  pin: null,
   version: 1,
 }
 /** ポポ is with アキ. */
@@ -49,18 +48,6 @@ export const going: Visit = {
   bond: null,
 }
 
-export const pin: Memory = {
-  visitId: id(20),
-  mascotId: me.mascotId,
-  mascotName: me.mascotName,
-  giverId: aki.userId,
-  giverName: aki.name,
-  ownerId: me.userId,
-  pin: 'star',
-  worn: true,
-  at: now - 3 * 24 * 60 * MINUTE,
-}
-
 export const state: State = {
   protocol: 1,
   revision: 1,
@@ -68,7 +55,6 @@ export const state: State = {
   me,
   friends: [aki],
   visits: [going],
-  memories: [pin, { ...pin, visitId: id(21), pin: 'coffee', worn: false }],
   tales: [],
 }
 
@@ -88,6 +74,7 @@ export const snapshot: Snapshot = {
   unreadable: false,
   drawnSimply: false,
   ownHead: true,
+  relayOnly: false,
   newborn: null,
   online: true,
   rejected: false,
@@ -107,7 +94,6 @@ export const newborn: Newborn = { mascotId: me.mascotId, code: 'anone', look: nu
 
 /** While ミモ is here. */
 export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }
-export const given: Snapshot = { ...snapshot, state: { ...state, visits: [{ ...coming, pin: 'star' }] } }
 
 const line = (n: number, daysAgo: number, text: string, more: Partial<DiaryLine>): DiaryLine => ({
   id: n,
@@ -158,3 +144,14 @@ export const manners: Manner[] = [
   { id: 'blunt', sample: 'ボールで遊んだぞ。たのしいぞ', chosen: false },
   { id: 'kansai', sample: 'ボールで遊んだで。たのしいわ', chosen: false },
 ]
+
+export const watching: Watching = {
+  possible: true,
+  mayRead: true,
+  on: true,
+  apps: [
+    { id: 'jp.co.celsys.CLIPSTUDIOPAINT', name: 'CLIP STUDIO PAINT', allowed: true },
+    { id: 'com.spotify.client', name: 'Spotify', allowed: true },
+    { id: 'com.google.Chrome', name: 'Google Chrome', allowed: false },
+  ],
+}

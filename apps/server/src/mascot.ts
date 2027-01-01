@@ -1,8 +1,9 @@
-import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, LinkAction, Look, Mood, Nature, Pastime, Pin, Signal, Visit, VisitAction } from '@anone/contracts'
+import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, LinkAction, Look, Mood, Nature, Pastime, Signal, Visit, VisitAction, Ways } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Outcome, type Ties, areCross, bondOf, closeness, lived, outcomeOf, strangers } from './bond.ts'
-import { type Env, homeOf, iceOf, mascotOf } from './env.ts'
+import { type Env, homeOf, mascotOf } from './env.ts'
 import { type Diary, type Tally, begin, dayOf, emptyDiary, fondnessOf, goOut, grow, hear, newborn, nothing, startOf, sum } from './growth.ts'
+import { iceOf } from './ice.ts'
 import { type Felt, moodAfter } from './mood.ts'
 import { MAX_OUTINGS_PER_DAY, SAME_HOME_MS, answerCall, soonMs, stayFor, waitMs } from './outing.ts'
 import { type Done, type Likings, afterDay, afterVisit, into, unattached } from './pastimes.ts'
@@ -12,7 +13,7 @@ import { happened, isLoose, talesOf } from './tale.ts'
 import { type Happening, type Idea, RuleThinker, type ThinkInput, type Thinker, GOAL_KINDS, check } from './thinker.ts'
 import { type Goal, type Peer, SHAPE as THOUGHTS, Thoughts, daytimeOf } from './thoughts.ts'
 import { type Traits, traitsOf } from './traits.ts'
-import { CONNECT_MS, type Input, LEASE_MS, PREPARE_MS, type Party, RENEW_MS, type Trip, isLinked, nextTick, step, viewFor } from './visit.ts'
+import { CONNECT_MS, type Input, LEASE_MS, PREPARE_MS, type Party, RENEW_MS, type Trip, isLinked, isOnItsWay, nextTick, step, viewFor } from './visit.ts'
 
 /** From when nobody could have it over until it tries again. */
 const RETRY_MS = 15 * 60_000
@@ -29,6 +30,8 @@ const KEEP_CLOSED_MS = 30 * 24 * 3_600_000
 const TRY_AGAIN_MS = 60_000
 /** How often one side may send the same connection. What is lost is sent again. */
 const MOST_SIGNALS = 20
+/** A relay can be used for this much longer than the visit should last. */
+const RELAY_SPARE_MS = 10 * 60_000
 
 /** It thinks this long after someone has begun to show it, and then again after the last time. */
 const THINKS_FIRST_MS = 5 * 60_000
@@ -116,6 +119,8 @@ export class Mascot extends DurableObject<Env> {
   private readonly settling = new Set<string>()
   /** For the latest connection, by who has sent them. */
   private signals = { nonce: '', owner: 0, host: 0 }
+  /** For the latest connection, too. Whoever asks again gets the same. */
+  private handed: { nonce: string; to: Partial<Record<Party, ReturnType<typeof iceOf>>> } = { nonce: '', to: {} }
   /** For trying it out: how many times faster the days go by. */
   private readonly pace = Number(this.env.PACE) || 1
 
@@ -155,6 +160,22 @@ export class Mascot extends DurableObject<Env> {
   async link(userId: string, visitId: string, type: LinkAction, nonce: string): Promise<Result<Visit>> {
     const next = crypto.randomUUID()
     return this.change(userId, visitId, (by) => ({ type, by, nonce, next }))
+  }
+
+  /** What helps one of the two PCs with one connection. It is not written down. */
+  async ways(userId: string, visitId: string, nonce: string): Promise<Result<Ways>> {
+    if (!this.self()) return fail('NOT_FOUND')
+    this.tick()
+    const trip = this.trip(visitId)
+    const party = trip && this.partyOf(trip, userId)
+    if (!trip || !party) return fail('NOT_FOUND')
+    if (!isOnItsWay(trip) || trip.line?.nonce !== nonce) return fail('CONFLICT')
+    if (this.handed.nonce !== nonce) this.handed = { nonce, to: {} }
+    const { to } = this.handed
+    const left = trip.deadline - this.now() + (trip.state === 'connecting' ? CONNECT_MS + trip.stayMs : 0)
+    const { ice, isWhole } = await (to[party] ??= iceOf(this.env, left + RELAY_SPARE_MS))
+    if (!isWhole) delete to[party]
+    return ok({ ice })
   }
 
   /** Hands on what one of the two PCs needs to find the other, and keeps nothing of it. */
@@ -211,10 +232,6 @@ export class Mascot extends DurableObject<Env> {
   /** The host gives it something to say at home. */
   async reply(userId: string, visitId: string, note: string): Promise<Result<Visit>> {
     return this.change(userId, visitId, (by) => ({ type: 'reply', by, note }))
-  }
-
-  async give(userId: string, visitId: string, pin: Pin): Promise<Result<Visit>> {
-    return this.change(userId, visitId, (by) => ({ type: 'give', by, pin }))
   }
 
   /** Changes the look, also for whoever has the mascot over right now. */
@@ -462,7 +479,7 @@ export class Mascot extends DurableObject<Env> {
     const { wasOut, theirs } = await mascotOf(this.env, trip.hostMascotId).met(from, outcome, had, trip.startedAt!, trip.endedAt!, mine, together)
     if (outcome.met && !deeds.quarrels) await this.catchOn(trip.id, theirs, together)
     if (!this.isElsewhere && this.ties().some((ties) => ties.mascotId === trip.hostMascotId)) {
-      const alone = [deeds.strokes > 0 && ('petted' as const), trip.pin && ('pin' as const), wasOut && ('host_out' as const)]
+      const alone = [deeds.strokes > 0 && ('petted' as const), wasOut && ('host_out' as const)]
       this.thoughts.remember({
         id: trip.id,
         kind: 'visit',
@@ -617,7 +634,6 @@ export class Mascot extends DurableObject<Env> {
       deadline: this.now() + (links ? CONNECT_MS : PREPARE_MS),
       called: null,
       reason: null,
-      pin: null,
       version: 1,
       stayMs,
       hostReady: false,
@@ -832,7 +848,7 @@ export class Mascot extends DurableObject<Env> {
         try {
           if (party === 'after') {
             if (trip) await this.settle(trip)
-          } else if (trip) await homeOf(this.env, party === 'owner' ? trip.ownerId : trip.hostId).visitChanged(viewFor(party, trip, isLoose(this.traits()), iceOf(this.env)))
+          } else if (trip) await homeOf(this.env, party === 'owner' ? trip.ownerId : trip.hostId).visitChanged(viewFor(party, trip, isLoose(this.traits())))
           if (this.trip(trip_id)?.version === trip?.version)
             this.sql.exec('delete from notices where trip_id = ? and party = ?', trip_id, party)
         } catch {
@@ -946,7 +962,7 @@ export class Mascot extends DurableObject<Env> {
   }
 
   private view(userId: string, trip: Trip): Result<Visit> {
-    return ok(viewFor(userId === trip.ownerId ? 'owner' : 'host', trip, isLoose(this.traits()), iceOf(this.env)))
+    return ok(viewFor(userId === trip.ownerId ? 'owner' : 'host', trip, isLoose(this.traits())))
   }
 
   private self(): Self | undefined {

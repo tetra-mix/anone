@@ -1,6 +1,6 @@
 # anone（仮称）
 
-自分と暮らす一体のマスコットが、気が向くと友達のデスクトップへ遊びに行き、友達が選んだピンをつけて帰ってくるアプリです。
+自分と暮らす一体のマスコットが、気が向くと友達のデスクトップへ遊びに行き、見聞きしたことを持って帰ってくるアプリです。
 
 いまは友達どうしで試すための版です。返事は決まった文です。マスコットは仮の絵か、Ambit のネイティブ描画で出ます。
 
@@ -15,7 +15,7 @@
 | `apps/server` | Cloudflare Workers と Durable Objects |
 | `crates/anone-core` | 端末側の状態、通信、表示の権利。画面に依存しない |
 | `crates/anone-behavior` | マスコットの性格、気分、二体のやりとり。画面も通信も、人の言葉も知らない |
-| `crates/anone-mind` | v2 の頭。記憶、許し、目標、計画。アプリでは、いまは日記の画面だけが使う。設計は [docs/design/v2](docs/design/v2/README.md) |
+| `crates/anone-mind` | v2 の頭。記憶、許し、目標。設計は [docs/design/v2](docs/design/v2/README.md) |
 | `crates/ambit` | Ambit の描画ライブラリを Rust から呼ぶ層 |
 | `crates/stage` | マスコットの窓。WebView を使わない |
 | `apps/desktop` | Tauri 2 のアプリと、会話・家の React の画面 |
@@ -91,6 +91,8 @@ pnpm --filter @anone/server exec wrangler secret put SIGNUP_CODE    # 初回だ�
 ```
 
 返事を OpenAI に作らせるときは、`OPENAI_API_KEY` も同じように `secret put` で入れます。入れないと、決まった文を返します。
+
+直接つながらない PC どうしを中継するには、Cloudflare の TURN の鍵を作り（ダッシュボードの Realtime）、`TURN_KEY_ID` と `TURN_KEY_SECRET` を同じように入れます。入れないと、直接つながる相手のところへしか行けません。月 1,000 GB まで無料で、その後は 1 GB あたり 0.05 ドルです。
 
 `SIGNUP_CODE` を知っている人は、招待なしで始められます。本番には `PACE` を入れません。
 

@@ -1,9 +1,9 @@
 import { CONVERSATION_MS, type Turn } from '@anone/contracts'
 import { useLayoutEffect, useRef } from 'react'
 import { type Snapshot, host, useAction, useHost } from './host.ts'
-import { Name, PinIcon, Problem, useEscape, whoHears } from './ui.tsx'
+import { Link, Name, Problem, useEscape, whoHears } from './ui.tsx'
 
-const SAID = 'w-fit max-w-[85%] rounded-xl px-3.5 py-2 break-words whitespace-pre-wrap'
+const SAID = 'w-fit max-w-[85%] rounded-[20px] px-4 py-2.5 font-medium break-words whitespace-pre-wrap'
 
 const close = () => void host.close()
 
@@ -20,32 +20,25 @@ export function History({ snapshot, mascotId }: { snapshot: Snapshot; mascotId: 
   if (!state) return null
   const visit = state.visits.find((v) => v.mascotId === mascotId && v.hostId === state.me.userId && v.state === 'active')
   const isOwn = mascotId === state.me.mascotId
-  const worn = isOwn && state.memories.find((m) => m.ownerId === state.me.userId && m.worn)
   const turns = snapshot.turns[mascotId] ?? []
   const name = isOwn ? state.me.mascotName : visit?.mascotName
-  if (!snapshot.here.includes(mascotId) || !name) return <p className="h-full bg-paper p-4">いまは留守です</p>
+  if (!snapshot.here.includes(mascotId) || !name) return <p className="h-full bg-paper p-10 text-center text-xl font-bold">いまは留守です</p>
   return (
     <main className="flex h-full flex-col bg-paper">
-      <h1 className="border-b border-ink/12 px-4 py-3 font-medium">
+      <h1 className="px-5 pt-5 pb-3 text-center text-xl font-bold">
         <Name guest={!isOwn}>{name}</Name>
       </h1>
       <Lines
         turns={turns}
         opening={
           <>
-            <p className="text-xs">{whoHears(visit ?? state.me)}</p>
+            <p className="text-center text-[13px] text-sub">{whoHears(visit ?? state.me)}</p>
             {visit?.note && (
               <p className={`${SAID} bg-panel`}>
                 {visit.ownerName}から「{visit.note}」
               </p>
             )}
-            {worn && (
-              <p className="flex items-center gap-2 text-sm">
-                <PinIcon pin={worn.pin} />
-                {worn.giverName}にもらった
-              </p>
-            )}
-            {turns.length > 0 ? <Clear mascotId={mascotId} /> : <p className="text-sm">まだ話していません</p>}
+            {turns.length > 0 ? <Clear mascotId={mascotId} /> : <p className="text-center text-sub">まだ話していません</p>}
           </>
         }
       />
@@ -59,12 +52,12 @@ const isLast = (turns: Turn[], i: number) => i + 1 === turns.length || turns[i +
 /** For the whole conversation above it. It cannot be taken back. */
 function Secret({ turn }: { turn: Turn }) {
   const { busy, error, run } = useAction()
-  if (turn.secret) return <p className="text-right text-xs">ないしょ</p>
+  if (turn.secret) return <p className="text-right text-[13px] text-sub">ないしょ</p>
   return (
     <>
-      <button type="button" className="ml-auto block text-xs underline" disabled={busy} onClick={() => run(() => host.keepSecret(turn.id))}>
+      <Link className="ml-auto block" disabled={busy} onClick={() => run(() => host.keepSecret(turn.id))}>
         ないしょにする
-      </button>
+      </Link>
       <Problem text={error} />
     </>
   )
@@ -74,9 +67,9 @@ function Clear({ mascotId }: { mascotId: string }) {
   const { busy, error, run } = useAction()
   return (
     <>
-      <button type="button" className="text-xs underline" disabled={busy} onClick={() => run(() => host.clearTurns(mascotId))}>
+      <Link className="mx-auto block" disabled={busy} onClick={() => run(() => host.clearTurns(mascotId))}>
         全部消す
-      </button>
+      </Link>
       <Problem text={error} />
     </>
   )
@@ -92,7 +85,7 @@ function Lines({ turns, opening }: { turns: Turn[]; opening: React.ReactNode }) 
   return (
     <div
       ref={box}
-      className="flex-1 space-y-3 overflow-y-auto p-4"
+      className="flex-1 space-y-4 overflow-y-auto px-5 pb-6"
       onScroll={({ currentTarget: e }) => {
         atEnd.current = e.scrollHeight - e.scrollTop - e.clientHeight < 24
       }}

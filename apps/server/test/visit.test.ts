@@ -24,7 +24,6 @@ const trip = (over: Partial<Trip> = {}): Trip => ({
   deadline: NOW + PREPARE_MS,
   called: null,
   reason: null,
-  pin: null,
   version: 1,
   hostReady: false,
   sourceHidden: false,
@@ -63,7 +62,6 @@ const inputs: Input[] = [
     { type: 'connected', by, nonce: 'n1' },
     { type: 'lost', by, nonce: 'n1', next: 'n2' },
     { type: 'call', by, answer: 'coming', inMs: 60_000 },
-    { type: 'give', by, pin: 'star' },
   ]),
 ]
 
@@ -186,21 +184,16 @@ test('a broken link has one chance, and only the latest connection counts', () =
 })
 
 test('both learn how to find each other, and only for as long as they have to', () => {
-  const ice = [{ urls: ['stun:x'] }]
   for (const party of ['owner', 'host'] as const) {
-    expect(viewFor(party, linked.leaving, false, ice).link).toEqual({ epoch: 3, nonce: 'n1', up: true, ice })
-    expect(viewFor(party, linked.back, false, ice)).not.toHaveProperty('link')
-    expect(viewFor(party, inState.active, false, ice)).not.toHaveProperty('link')
-    expect(viewFor(party, linked.there, false, ice)).not.toHaveProperty('line')
+    expect(viewFor(party, linked.leaving, false).link).toEqual({ epoch: 3, nonce: 'n1', up: true })
+    expect(viewFor(party, linked.back, false)).not.toHaveProperty('link')
+    expect(viewFor(party, inState.active, false)).not.toHaveProperty('link')
+    expect(viewFor(party, linked.there, false)).not.toHaveProperty('line')
   }
 })
 
-test('a visit has one pin, and the owner does not see it before the mascot is back', () => {
-  const given = step(inState.active, { type: 'give', by: 'host', pin: 'star' }, world)!
-  expect(step(given, { type: 'give', by: 'host', pin: 'star' }, world)).toBe(given)
-  expect(step(given, { type: 'give', by: 'host', pin: 'leaf' }, world)).toBeNull()
-  expect(viewFor('host', given, false).pin).toBe('star')
-  expect(viewFor('owner', given, false).pin).toBeNull()
-  expect(viewFor('owner', { ...given, state: 'closed' }, false).pin).toBe('star')
-  expect(viewFor('owner', { ...given, state: 'closed', reason: 'dismissed' }, false).reason).toBe('went_home')
+test('the owner is not told that it was sent home, and nobody is told of a pin from before', () => {
+  const before = { ...inState.active, state: 'closed' as const, reason: 'dismissed' as const, pin: 'star' }
+  expect(viewFor('owner', before, false)).toMatchObject({ reason: 'went_home', pin: null })
+  expect(viewFor('host', before, false)).toMatchObject({ reason: 'dismissed', pin: null })
 })

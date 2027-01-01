@@ -7,14 +7,21 @@
   /* Text, and what stands out most. As text it has to be readable on all of the others. */
   --color-ink: #1d1c1f;
   /* What belongs together, on paper. */
-  --color-panel: #f4f4f5;
+  --color-panel: #f5f5f7;
+  /* Between the rows of a panel. */
+  --color-line: #e1e1e6;
+  /* What can be pressed or written in, when it is not the main thing. */
+  --color-quiet: #ececef;
+  --color-field: #f1f1f4;
+  /* Text that only explains. */
+  --color-sub: #5f5e65;
   /* Around paper that lies on the desktop, a hair wide, for a wall that is white too. */
   --color-edge: #cdcdd0;
   /* The own mascot. */
   --color-own: #86c8ea;
   /* A friend's mascot. */
   --color-guest: #ff9e86;
-  /* Pins, and what waits for an answer. */
+  /* What has gone wrong, and what waits for an answer. */
   --color-gift: #ffcb5c;
   /* The sign beside a mascot that has had enough. */
   --color-cross: #f0525c;

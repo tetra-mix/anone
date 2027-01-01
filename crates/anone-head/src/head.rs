@@ -10,6 +10,7 @@ use anone_mind::{
     Draft, End, Error, Event, Feeling, Goal, GoalKind, Kind, Peer, Refusal, Released, Situation, Source, Store, Who,
     candidates, choose, is_sensitive,
     model::{Model, Stop},
+    resume,
     wire::Heard,
 };
 use anone_peer::{Side, Tell};
@@ -47,6 +48,14 @@ pub trait Home: Send + Sync + 'static {
     fn manner(&self) -> Manner;
     /// The diary has something new.
     fn changed(&self);
+    /// Whether there is a window that it may look at, and could get curious about.
+    fn can_observe(&self) -> bool {
+        false
+    }
+    /// Sets out to look at that window. False if it cannot after all. What comes of it arrives by [`Head::observed`].
+    fn observe(&self) -> bool {
+        false
+    }
 }
 
 /// Makes something that can speak. [`anone_mind::model::NoModel`] will do, and then it speaks in set phrases.
@@ -78,12 +87,23 @@ impl Default for Pace {
     }
 }
 
+/// What has become of a look at a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Looked {
+    Done,
+    /// The person has stopped it, or it could not read anything.
+    Stopped,
+    /// Something came first, such as a guest.
+    Interrupted,
+}
+
 enum Input {
     Said { mascot: Uuid, text: String },
     Deed(Uuid, Deed),
     Feels(Mood),
     Ran(ErrandDone),
     Busy(bool),
+    Observed(Looked),
 }
 
 /// Dropping it ends all that it is doing.
@@ -123,6 +143,11 @@ impl Head {
 
     pub fn ran_errand(&self, errand: ErrandDone) {
         let _ = self.input.send(Input::Ran(errand));
+    }
+
+    /// It is over with the window that it had set out to.
+    pub fn observed(&self, looked: Looked) {
+        let _ = self.input.send(Input::Observed(looked));
     }
 
     /// The person has their hands on the keys, or not any more.
@@ -269,7 +294,7 @@ struct Doing {
     goal: i64,
     kind: GoalKind,
     peer: Option<Uuid>,
-    /// None for a visit, which is no errand of the body here.
+    /// None for a visit and for a look at a window, which are no errands of the body here.
     errand: Option<Uuid>,
     until: i64,
 }
@@ -321,6 +346,16 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                 Some(Input::Deed(mascot, deed)) => visits.lived(&all, mascot, deed).await,
                 Some(Input::Feels(mood)) => wants.mood = Some(mood),
                 Some(Input::Busy(busy)) => wants.is_busy = busy,
+                Some(Input::Observed(looked)) => {
+                    if let Some(doing) = wants.doing.take_if(|doing| doing.kind == GoalKind::Observe) {
+                        match looked {
+                            Looked::Done => end(&all, &mut wants, doing, End::Done),
+                            Looked::Stopped => end(&all, &mut wants, doing, End::Cancelled),
+                            // It stays in mind, for `think` to take it up again.
+                            Looked::Interrupted => {}
+                        }
+                    }
+                }
                 Some(Input::Ran(ErrandDone { id, how })) => {
                     if let Some(doing) = wants.doing.take_if(|doing| doing.errand == Some(id)) {
                         let how = if how == ErrandEnd::Done { End::Done } else { End::Failed };
@@ -440,44 +475,79 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
         curiosity: mood.curiosity,
         is_busy: wants.is_busy,
         visits_today: visits_today as u32,
-        can_observe: false,
+        can_observe: all.home.can_observe(),
         peers: peers.collect(),
         open: vec![],
     };
+    let Some(waiting) = all.home.memory(|store| {
+        store.expire_goals(now)?;
+        store.goals(now)
+    }) else {
+        return;
+    };
+    if let Some((id, goal)) = resume(&waiting, &candidates(&situation, &memories)) {
+        return set_out(all, wants, &state, *id, goal).await;
+    }
+    let situation = Situation { open: waiting.into_iter().map(|(_, goal)| goal).collect(), ..situation };
     let options = candidates(&situation, &memories);
     let Some(wish) = choose(&options) else { return };
     if matches!(wish.kind, GoalKind::Rest | GoalKind::Idle) {
         // It makes up its mind about things while nothing else goes on.
         all.home.memory(|store| store.dream(now));
     }
-    let until = now + ERRAND_MS;
-    let goal =
-        Goal { kind: wish.kind, peer: wish.peer, because: wish.because.clone(), not_before: now, expires_at: until };
-    let errand = match wish.kind {
+    if wish.kind == GoalKind::Idle {
+        return;
+    }
+    let goal = Goal {
+        kind: wish.kind,
+        peer: wish.peer,
+        because: wish.because.clone(),
+        not_before: now,
+        expires_at: now + ERRAND_MS,
+    };
+    let Some(id) = all.home.memory(|store| store.plan_for(&goal)) else { return };
+    set_out(all, wants, &state, id, &goal).await;
+}
+
+/// Does it, or for what was interrupted, starts over with it.
+async fn set_out<H: Home>(all: &All<H>, wants: &mut Wants, state: &State, id: i64, goal: &Goal) {
+    let errand = match goal.kind {
         GoalKind::Rest => Some(ErrandKind::Rest),
         GoalKind::Explore => Some(ErrandKind::Explore),
         GoalKind::Play => Some(ErrandKind::Play),
         GoalKind::Talk => Some(ErrandKind::Talk),
-        GoalKind::Visit => None,
-        GoalKind::Idle | GoalKind::Revisit | GoalKind::Observe => return,
+        GoalKind::Visit | GoalKind::Observe | GoalKind::Idle => None,
     };
-    let Some(id) = all.home.memory(|store| store.plan_for(&goal)) else { return };
-    let errand = errand.map(|kind| Errand { id: Uuid::new_v4(), kind, with: wish.peer, for_ms: 0 });
-    wants.doing =
-        Some(Doing { goal: id, kind: wish.kind, peer: wish.peer, errand: errand.map(|errand| errand.id), until });
+    let errand = errand.map(|kind| Errand { id: Uuid::new_v4(), kind, with: goal.peer, for_ms: 0 });
+    wants.doing = Some(Doing {
+        goal: id,
+        kind: goal.kind,
+        peer: goal.peer,
+        errand: errand.map(|errand| errand.id),
+        until: goal.expires_at,
+    });
     if errand.is_some() {
         all.home.errand(errand);
         return;
     }
-    let friend = state.friends.iter().find(|friend| Some(friend.mascot_id) == wish.peer);
+    if goal.kind == GoalKind::Observe {
+        if !all.home.observe()
+            && let Some(doing) = wants.doing.take()
+        {
+            end(all, wants, doing, End::Cancelled);
+        }
+        return;
+    }
+    let friend = state.friends.iter().find(|friend| Some(friend.mascot_id) == goal.peer);
     let Some(friend) = friend else { return };
     match all.engine.set_out(friend.user_id).await {
         Ok(_) => {}
         Err(why) => {
             if let Some(doing) = wants.doing.take() {
-                // Being offline says nothing about the friend.
-                let how = if matches!(why, Refused::Offline) { End::Cancelled } else { End::Failed };
-                end(all, wants, doing, how);
+                // Being offline says nothing about the friend, and it can go as soon as that is over.
+                if !matches!(why, Refused::Offline) {
+                    end(all, wants, doing, End::Failed);
+                }
             }
         }
     }

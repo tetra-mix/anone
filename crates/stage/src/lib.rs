@@ -16,6 +16,7 @@ mod director;
 #[cfg(any(test, feature = "ambit"))]
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod gesture;
+mod glow;
 mod input;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod ledge;
@@ -36,13 +37,16 @@ mod window;
 
 pub use anone_behavior::Heard;
 pub use input::{Event, Target};
-pub use overlay::{Words, box_of, drawing};
-pub use stage::{Heed, Options, Stage, Wishes};
+pub use overlay::{Bubble, Words, box_of, drawing};
+pub use stage::{Heed, Look, Options, Stage, Wishes};
 pub use trip::Roams;
 pub use window::Window;
 
-/// The size of the window in logical pixels. The upper part is for what the mascots say.
+/// What the mascots take up in logical pixels. The upper part is for what they say.
 const SIZE: (f64, f64) = (330.0, 280.0);
+/// The size of the window, which begins at the same corner. Below the mascots is room for what they say at the top of the
+/// screen. Elsewhere nothing is there, and it may be off the screen.
+const WINDOW: (f64, f64) = (SIZE.0, 342.0);
 
 /// A place on the desktop, from the top left of the main screen. It counts as the system does: in physical pixels on
 /// Windows, and in logical ones elsewhere.

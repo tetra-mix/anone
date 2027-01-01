@@ -15,7 +15,8 @@ use webrtc::{
     error::{Error, Result},
     peer_connection::{
         PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
-        RTCIceGatheringState, RTCIceServer, RTCPeerConnectionState, RTCSessionDescription, SettingEngine,
+        RTCIceGatheringState, RTCIceServer, RTCIceTransportPolicy, RTCPeerConnectionState, RTCSessionDescription,
+        SettingEngine,
     },
 };
 
@@ -28,11 +29,31 @@ const SIGN: Duration = Duration::from_secs(1);
 const LAST_WORDS: Duration = Duration::from_millis(300);
 
 /// A server that helps to find the other one.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Ice {
     pub urls: Vec<String>,
     pub username: Option<String>,
     pub credential: Option<String>,
+}
+
+impl Ice {
+    /// `webrtc` can only talk to relays over UDP.
+    fn relays(&self) -> Vec<String> {
+        let can_use = |url: &&String| url.starts_with("turn:") && !url.ends_with("transport=tcp");
+        if self.username.is_none() || self.credential.is_none() {
+            Vec::new()
+        } else {
+            self.urls.iter().filter(can_use).cloned().collect()
+        }
+    }
+}
+
+/// How this PC may reach the other one.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Ways {
+    pub ice: Vec<Ice>,
+    /// The other PC does not learn the address of this one. Without a relay they do not find each other then.
+    pub relay_only: bool,
 }
 
 /// A connection that is not there yet.
@@ -74,22 +95,22 @@ struct Fresh {
 }
 
 /// Calls the other PC. The text is for it, and its answer for [`Dial::accept`].
-pub async fn offer(ice: &[Ice]) -> Result<(String, Dial)> {
-    let Fresh { pc, mut gathered, state, .. } = connect(ice).await?;
+pub async fn offer(ways: &Ways) -> Result<(String, Dial)> {
+    let Fresh { pc, mut gathered, state, .. } = connect(ways).await?;
     let channel = pc.create_data_channel("anone", None).await?;
     let offer = pc.create_offer(None).await?;
-    let sdp = describe(&*pc, offer, &mut gathered).await?;
+    let sdp = describe(&*pc, offer, &mut gathered, ways).await?;
     let (open, opened) = oneshot::channel();
     tokio::spawn(carry(pc.clone(), state, async move { Some(channel) }, open));
     Ok((sdp, Dial { pc, opened }))
 }
 
 /// Answers a call.
-pub async fn answer(ice: &[Ice], offer: &str) -> Result<(String, Dial)> {
-    let Fresh { pc, mut gathered, state, mut channels } = connect(ice).await?;
+pub async fn answer(ways: &Ways, offer: &str) -> Result<(String, Dial)> {
+    let Fresh { pc, mut gathered, state, mut channels } = connect(ways).await?;
     pc.set_remote_description(RTCSessionDescription::offer(offer.to_owned())?).await?;
     let answer = pc.create_answer(None).await?;
-    let sdp = describe(&*pc, answer, &mut gathered).await?;
+    let sdp = describe(&*pc, answer, &mut gathered, ways).await?;
     let (open, opened) = oneshot::channel();
     tokio::spawn(carry(pc.clone(), state, async move { channels.recv().await }, open));
     Ok((sdp, Dial { pc, opened }))
@@ -106,19 +127,27 @@ impl Dial {
     }
 }
 
-async fn connect(ice: &[Ice]) -> Result<Fresh> {
-    let servers = ice.iter().cloned().map(|Ice { urls, username, credential }| RTCIceServer {
-        urls,
-        username: username.unwrap_or_default(),
-        credential: credential.unwrap_or_default(),
+async fn connect(ways: &Ways) -> Result<Fresh> {
+    let finders = ways.ice.iter().map(|ice| RTCIceServer {
+        urls: ice.urls.iter().filter(|url| url.starts_with("stun:")).cloned().collect(),
+        ..Default::default()
     });
+    let relays = ways.ice.iter().map(|ice| RTCIceServer {
+        urls: ice.relays(),
+        username: ice.username.clone().unwrap_or_default(),
+        credential: ice.credential.clone().unwrap_or_default(),
+    });
+    let servers: Vec<_> = finders.chain(relays).filter(|server| !server.urls.is_empty()).collect();
+    // `webrtc` refuses to begin when there is no relay then.
+    let policy = if ways.relay_only { RTCIceTransportPolicy::Relay } else { RTCIceTransportPolicy::All };
+    let configuration = RTCConfigurationBuilder::new().with_ice_servers(servers).with_ice_transport_policy(policy);
     let mut settings = SettingEngine::default();
     settings.set_ice_timeouts(Some(SILENCE), Some(SILENCE), Some(SIGN));
     let (gathered, is_gathered) = watch::channel(false);
     let (state, is_state) = watch::channel(RTCPeerConnectionState::New);
     let (found, channels) = mpsc::channel(1);
     let pc = PeerConnectionBuilder::new()
-        .with_configuration(RTCConfigurationBuilder::new().with_ice_servers(servers.collect()).build())
+        .with_configuration(configuration.build())
         .with_setting_engine(settings)
         .with_handler(Arc::new(Handler { gathered, state, channels: found }))
         .with_udp_addrs(vec!["0.0.0.0:0", "[::]:0"])
@@ -131,10 +160,24 @@ async fn describe(
     pc: &dyn PeerConnection,
     description: RTCSessionDescription,
     gathered: &mut watch::Receiver<bool>,
+    ways: &Ways,
 ) -> Result<String> {
     pc.set_local_description(description).await?;
     let _ = timeout(LOOK_ROUND, gathered.wait_for(|all| *all)).await;
-    Ok(pc.local_description().await.ok_or(Error::ErrPeerConnLocalDescriptionNil)?.sdp)
+    let sdp = pc.local_description().await.ok_or(Error::ErrPeerConnLocalDescriptionNil)?.sdp;
+    Ok(if ways.relay_only { only_relays(&sdp) } else { sdp })
+}
+
+/// A relay comes with the address that this PC has in its own network, which is what must not get out.
+fn only_relays(sdp: &str) -> String {
+    let lines = sdp.lines().filter_map(|line| {
+        if !line.starts_with("a=candidate:") {
+            return Some(line.to_owned());
+        }
+        let (relay, _) = line.split_once(" raddr ").filter(|(relay, _)| relay.ends_with(" typ relay"))?;
+        Some(format!("{relay} raddr 0.0.0.0 rport 0"))
+    });
+    lines.map(|line| line + "\r\n").collect()
 }
 
 /// Moves texts between the channel and a [`Link`] until one of the two ends.

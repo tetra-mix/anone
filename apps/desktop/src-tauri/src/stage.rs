@@ -5,7 +5,7 @@ use anone_core::{
     Place, Says, Scene,
     types::{Deed, Errand, Look},
 };
-use anone_stage::{Event, Frame, Heard, Heed, Options, Roams, Stage, Target, Wishes};
+use anone_stage::{Event, Frame, Heard, Heed, Look as LookAt, Options, Roams, Stage, Target, Wishes};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -21,7 +21,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{App, log, menu, windows};
+use crate::{App, log, menu, watch, windows};
 
 thread_local! {
     /// Only on the main thread.
@@ -70,6 +70,10 @@ impl anone_core::Stage for WindowStage {
         *shared.scene.lock().unwrap() = scene.clone();
         shared.changed.notify_one();
         menu::name_mascots(&self.app, scene);
+        // Who comes to visit is not to see what the person does.
+        if has_guest(&self.app) {
+            watch::interrupt(&self.app);
+        }
     }
 }
 
@@ -85,6 +89,36 @@ pub fn put_away(app: &AppHandle, away: bool) {
     let shared = app.state::<Shared>();
     shared.wishes.lock().unwrap().put_away = away;
     shared.changed.notify_one();
+}
+
+/// Whether a magnifier says from now on that it looks at a window.
+pub fn set_lens_tells(app: &AppHandle, tells: bool) {
+    app.state::<Shared>().wishes.lock().unwrap().lens_tells = tells;
+}
+
+/// The own mascot is to go to a window and to show that it is about to look at it. None ends that.
+pub fn look_at(app: &AppHandle, look: Option<LookAt>) {
+    let shared = app.state::<Shared>();
+    shared.wishes.lock().unwrap().look = look;
+    shared.changed.notify_one();
+}
+
+pub fn has_guest(app: &AppHandle) -> bool {
+    app.state::<Shared>().scene.lock().unwrap().actors.iter().any(|actor| actor.place == Place::Guest)
+}
+
+/// Whether the own mascot is here, and not out of sight.
+pub fn is_seen(app: &AppHandle) -> bool {
+    let shared = app.state::<Shared>();
+    let is_away = shared.wishes.lock().unwrap().put_away;
+    !is_away && shared.scene.lock().unwrap().actors.iter().any(|actor| actor.place == Place::Own)
+}
+
+/// Something that the own mascot says to the person of its own accord.
+pub fn says(app: &AppHandle, text: String) {
+    let Some(mascot) = mascot_at(app, Place::Own) else { return };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    set_says(app, mascot, Says { turn: Uuid::new_v4(), text, done: true, at: now.as_millis() as i64, aside: false });
 }
 
 /// The cushion tells for a moment where the own mascot is.
@@ -253,6 +287,8 @@ pub fn close() {
 
 fn on_event(app: &AppHandle, event: Event) {
     let result = match event {
+        // Whatever else a click does, now it means to let that be.
+        Event::Click(Target::Mascot(_)) if watch::poke(app) => Ok(()),
         Event::Click(Target::Mascot(mascot)) if app.state::<App>().engine().is_some() => {
             windows::open_bubble(app, mascot)
         }
@@ -317,6 +353,9 @@ fn tick(app: &AppHandle) -> Option<Duration> {
             stage.hear(heard);
         }
         let pause = stage.tick(&scene, wishes);
+        if let Some(window) = stage.shows_look() {
+            watch::arrived(app, window);
+        }
         let (window, area, units) = stage.surroundings();
         let around = area.map(|area| Around { window, area, units });
         let before = std::mem::replace(&mut *shared.around.lock().unwrap(), around);
@@ -431,7 +470,6 @@ mod tests {
             bond: Default::default(),
             fondness: Default::default(),
             loose: false,
-            pin: None,
             thinking: false,
             asleep: false,
             mood: None,

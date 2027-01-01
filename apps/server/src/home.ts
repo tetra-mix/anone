@@ -4,7 +4,6 @@ import type {
   Friend,
   Invite,
   Look,
-  Memory,
   Nature,
   ReceiveMode,
   SendTurn,
@@ -15,7 +14,7 @@ import type {
   Turn,
   Visit,
 } from '@anone/contracts'
-import { BRAIN_HEADER, CONVERSATION_MS, PROTOCOL } from '@anone/contracts'
+import { BRAIN_HEADER, CONVERSATION_MS, PROTOCOL, taleKind } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf, mascotOf } from './env.ts'
 import { dayOf, newborn, startOf } from './growth.ts'
@@ -97,7 +96,7 @@ type TurnRow = {
   loose: number
 }
 
-/** One person: who they are, their friends, their guest, their memories and what they said. */
+/** One person: who they are, their friends, their guest and what they said. */
 export class Home extends DurableObject<Env> {
   private readonly sql = this.ctx.storage.sql
   /** Tests replace these. */
@@ -177,7 +176,7 @@ export class Home extends DurableObject<Env> {
       visits: rows<Visit>('select data from visits order by updated_at, id').map((visit) =>
         visit.state === 'connecting' && !knowsLinks ? { ...visit, state: 'preparing' } : visit,
       ),
-      memories: rows<Memory>('select data from memories order by at desc limit 200'),
+      memories: [],
       tales: this.tales(),
     }
   }
@@ -303,7 +302,7 @@ export class Home extends DurableObject<Env> {
     return ok(null)
   }
 
-  /** Ends it for both, together with the visits and the memories of the two. */
+  /** Ends it for both, together with the visits of the two. */
   async unfriend(peerId: string): Promise<Result<null>> {
     const friend = this.friend(peerId)
     if (!friend) return ok(null)
@@ -404,7 +403,6 @@ export class Home extends DurableObject<Env> {
     if (friend && visit.note && friend.note === visit.note) this.saveFriend({ ...friend, note: null })
     if (visit.state === 'closed') {
       this.releaseRoom(visit.id)
-      this.keepPin(me, visit)
       await this.schedule()
     }
     this.changed()
@@ -446,39 +444,7 @@ export class Home extends DurableObject<Env> {
   /** What was not told in time is forgotten. */
   private tales(): (Tale & { hostId: string })[] {
     const all = this.ctx.storage.kv.get<(Tale & { hostId: string })[]>('tales') ?? []
-    return all.filter((tale) => this.now() < tale.at + (tale.kind === 'message' ? KEEP_TURNS_MS : FORGETS_MS))
-  }
-
-  setWorn(visitId: string, worn: boolean): Result<null> {
-    const memories = this.memoriesOfMine()
-    const chosen = memories.find((m) => m.visitId === visitId)
-    if (!chosen) return fail('NOT_FOUND')
-    // There is one place for a pin.
-    if (worn) for (const other of memories) if (other.worn) this.saveMemory({ ...other, worn: false })
-    this.saveMemory({ ...chosen, worn })
-    this.changed()
-    return ok(null)
-  }
-
-  private keepPin(me: Person, visit: Visit) {
-    if (!visit.pin || visit.reason === 'unfriended') return
-    const mine = visit.ownerId === me.userId
-    const peerId = mine ? visit.hostId : visit.ownerId
-    if (!this.friend(peerId)) return
-    this.saveMemory(
-      {
-        visitId: visit.id,
-        mascotId: visit.mascotId,
-        mascotName: visit.mascotName,
-        giverId: visit.hostId,
-        giverName: visit.hostName,
-        ownerId: visit.ownerId,
-        pin: visit.pin,
-        worn: mine && !this.memoriesOfMine().some((m) => m.worn),
-        at: this.now(),
-      },
-      peerId,
-    )
+    return all.filter((tale) => taleKind.options.includes(tale.kind) && this.now() < tale.at + (tale.kind === 'message' ? KEEP_TURNS_MS : FORGETS_MS))
   }
 
   // ---- Conversation ----
@@ -733,23 +699,6 @@ export class Home extends DurableObject<Env> {
 
   private friendCount() {
     return this.sql.exec<{ count: number }>('select count(*) count from friends').one().count
-  }
-
-  private memoriesOfMine(): Memory[] {
-    return this.sql
-      .exec<{ data: string }>("select data from memories where json_extract(data, '$.ownerId') = ?", this.me()!.userId)
-      .toArray()
-      .map((row) => JSON.parse(row.data))
-  }
-
-  private saveMemory(memory: Memory, peerId = memory.giverId) {
-    this.sql.exec(
-      'insert or replace into memories values (?, ?, ?, ?)',
-      memory.visitId,
-      peerId,
-      memory.at,
-      JSON.stringify(memory),
-    )
   }
 
   private me() {

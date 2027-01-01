@@ -1,8 +1,9 @@
 // Starts servers with empty stores, runs the tests with two PCs against them and stops them again.
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { createServer as createWeb } from 'node:http'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -17,7 +18,9 @@ const runs = [
   // An hour of the mascots takes 36 seconds.
   { test: 'round_trip', vars: ['PACE:100'] },
   // Here it is about seconds as they are. All are on this PC, so nobody has to ask around for addresses.
-  { test: 'visit', vars: ['STUN:'], secrets: SECRETS },
+  { test: 'visit', vars: ['STUN:'], secrets: SECRETS, which: ['--skip', 'relay'] },
+  // The two PCs only meet at a relay, which is within the test. Who hands out the credentials for it is down here.
+  { test: 'visit', vars: ['STUN:'], secrets: [...SECRETS, 'the word'], which: ['by_way_of_a_relay'], hasRelay: true },
   // The mascots do all of it by themselves.
   { crate: 'anone-head', test: 'life', vars: ['STUN:'], secrets: ['青い絵', '緑の手紙', 'a=candidate'] },
 ].filter((run) => !process.argv[2] || run.test === process.argv[2])
@@ -53,7 +56,21 @@ async function leaks(store, secrets) {
   return found
 }
 
-async function run({ crate = 'anone-core', test, vars, secrets = [] }, port, inspectorPort) {
+/** Stands in for Cloudflare. */
+async function handOut(port) {
+  const address = Object.values(networkInterfaces()).flat().find(({ family, internal }) => family === 'IPv4' && !internal).address
+  const iceServers = [{ urls: [`turn:${address}:${port}?transport=udp`], username: 'anone', credential: 'the word' }]
+  const web = createWeb((request, response) => {
+    const isFine = request.url === '/key/credentials/generate-ice-servers' && request.headers.authorization === 'Bearer e2e-secret'
+    response.writeHead(isFine ? 201 : 403, { 'content-type': 'application/json' }).end(JSON.stringify({ iceServers: isFine ? iceServers : [] }))
+  })
+  await new Promise((resolve) => web.listen(0, '127.0.0.1', resolve))
+  return web
+}
+
+async function run({ crate = 'anone-core', test, vars, secrets = [], which = [], hasRelay }, port, inspectorPort, relayPort) {
+  const web = hasRelay && (await handOut(relayPort))
+  if (web) vars = [...vars, 'TURN_KEY_ID:key', 'TURN_KEY_SECRET:e2e-secret', `TURN_API:http://127.0.0.1:${web.address().port}`]
   const store = await mkdtemp(join(tmpdir(), 'anone-e2e-'))
   const url = `http://127.0.0.1:${port}`
   const given = [`SIGNUP_CODE:${code}`, ...vars].flatMap((value) => ['--var', value])
@@ -71,8 +88,8 @@ async function run({ crate = 'anone-core', test, vars, secrets = [] }, port, ins
   let isFine = false
   try {
     if (await healthy(url, server)) {
-      const options = { cwd: root, stdio: 'inherit', env: { ...process.env, ANONE_E2E_SERVER: url, ANONE_E2E_CODE: code } }
-      const args = ['test', '-p', crate, '--test', test, '--', '--ignored', '--nocapture']
+      const options = { cwd: root, stdio: 'inherit', env: { ...process.env, ANONE_E2E_SERVER: url, ANONE_E2E_CODE: code, ANONE_E2E_RELAY: String(relayPort) } }
+      const args = ['test', '-p', crate, '--test', test, '--', '--ignored', '--nocapture', ...which]
       isFine = (await finished(spawn('cargo', args, options))) === 0
     }
     if (!isFine) {
@@ -88,10 +105,11 @@ async function run({ crate = 'anone-core', test, vars, secrets = [] }, port, ins
     return !found.length
   } finally {
     server.kill()
+    if (web) web.close()
     await rm(store, { recursive: true, force: true })
   }
 }
 
-const ports = await freePorts(2 * runs.length)
-const results = await Promise.all(runs.map((one, i) => run(one, ports[2 * i], ports[2 * i + 1])))
+const ports = await freePorts(3 * runs.length)
+const results = await Promise.all(runs.map((one, i) => run(one, ...ports.slice(3 * i, 3 * i + 3))))
 process.exit(results.every(Boolean) ? 0 : 1)
