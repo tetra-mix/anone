@@ -114,7 +114,7 @@ impl Theater {
             return Ok(Picture::default());
         }
         let mut pixels = self.renderer.read()?;
-        pixels.chunks_exact_mut(4).filter(|pixel| !matches!(pixel[3], 0 | 255)).for_each(|pixel| {
+        pixels.as_chunks_mut::<4>().0.iter_mut().filter(|pixel| !matches!(pixel[3], 0 | 255)).for_each(|pixel| {
             let alpha = u32::from(pixel[3]);
             for color in &mut pixel[..3] {
                 *color = ((u32::from(*color) * 255 + alpha / 2) / alpha).min(255) as u8;

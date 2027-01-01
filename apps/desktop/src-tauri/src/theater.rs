@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, ipc::Response};
 use crate::{App, log, stage};
 
 thread_local! {
-    /// Only on the main thread, and only while the window is open. There can be one renderer at a time.
+    /// Only on the main thread, and only while the window is open.
     static THEATER: RefCell<Option<Theater>> = const { RefCell::new(None) };
 }
 
@@ -28,7 +28,7 @@ const LONGEST: f64 = 250.0;
 
 /// Call it on the main thread. The answer is the place and the size of the picture, as four numbers, and then its pixels.
 pub fn perform(handle: &AppHandle, play: Play) -> Result<Response, String> {
-    // The mascot on the desktop has the renderer.
+    // The mascot is on the desktop, and it is not in two places.
     if handle.state::<App>().engine().is_some() {
         return Err("CONFLICT".into());
     }

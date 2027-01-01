@@ -84,7 +84,7 @@ pub async fn let_out(app: &AppHandle) {
         let feet = |at: i32, feet: f64| f64::from(at) * pixel + feet * unit;
         stage::comes_from(app, (feet(at.x, FEET.0), feet(at.y, FEET.1)));
     }
-    // The mascot on the desktop needs the renderer.
+    // What it was drawn with is not needed any more.
     #[cfg(feature = "ambit")]
     {
         let (tell, told) = tokio::sync::oneshot::channel();

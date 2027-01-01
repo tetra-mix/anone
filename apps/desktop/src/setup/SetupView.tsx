@@ -325,7 +325,7 @@ function Model({ offer, director, back, done }: { offer: Offer; director: Direct
 
 function Yours({ director, back }: { director: Director; back: () => void }) {
   const { busy, error, run } = useAction()
-  // This window goes once the one on the desktop is there. Only one of them can be drawn.
+  // This window goes once the one on the desktop is there, and keeps its last picture until then.
   const leave = async () => {
     director.waits = true
     director.waits = await run(host.moveIn)
