@@ -112,7 +112,7 @@ fn show(model: &Path, manners: &[Manner]) {
             count += 1;
             used += usize::from(!line.is_set);
             let mark = if line.is_set { "=" } else { " " };
-            println!("{took:5} ms {mark} {}　{:?} {:?}", line.text, line.faults, model.1);
+            println!("{took:5} ms {mark} {}　{:?} {:?}", line.text, line.refused, model.1);
         }
     }
     times.sort_unstable();

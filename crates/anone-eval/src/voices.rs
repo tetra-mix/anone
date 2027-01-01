@@ -87,8 +87,12 @@ pub fn rows(name: &str, ways: &Ways, model: &mut dyn Model) -> Vec<Row> {
             group: group.into(),
             score: f64::from(u8::from(!line.is_set)),
             ms: started.elapsed().as_secs_f64() * 1000.0,
-            note: serde_json::json!({ "fact": fact, "line": line.text, "faults": format!("{:?}", line.faults) })
-                .to_string(),
+            note: serde_json::json!({
+                "fact": fact,
+                "line": line.text,
+                "refused": line.refused.iter().map(|(fault, text)| (format!("{fault:?}"), text)).collect::<Vec<_>>(),
+            })
+            .to_string(),
         });
     };
     for is_owner in [false, true] {

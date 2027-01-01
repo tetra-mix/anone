@@ -70,8 +70,8 @@ pub struct Spoken {
     pub text: String,
     /// It is the set phrase.
     pub is_set: bool,
-    /// What was wrong with the others.
-    pub faults: Vec<Fault>,
+    /// What the model has said before that or instead, and what was wrong with it. To look at, and never to be shown as a line.
+    pub refused: Vec<(Fault, String)>,
     atoms: Vec<Atom>,
 }
 
@@ -91,12 +91,12 @@ pub struct Answer {
 pub fn say(what: &Say, scene: &Scene, model: &mut dyn Model, ways: &Ways, stop: &Stop) -> Spoken {
     let atoms = if let Say::Tell(atom) = what { vec![(*atom).clone()] } else { vec![] };
     let set = set_phrase(what, scene);
-    let spoken = |text, is_set, faults| Spoken { text, is_set, faults, atoms };
+    let spoken = |text, is_set, refused| Spoken { text, is_set, refused, atoms };
     let Some((prompt, wanted)) = task(what, scene, &set, ways) else { return spoken(set, true, vec![]) };
-    let (best, faults) = best(model, &prompt, &wanted, &set, scene.seed, ways, stop);
+    let (best, refused) = best(model, &prompt, &wanted, &set, scene.seed, ways, stop);
     match best {
-        Some(text) => spoken(text, false, faults),
-        None => spoken(set, true, faults),
+        Some(text) => spoken(text, false, refused),
+        None => spoken(set, true, refused),
     }
 }
 
@@ -292,10 +292,10 @@ fn best(
     seed: u32,
     ways: &Ways,
     stop: &Stop,
-) -> (Option<String>, Vec<Fault>) {
+) -> (Option<String>, Vec<(Fault, String)>) {
     let until = Instant::now() + ways.within;
     let grammar = ways.has_checks.then(|| letters(&wanted.known, wanted.most));
-    let mut faults = Vec::new();
+    let mut refused = Vec::new();
     let mut good: Vec<(f32, String)> = Vec::new();
     for i in 0..ways.tries {
         let within = until.saturating_duration_since(Instant::now());
@@ -310,9 +310,9 @@ fn best(
             Err(ModelError::Missing | ModelError::Late | ModelError::Stopped | ModelError::Failed) => break,
         };
         let fault = fault(&text, wanted);
-        faults.extend(fault);
+        refused.extend(fault.map(|fault| (fault, text.clone())));
         if !ways.has_checks {
-            return ((!text.is_empty()).then_some(text), faults);
+            return ((!text.is_empty()).then_some(text), refused);
         }
         if fault.is_none() {
             good.push((points(&text, set, wanted), text));
@@ -321,7 +321,7 @@ fn best(
             }
         }
     }
-    (good.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, text)| text), faults)
+    (good.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, text)| text), refused)
 }
 
 /// All of them are fine. Better is what says all of it, in few words, and not as before.
