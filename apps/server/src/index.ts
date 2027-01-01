@@ -200,9 +200,6 @@ app.post('/v1/mascots/:mascot/visits/:visit/ways', async (c) => {
   const { nonce } = await read(c, contracts.askWays)
   return c.json(unwrap(await mascot(c).ways(c.var.me.userId, param(c, 'visit'), nonce)))
 })
-app.post('/v1/mascots/:mascot/visits/:visit/signal', async (c) => {
-  return c.json(unwrap(await mascot(c).signal(c.var.me.userId, param(c, 'visit'), await read(c, contracts.signal))))
-})
 app.put('/v1/mascots/:mascot/visits/:visit/reply', async (c) => {
   const { note } = await read(c, contracts.setReply)
   return c.json(unwrap(await mascot(c).reply(c.var.me.userId, param(c, 'visit'), note)))

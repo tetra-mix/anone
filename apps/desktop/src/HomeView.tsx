@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { About, LeaveServer, Licenses, Newer, Outdated, useUpdate } from './AboutView.tsx'
 import { Dressing, trying } from './Dressing.tsx'
+import { ExtensionView, useExtension } from './ExtensionView.tsx'
 import { ADDS, CODES, HOUSES, TELLS, useInvite } from './friends.tsx'
 import { Friends, type FriendsPage, LOWER } from './home/Friends.tsx'
 import { News } from './GiftView.tsx'
@@ -116,6 +117,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
   const [still] = useState(() => matchMedia(STILL).matches)
   const [room] = useState(() => new Room(still))
   const offers = useHost<Offer[]>('offers', host.offers)
+  const { extension, install } = useExtension()
   const inside = useInside()
   const [isExplained, setExplained] = useState(true)
   const gift = useHost<Gift | null>('gift', host.gift)
@@ -289,7 +291,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
                         <News key={gift.id} gift={gift} />
                       </Card>
                     )}
-                    {later.isFirst && <Later state={state} offers={offers} close={later.close} settings={() => go('settings')} friends={() => go('friends')} />}
+                    {later.isFirst && <Later state={state} offers={offers} lacksExtension={extension === 'missing'} close={later.close} settings={() => go('settings')} friends={() => go('friends')} />}
                     {/* There is nobody to tell before. */}
                     {!isExplained && friends > 0 && <Tells name={me.mascotName} done={() => setExplained(true)} />}
                     {friends > 0 && <Comings state={state} />}
@@ -300,6 +302,11 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
                     {size !== null && (
                       <Section title="大きさ">
                         <SizeView size={size} isSeen={cast.length > 0} change={setSize} />
+                      </Section>
+                    )}
+                    {extension && (
+                      <Section title="デスクトップ">
+                        <ExtensionView name={me.mascotName} extension={extension} install={install} />
                       </Section>
                     )}
                     {hasTalks && (

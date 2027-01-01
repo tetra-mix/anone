@@ -14,6 +14,10 @@
     { "tag": "v1", "new_sqlite_classes": ["Home", "Mascot"] },
     { "tag": "v2", "new_sqlite_classes": ["Door"] }
   ],
+  // Where the PCs of a visit find each other: the public relays of iroh, run by n0. They are free and limited.
+  "vars": {
+    "IROH_RELAYS": "https://aps1-1.relay.n0.iroh.link https://usw1-1.relay.n0.iroh.link https://use1-1.relay.n0.iroh.link https://euc1-1.relay.n0.iroh.link"
+  },
   // The ID counts for the whole Cloudflare account. Another Worker with the same one would share the count.
   "ratelimits": [{ "name": "CODE_TRIES", "namespace_id": "26122501", "simple": { "limit": 20, "period": 60 } }],
   // Bodies and names never go to the logs. See src/index.ts for what does.

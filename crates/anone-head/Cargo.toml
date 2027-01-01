@@ -15,6 +15,7 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+iroh-relay = { version = "1.7.0", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 serde_json.workspace = true
 
 [features]

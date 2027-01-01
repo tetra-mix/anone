@@ -7,14 +7,13 @@ import type {
   Nature,
   ReceiveMode,
   SendTurn,
-  Signal,
   State,
   Tale,
   TaleKind,
   Turn,
   Visit,
 } from '@anone/contracts'
-import { BRAIN_HEADER, CONVERSATION_MS, PROTOCOL, taleKind } from '@anone/contracts'
+import { BRAIN_HEADER, CONVERSATION_MS, PEER_HEADER, PROTOCOL, peerKey, taleKind } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Env, homeOf, mascotOf } from './env.ts'
 import { dayOf, newborn, startOf } from './growth.ts'
@@ -236,29 +235,47 @@ export class Home extends DurableObject<Env> {
       await mascotOf(this.env, this.me()!.mascotId).thinkElsewhere(local)
       this.ctx.storage.kv.put('local', local)
     }
+    await this.reachBy(local ? (peerKey.safeParse(request.headers.get(PEER_HEADER)).data ?? null) : null)
     const { 0: client, 1: server } = new WebSocketPair()
     this.ctx.acceptWebSocket(server, local ? [LINKS] : [])
     server.send(JSON.stringify({ type: 'changed', revision: this.revision() } satisfies Event))
     return new Response(null, { status: 101, webSocket: client })
   }
 
+  /** By which key others reach this person from now on. */
+  private async reachBy(key: string | null) {
+    const { kv } = this.ctx.storage
+    const old = kv.get<string>('peer') ?? null
+    if (key === old) return
+    kv.put('peer', key)
+    try {
+      const visits = this.sql.exec<{ data: string }>("select data from visits where state in ('connecting', 'active')").toArray()
+      for (const { data } of visits) {
+        const visit: Visit = JSON.parse(data)
+        if (visit.link) await mascotOf(this.env, visit.mascotId).rekey(this.me()!.userId, visit.id)
+      }
+    } catch (error) {
+      // The app connects again, and then this is still to be done.
+      kv.put('peer', old)
+      throw error
+    }
+  }
+
+  /** null: nobody is there whom another PC could reach. */
+  peerKey(): string | null {
+    return this.ctx.getWebSockets(LINKS).length ? (this.ctx.storage.kv.get<string>('peer') ?? null) : null
+  }
+
   override webSocketMessage() {}
 
-  private send(event: Event, tag?: string) {
-    for (const socket of this.ctx.getWebSockets(tag)) {
+  private send(event: Event) {
+    for (const socket of this.ctx.getWebSockets()) {
       try {
         socket.send(JSON.stringify(event))
       } catch {
         // It is closing. The app reads the state again when it is back.
       }
     }
-  }
-
-  /** Hands on what the other PC of a visit says, and keeps nothing of it. false: nobody is there to hear it. */
-  signal(visitId: string, signal: Signal): boolean {
-    if (!this.ctx.getWebSockets(LINKS).length) return false
-    this.send({ type: 'signal', visitId, signal }, LINKS)
-    return true
   }
 
   private changed() {
@@ -396,7 +413,7 @@ export class Home extends DurableObject<Env> {
   /** Keeps the one place for a guest when it can come, and says whose home this is. null says nothing of the reason: the
    * person here may not want anyone to know that they rest. A mascot whose head stays at home needs a PC that can link to it. */
   receive(visitId: string, ownerId: string, until: number, links = false): { name: string; mascotName: string } | null {
-    const isThere = this.ctx.getWebSockets(links ? LINKS : undefined).length > 0
+    const isThere = links ? !!this.peerKey() : this.ctx.getWebSockets().length > 0
     if (this.friend(ownerId)?.receive !== 'auto' || this.restUntil() || !isThere || this.room())
       return null
     this.ctx.storage.kv.put<Room>('room', { visitId, until })

@@ -205,6 +205,15 @@ impl App {
         // To go back to version 1, for as long as servers can still think.
         let has_own_head = !std::env::var("ANONE_BRAIN").is_ok_and(|brain| brain == "server");
         let api = if has_own_head { api.with_own_head() } else { api };
+        if has_own_head {
+            // The system may ask the person for it. Nobody waits for that: until then there are no visits.
+            let (api, profile) = (api.clone(), self.profile.clone());
+            tauri::async_runtime::spawn(async move {
+                if let Some(key) = credentials::key(&profile).await {
+                    api.use_key(key);
+                }
+            });
+        }
         self.begin_with(handle, api, account.mascot_id, Kind { has_own_head, saved, alone: false });
     }
 
@@ -288,6 +297,8 @@ fn main() {
     {
         anone_voice::serve_reader(model.as_ref());
     }
+    #[cfg(target_os = "linux")]
+    anone_stage::desktop::prepare();
     let app = App {
         server: std::env::var("ANONE_SERVER_URL").unwrap_or_else(|_| SERVER.into()),
         profile: std::env::var("ANONE_PROFILE").unwrap_or_else(|_| "default".into()),
@@ -342,7 +353,11 @@ fn main() {
         .run(|_, event| match event {
             // Closing the last window is not quitting. `quit` exits with a code.
             RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
-            RunEvent::Exit => stage::close(),
+            RunEvent::Exit => {
+                stage::close();
+                #[cfg(target_os = "linux")]
+                anone_stage::desktop::leave();
+            }
             _ => {}
         });
 }

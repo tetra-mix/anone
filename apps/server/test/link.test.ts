@@ -1,4 +1,4 @@
-import type { Event, Link, Signal, Visit } from '@anone/contracts'
+import type { Link, Visit } from '@anone/contracts'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, test, vi } from 'vitest'
 import { homeOf, mascotOf } from '../src/env.ts'
@@ -19,9 +19,7 @@ async function pair() {
 const goes = (aki: Person, ren: Person) => aki.ok<Visit>('POST', '/v1/visits', { hostId: ren.id })
 const report = (who: Person, visit: Visit, action: 'connected' | 'lost', link: Link | undefined = visit.link) =>
   who.ok<Visit>('POST', `/v1/mascots/${visit.mascotId}/visits/${visit.id}/actions`, { action, nonce: link!.nonce })
-const signals = (who: Person) => who.events.filter((e): e is Extract<Event, { type: 'signal' }> => e.type === 'signal')
-const path = (visit: Visit) => `/v1/mascots/${visit.mascotId}/visits/${visit.id}/signal`
-const offer = (visit: Visit, sdp = 'v=0'): Signal => ({ nonce: visit.link!.nonce, kind: 'offer', sdp })
+const ways = (visit: Visit) => ['POST', `/v1/mascots/${visit.mascotId}/visits/${visit.id}/ways`, { nonce: visit.link!.nonce }] as const
 
 async function there() {
   const { aki, ren } = await pair()
@@ -73,24 +71,6 @@ describe('a visit with the head at home', () => {
     await aki.claim()
   })
 
-  test('the other PC gets what it needs, and the server keeps nothing of it', async () => {
-    const { aki, ren } = await pair()
-    const visit = await goes(aki, ren)
-    await aki.ok('POST', path(visit), offer(visit, 'secret-address'))
-    await ren.ok('POST', path(visit), { ...offer(visit, 'other-address'), kind: 'answer' })
-    await vi.waitFor(() => expect(signals(aki)).toHaveLength(1))
-    expect(signals(ren)).toEqual([{ type: 'signal', visitId: visit.id, signal: offer(visit, 'secret-address') }])
-    expect(signals(aki)[0]!.signal).toMatchObject({ kind: 'answer', sdp: 'other-address' })
-    expect(await written(aki, ren)).not.toMatch(/(secret|other)-address/)
-
-    expect(await ren.refused('POST', path(visit), offer(visit)), 'only the owner offers').toBe('INVALID')
-    expect(await aki.refused('POST', path(visit), { ...offer(visit), nonce: newId() })).toBe('CONFLICT')
-    const mio = await Person.join('ミオ')
-    expect(await mio.refused('POST', path(visit), offer(visit))).toBe('NOT_FOUND')
-    await ren.disconnect()
-    expect(await aki.refused('POST', path(visit), offer(visit))).toBe('UNAVAILABLE')
-  })
-
   test('comes to nothing when they do not find each other', async () => {
     const { aki, ren } = await pair()
     const visit = await goes(aki, ren)
@@ -120,11 +100,11 @@ describe('a visit with the head at home', () => {
     await aki.claim()
   })
 
-  test('ends with the friendship, and nothing more is handed on', async () => {
+  test('ends with the friendship, and they cannot find each other any more', async () => {
     const { aki, ren, visit } = await there()
     await ren.ok('DELETE', `/v1/friends/${aki.id}`)
     expect((await aki.visit(visit.id))!.state).toBe('returning')
-    expect(await aki.refused('POST', path(visit), offer(visit))).toBe('CONFLICT')
+    expect(await aki.refused(...ways(visit))).toBe('CONFLICT')
   })
 
   test('two requests at once make one visit', async () => {

@@ -8,6 +8,8 @@ export const PROTOCOL = 1
 export const REVISION_HEADER = 'x-anone-revision'
 /** `local`: this app thinks for its mascot itself, and the server does not. Apps that do not send it leave that to the server. */
 export const BRAIN_HEADER = 'x-anone-brain'
+/** The key of this PC, by which another PC can reach it with iroh. Without it there are no visits with a `link`. */
+export const PEER_HEADER = 'x-anone-peer'
 
 export const id = z.uuid()
 /** `ask`: this person has not been told yet that mascots come without asking, so none comes. */
@@ -82,6 +84,9 @@ const text = (max: number) => z.string().trim().min(1).max(max)
 export const displayName = text(24)
 export const note = text(160)
 
+/** The public key of a PC, as iroh writes it. */
+export const peerKey = z.string().regex(/^[0-9a-f]{64}$/)
+
 /** How two PCs find each other for a visit. What they then say to each other never comes by the server. */
 export const link = z.object({
   /** Of the visit. It goes up with each one of this mascot. */
@@ -94,8 +99,11 @@ export const link = z.object({
 
 /** What helps one of the two PCs to find the other. It is asked for right before each connection, and nobody writes it down. */
 export const ways = z.object({
-  /** With a name and a credential it is a relay, for when there is no direct way. They are of use for that visit only. */
-  ice: z.array(z.object({ urls: z.array(z.string()), username: z.string().optional(), credential: z.string().optional() })),
+  /** The key of the other one. */
+  peer: peerKey,
+  /** Both look for each other at these relays, and `token` lets them in there. */
+  relays: z.array(z.string()),
+  token: z.string().optional(),
 })
 
 export const visit = z.object({
@@ -210,14 +218,9 @@ export const turn = z.object({
 })
 export const turns = z.object({ turns: z.array(turn) })
 
-/** The owner's PC offers, and the other one answers. All that they need is in the one text, an SDP. */
-export const signal = z.strictObject({ nonce: id, kind: z.enum(['offer', 'answer']), sdp: z.string().min(1).max(12_000) })
-
 export const event = z.discriminatedUnion('type', [
   z.object({ type: z.literal('changed'), revision: z.number().int() }),
   z.object({ type: z.literal('turn'), turn }),
-  /** From the other PC of a visit. The server keeps no copy. */
-  z.object({ type: z.literal('signal'), visitId: id, signal }),
 ])
 
 const code = text(200)
@@ -328,7 +331,6 @@ export type VisitState = z.infer<typeof visitState>
 export type VisitAction = z.infer<typeof visitAction>
 export type LinkAction = z.infer<typeof linkAction>
 export type Link = z.infer<typeof link>
-export type Signal = z.infer<typeof signal>
 export type Ways = z.infer<typeof ways>
 export type CloseReason = z.infer<typeof closeReason>
 export type Visit = z.infer<typeof visit>

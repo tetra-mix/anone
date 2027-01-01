@@ -1,4 +1,4 @@
-use anone_core::types::Account;
+use anone_core::{Key, types::Account};
 use keyring::Entry;
 
 use crate::log;
@@ -20,8 +20,35 @@ pub async fn load(profile: &str) -> Result<Option<Account>, Unreadable> {
     serde_json::from_str(&secret).map(Some).map_err(|_| Unreadable)
 }
 
+/// And the key of this PC with it, which nobody knows any more then.
 pub async fn forget(profile: &str) {
     let _ = with(profile, |entry| entry.delete_credential()).await;
+    let _ = with(&key_of(profile), |entry| entry.delete_credential()).await;
+}
+
+fn key_of(profile: &str) -> String {
+    format!("{profile}.key")
+}
+
+/// By which other PCs reach this one. It is made the first time. None: it could not be read or kept. What is there is not written
+/// over then, because friends could know it already.
+pub async fn key(profile: &str) -> Option<Key> {
+    let entry = key_of(profile);
+    match with(&entry, |entry| entry.get_password()).await {
+        Ok(Some(secret)) => match serde_json::from_str(&secret) {
+            Ok(bytes) => Some(Key::from_bytes(&bytes)),
+            Err(_) => {
+                log::note("the key of this PC makes no sense");
+                None
+            }
+        },
+        Ok(None) => {
+            let key = Key::generate();
+            let secret = serde_json::to_string(&key.to_bytes()).expect("they are numbers");
+            with(&entry, move |entry| entry.set_password(&secret)).await.ok().map(|_| key)
+        }
+        Err(Unreadable) => None,
+    }
 }
 
 /// None: there is no such entry. The store may ask the person for permission, so it gets a thread of its own.

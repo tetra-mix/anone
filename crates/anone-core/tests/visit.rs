@@ -8,10 +8,10 @@ use anone_mind::{
     Draft, Event, Feeling, HOLD_MS, Kind, Listener, Source, Store, Who,
     wire::{BodyDeed, Heard as Words, Message, Why},
 };
-use anone_peer::{Side, Tell, Untold};
+use anone_peer::{Key, Side, Tell, Untold};
 use std::{
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -29,6 +29,15 @@ const ASKED: &str = "緑の封筒は届いたかな";
 
 fn server() -> String {
     std::env::var("ANONE_E2E_SERVER").expect("ANONE_E2E_SERVER")
+}
+
+/// The server has been told where it is.
+static RELAY: LazyLock<relay::Relay> =
+    LazyLock::new(|| relay::Relay::stays(std::env::var("ANONE_E2E_RELAY").expect("ANONE_E2E_RELAY").parse().unwrap()));
+
+/// The same each time that this person's PC starts.
+fn key(me: &Account) -> Key {
+    Key::from_bytes(&std::array::from_fn(|i| me.mascot_id.as_bytes()[i % 16]))
 }
 
 #[derive(Clone, Default)]
@@ -50,7 +59,10 @@ struct Pc {
 impl Pc {
     fn start(me: &Account) -> Self {
         let screen = Screen::default();
-        let engine = Engine::start(Api::new(&server(), &me.token).with_own_head(), screen.clone());
+        let api = Api::new(&server(), &me.token).with_own_head();
+        api.use_relay_only(false);
+        api.use_key(key(me));
+        let engine = Engine::start(api, screen.clone());
         let heard = engine.hears();
         Self { engine, heard, screen, me: me.clone() }
     }
@@ -91,6 +103,7 @@ impl Pc {
 }
 
 async fn friends() -> (Account, Account) {
+    LazyLock::force(&RELAY);
     let code = std::env::var("ANONE_E2E_CODE").expect("ANONE_E2E_CODE");
     let join = async |name: &str, mascot_name: &str, code: String| {
         let Account { token, mascot_id, .. } = Account::new(Uuid::new_v4());
@@ -187,20 +200,37 @@ async fn there_and_back_again_both_ways() {
     visit(&mut ren, &mut aki).await;
 }
 
-/// The server of this test hands out the way to a relay, and the PCs do not tell each other any other one.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a server with a relay, see scripts/e2e.mjs"]
-async fn there_and_back_again_by_way_of_a_relay() {
-    let relay = relay::Relay::open(std::env::var("ANONE_E2E_RELAY").unwrap().parse().unwrap()).await;
+#[ignore = "needs a server, see scripts/e2e.mjs"]
+async fn there_and_back_again_with_hidden_addresses() {
     let (mut aki, mut ren) = two().await;
     for pc in [&aki, &ren] {
         pc.engine.api().use_relay_only(true);
     }
     visit(&mut aki, &mut ren).await;
-    let asked = relay.asked();
-    assert!(asked > 0);
     visit(&mut ren, &mut aki).await;
-    assert!(relay.asked() > asked);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a server, see scripts/e2e.mjs"]
+async fn the_address_can_be_hidden_during_a_visit() {
+    let (mut aki, mut ren) = two().await;
+    let way = |pc: &Pc| pc.engine.view().borrow().state.as_ref()?.visits.first()?.link.as_ref().map(|link| link.nonce);
+    let visit = aki.engine.set_out(ren.me.user_id).await.unwrap().id;
+    let there = aki.meets("Ren").await;
+    ren.meets("Aki").await;
+    let old = way(&aki).unwrap();
+    aki.engine.api().use_relay_only(true);
+    for pc in [&aki, &ren] {
+        let is_anew = |pc: &Pc, _: &View| pc.meeting().is_some() && way(pc).is_some_and(|nonce| nonce != old);
+        pc.sees("the same visit by another connection", is_anew).await;
+    }
+    assert_eq!(aki.meeting(), Some(there));
+    assert!(ren.shows(aki.me.mascot_id) && !aki.shows(aki.me.mascot_id));
+    let turn = ren.engine.tell(visit, Tell::Turn { reply_to: None }).await.unwrap();
+    assert_eq!(aki.hears().await.got.id, turn);
+    say(&aki, SAID, turn).await.unwrap();
+    assert!(matches!(ren.hears().await.got.message, Message::Say { .. }));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -313,7 +313,6 @@ async fn run(
                 Notice::Offline => core.set_online(false),
                 Notice::Event(Event::Changed { revision }) => core.saw_revision(revision),
                 Notice::Event(Event::Turn { turn }) => core.turn_changed(turn),
-                Notice::Event(Event::Signal { signal, .. }) => lines.signal(signal),
             },
             _ = look.tick() => {}
         }

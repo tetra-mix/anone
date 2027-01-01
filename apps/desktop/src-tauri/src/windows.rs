@@ -81,6 +81,12 @@ fn on_desktop(app: &AppHandle, window: &str, (x, y): (f64, f64)) -> Option<(f64,
     if window.is_minimized().unwrap_or(false) {
         return None;
     }
+    #[cfg(target_os = "linux")]
+    if anone_stage::desktop::is_ours_to_put() {
+        // Wayland does not tell an app where its windows are. The desktop may, with what is around the page: its title is above.
+        let frame = anone_stage::desktop::own_window(&window.title().ok()?)?;
+        return Some((frame.x + (frame.width - SIZE.0) / 2.0 + x, frame.y + frame.height - SIZE.1 + y));
+    }
     let (at, scale) = (window.inner_position().ok()?, window.scale_factor().ok()?);
     let (pixel, unit) = measure(scale);
     Some((f64::from(at.x) * pixel + x * unit, f64::from(at.y) * pixel + y * unit))
@@ -193,6 +199,7 @@ pub fn open_menu(app: &AppHandle, mascot: Option<Uuid>) -> tauri::Result<()> {
 /// A window beside a mascot, which has the keyboard, and goes as soon as the person turns to something else.
 fn beside_mascot(app: &AppHandle, label: &'static str, place: fn(&AppHandle)) -> tauri::Result<()> {
     let window = frameless(app, label).build()?;
+    float(&window, true);
     let handle = app.clone();
     let known = Mutex::new(PhysicalSize::default());
     window.on_window_event(move |event| match event {
@@ -264,6 +271,54 @@ fn frameless<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, ta
         .visible(false)
 }
 
+/// Where only the desktop itself puts windows somewhere, it is told that this is one for it. Before the window is to be seen.
+fn float(window: &WebviewWindow, takes_keys: bool) {
+    #[cfg(target_os = "linux")]
+    if anone_stage::desktop::is_ours_to_put() {
+        let floats = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(window) = floats.gtk_window() {
+                anone_stage::desktop::float(&window, takes_keys);
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (window, takes_keys);
+}
+
+fn resize(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    if anone_stage::desktop::is_ours_to_put() {
+        let fits = window.clone();
+        return window.run_on_main_thread(move || {
+            if let Ok(window) = fits.gtk_window() {
+                anone_stage::desktop::resize(&window, BUBBLE_WIDTH as i32, height.ceil() as i32);
+            }
+        });
+    }
+    window.set_size(LogicalSize::new(BUBBLE_WIDTH, height))
+}
+
+/// As the system counts. See `Frame`.
+fn put(window: &WebviewWindow, x: f64, y: f64) {
+    #[cfg(target_os = "linux")]
+    if anone_stage::desktop::is_ours_to_put() {
+        let moves = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(window) = moves.gtk_window() {
+                anone_stage::desktop::put(&window, x, y);
+            }
+        });
+        return;
+    }
+    let position: Position = if cfg!(target_os = "windows") {
+        PhysicalPosition::new(x as i32, y as i32).into()
+    } else {
+        LogicalPosition::new(x, y).into()
+    };
+    let _ = window.set_position(position);
+}
+
 /// The same in the window of the home, where the page knows who is where.
 pub fn talk_indoors(app: &AppHandle, mascot: Uuid, feet: (f64, f64)) -> tauri::Result<()> {
     *app.state::<App>().indoors_at.lock().unwrap() = Some(feet);
@@ -300,7 +355,7 @@ pub fn fit_bubble(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
     let height = height.clamp(40.0, if window.label() == "menu" { MENU_HEIGHT } else { BUBBLE_HEIGHT });
     app.state::<App>().heights.lock().unwrap().insert(window.label().into(), height);
     // GTK does not let a window that cannot be resized shrink by itself.
-    window.set_size(LogicalSize::new(BUBBLE_WIDTH, height))?;
+    resize(window, height)?;
     let takes_keys = window.label() != "gift";
     match window.label() {
         "menu" => place_menu(app),
@@ -324,12 +379,13 @@ pub fn open_gift(app: &AppHandle) -> tauri::Result<()> {
     if app.get_webview_window("gift").is_some() {
         return Ok(());
     }
-    frameless(app, "gift")
+    let window = frameless(app, "gift")
         .focused(false)
         .focusable(false)
         // On macOS the first click would only wake the window up.
         .accept_first_mouse(true)
         .build()?;
+    float(&window, false);
     Ok(())
 }
 
@@ -359,6 +415,15 @@ async fn focus(window: WebviewWindow) {
             return;
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        let insists = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(window) = insists.gtk_window() {
+                anone_stage::desktop::insist(&window);
+            }
+        });
+    }
 }
 
 /// Puts the bubble next to the mascot it is for. Call it again when that has moved.
@@ -382,13 +447,7 @@ fn place(app: &AppHandle, label: &str, around: Around, feet: Feet) {
     let height = app.state::<App>().heights.lock().unwrap().get(label).copied().unwrap_or(60.0);
     let ((x, y), side) = beside(around, feet, height);
     let mascot = (around.window.x - x) / around.units + feet.center;
-    // As the system counts. See `Frame`.
-    let position: Position = if cfg!(target_os = "windows") {
-        PhysicalPosition::new(x as i32, y as i32).into()
-    } else {
-        LogicalPosition::new(x, y).into()
-    };
-    let _ = window.set_position(position);
+    put(&window, x, y);
     let _ = window.emit("tail", Tail { side, at: mascot.clamp(24.0, BUBBLE_WIDTH - 24.0) });
 }
 

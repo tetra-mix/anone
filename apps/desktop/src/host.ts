@@ -3,6 +3,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
 
+/** What GNOME needs for the mascot: not there yet, or there from the next time that the person signs in. */
+export type Extension = 'missing' | 'waits'
+
 // The shape that only the app's own Rust side sends. See anone-core's `View`.
 /** See update.rs. */
 export interface Update {
@@ -261,6 +264,8 @@ export const host = {
   join: (code: string) => invoke<void>('join', { code }),
   /** The server forgets the person and the mascot. Both go on living here. */
   leaveServer: () => invoke<void>('leave_server'),
+  extension: () => invoke<Extension | null>('extension'),
+  installExtension: () => invoke<Extension | null>('install_extension'),
   openPrivacy: () => invoke<void>('open_privacy'),
   updateState: () => invoke<Update>('update_state'),
   lookForUpdate: () => invoke<void>('look_for_update'),
