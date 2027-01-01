@@ -226,13 +226,14 @@ function DayName({ day }: { day: number }) {
 
 /** A button cannot go on in the next line, and a sentence has to. */
 function Sentence({ line, chosen, choose }: { line: DiaryLine; chosen: boolean; choose: () => void }) {
-  const look = chosen ? 'bg-gift/60' : 'hover:bg-gift/30'
+  const look =
+    line.share.state === 'blocked' ? (chosen ? 'bg-cross/50' : 'bg-cross/30 hover:bg-cross/40') : chosen ? 'bg-gift/60' : 'hover:bg-gift/30'
   return (
     <span
       role="button"
       tabIndex={0}
       aria-pressed={chosen}
-      className={`cursor-pointer rounded-sm box-decoration-clone py-1 transition-colors ${look} ${line.share.state === 'blocked' ? 'text-ink/60 line-through' : ''}`}
+      className={`cursor-pointer rounded-sm box-decoration-clone py-1 transition-colors ${look}`}
       onClick={choose}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return
@@ -248,14 +249,14 @@ function Sentence({ line, chosen, choose }: { line: DiaryLine; chosen: boolean; 
 function shareText({ share, told }: DiaryLine, names: string) {
   if (share.state === 'blocked' || share.state === 'never') {
     if (told.length > 0) return `${names}にはもう話しました。これからは話しません`
-    return share.state === 'blocked' ? '話さない' : '友達には話さない'
+    return '友達に話さない'
   }
   const before = told.length > 0 ? `話した・${names}に` : null
   if (share.state === 'held') {
     const wait = `まだ話さない（あと${Math.ceil(share.leftMs / 60_000)}分）`
     return before ? `${before}。直した後は、${wait}` : wait
   }
-  return before ?? '話してもいい'
+  return before ?? '友達に話してもいい'
 }
 
 export function Chosen({ line, state }: { line: DiaryLine; state: State | null }) {
@@ -278,7 +279,7 @@ export function Chosen({ line, state }: { line: DiaryLine; state: State | null }
         <div className="flex flex-wrap gap-2">
           {line.share.state !== 'never' && (
             <Button disabled={busy} onClick={() => run(() => host.crossOut(line.id, !isCrossed))}>
-              {isCrossed ? '話してもいい' : '話さない'}
+              {isCrossed ? '話してもいい' : '友達に話さない'}
             </Button>
           )}
           <Button onClick={() => setOpen('correct')}>ちがうよ</Button>
