@@ -51,6 +51,10 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
 
 [[example]]
+name = "antics"
+required-features = ["ambit"]
+
+[[example]]
 name = "parts"
 required-features = ["ambit"]
 
