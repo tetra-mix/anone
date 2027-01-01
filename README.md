@@ -19,6 +19,7 @@
 | `crates/ambit` | Ambit の描画ライブラリを Rust から呼ぶ層 |
 | `crates/stage` | マスコットの窓。WebView を使わない |
 | `apps/desktop` | Tauri 2 のアプリと、会話・家の React の画面 |
+| `apps/site` | リリースページ。Vite と React で作り、HTML に書き出す |
 
 ## 手元で動かす
 
@@ -106,6 +107,17 @@ pnpm --filter @anone/server exec wrangler secret put SIGNUP_CODE    # 初回だ�
 ```sh
 ANONE_SERVER_URL=https://anone.ryouma1128.workers.dev pnpm --filter @anone/desktop tauri build --features ambit --config src-tauri/tauri.ambit.conf.json
 ```
+
+## リリースページ
+
+https://tetra-mix.github.io/anone/ に、`main` に入ると自動で出ます（`.github/workflows/site.yml`）。
+
+```sh
+pnpm --filter @anone/site dev
+pnpm --filter @anone/site build    # dist/index.html に中身まで書き出す
+```
+
+ダウンロードのボタンは、GitHub Releases の最新の版を指します。リリースには、いつも `anone-mac.dmg` と `anone-windows-setup.exe` の名前で載せます。最初のリリースを出したら、`apps/site/src/release.ts` の `isOut` を `true` にします。それまでは「もうすぐ公開します」と出ます。
 
 ## 確認
 

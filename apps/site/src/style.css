@@ -1,0 +1,45 @@
+@import 'tailwindcss';
+@import '../../../theme.css';
+@source '../../desktop/src/home/Hills.tsx';
+
+@theme {
+  --font-sans: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans CJK JP', 'Noto Sans JP', system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+body {
+  @apply bg-paper font-sans text-[17px] leading-[1.8] text-ink;
+}
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 3px;
+}
+
+/* One hop after the other, as they do on the desktop. */
+@keyframes hop {
+  0%,
+  12%,
+  100% {
+    transform: none;
+  }
+  3% {
+    transform: scale(1.05, 0.92);
+  }
+  7% {
+    transform: translateY(-9%) scale(0.98, 1.03);
+  }
+}
+.hops {
+  transform-origin: 50% 90%;
+  animation: hop 7s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .hops {
+    animation: none;
+  }
+}
