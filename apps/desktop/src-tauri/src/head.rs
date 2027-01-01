@@ -4,12 +4,13 @@
 use anone_core::{Engine, Says, types::Errand};
 use anone_head::{Head, Home, Pace};
 use anone_mind::{Error, Store};
+use anone_voice::Manner;
 use chrono::Timelike;
 use std::sync::Arc;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use crate::{diary, log, stage, watch, words};
+use crate::{diary, log, manner, stage, watch, words};
 
 struct Here(AppHandle);
 
@@ -31,6 +32,10 @@ impl Home for Here {
 
     fn hour(&self) -> u8 {
         chrono::Local::now().hour() as u8
+    }
+
+    fn manner(&self) -> Manner {
+        manner::now(&self.0)
     }
 
     fn changed(&self) {

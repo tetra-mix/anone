@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Card, OfferCard, Switch } from './HomeView.tsx'
+import { OfferRow, Switch, SwitchRow } from './HomeView.tsx'
 import { type Watching, host, useAction, useHost } from './host.ts'
-import { Button, Problem } from './ui.tsx'
+import { Button, Card, Problem, Rows } from './ui.tsx'
 
 /** Which windows the own mascot may look at. It stands by itself, so that it can be shown anywhere. */
 export function WatchView({ name }: { name: string }) {
@@ -45,52 +45,37 @@ export function Watch({ name, watching }: { name: string; watching: Watching }) 
         change={host.setWatching}
       />
       {on && (
-        <Card>
-          <h3 className="font-medium">見ていいアプリ</h3>
+        <>
           {!mayRead && apps.some((app) => app.allowed) && (
             <Problem text="まだ見られません。Macの「システム設定」の「プライバシーとセキュリティ」から「アクセシビリティ」を開いて、anoneを入れてください。" />
           )}
-          {apps.length === 0 && <p className="text-sm">見てほしいアプリを開いてから、ここに戻ってください。</p>}
-          <ul>
-            {apps.map((app) => (
-              <li key={app.id}>
-                <App app={app} />
-              </li>
-            ))}
-          </ul>
-          <p className="text-sm">
-            まず窓の題名を見ます。題名で分からないときは、下のモデルが入っていれば、その窓だけを一枚、絵として撮ります。猫や海など、写っているものを決まった一覧から選んだら、絵はすぐに捨てます。保存はせず、どこにも送りません。書いてある文は読み取りません。
-          </p>
-          <p className="text-sm">
-            日記には『「青い海」の絵を描いていた』『猫の絵を描いていたみたいだった』のような一言をつけます。「みたいだった」とつくものは、絵から当てたもので、友達には話しません。ほかは、友達に話してよいことにしていれば、話すことがあります。日記でいつでも止めたり、消したりできます。
-          </p>
-          <p className="text-sm">パスワード、銀行、メール、チャットのアプリは、選べません。お客さんがいる間は見ません。</p>
+          {apps.length === 0 ? (
+            <p className="px-1 text-sm text-sub">見てほしいアプリを開いてから、ここに戻ってください。</p>
+          ) : (
+            <Rows>
+              {apps.map((app) => (
+                <SwitchRow key={app.id} label={app.name} on={app.allowed} change={(on) => host.allowApp(app.id, app.name, on)} />
+              ))}
+            </Rows>
+          )}
+          <div className="space-y-2 px-1 text-[13px] text-sub">
+            <p>
+              まず窓の題名を見ます。題名で分からないときは、下のモデルが入っていれば、その窓だけを一枚、絵として撮ります。猫や海など、写っているものを決まった一覧から選んだら、絵はすぐに捨てます。保存はせず、どこにも送りません。書いてある文は読み取りません。
+            </p>
+            <p>
+              日記には『「青い海」の絵を描いていた』『猫の絵を描いていたみたいだった』のような一言をつけます。「みたいだった」とつくものは、絵から当てたもので、友達には話しません。ほかは、友達に話してよいことにしていれば、話すことがあります。日記でいつでも止めたり、消したりできます。
+            </p>
+            <p>パスワード、銀行、メール、チャットのアプリは、選べません。お客さんがいる間は見ません。</p>
+          </div>
+          <h3 className="px-1 pt-2 font-medium">写っているものを見分けるモデル</h3>
           {pictures.inUse && !maySee && (
             <Problem text="まだ絵は撮れません。Macの「システム設定」の「プライバシーとセキュリティ」から「画面収録とシステムオーディオ録音」を開いて、anoneを入れてください。そのあと、anoneを開き直してください。" />
           )}
-          <h3 className="font-medium">写っているものを見分けるモデル</h3>
-          <OfferCard offer={pictures} get="受け取って、窓の中も見てもらう" remove="消して、題名だけにする" />
-        </Card>
+          <Rows>
+            <OfferRow offer={pictures} get="インストール" primary={!pictures.inUse} waits={false} />
+          </Rows>
+        </>
       )}
-    </>
-  )
-}
-
-function App({ app }: { app: Watching['apps'][number] }) {
-  const { busy, error, run } = useAction()
-  return (
-    <>
-      <label className="flex min-h-10 items-center gap-2">
-        <input
-          type="checkbox"
-          className="size-4 accent-ink"
-          checked={app.allowed}
-          disabled={busy}
-          onChange={(e) => run(() => host.allowApp(app.id, app.name, e.target.checked))}
-        />
-        {app.name}
-      </label>
-      <Problem text={error} />
     </>
   )
 }

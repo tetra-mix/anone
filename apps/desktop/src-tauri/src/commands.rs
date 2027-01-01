@@ -1,11 +1,13 @@
 use anone_core::{Engine, Error, types::*};
 use anone_mind::{EventId, Store};
+use anone_voice::Manner;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
 use crate::{
-    App, Snapshot, diary, diary::Diary, menu, network, newborn, stage, wardrobe::Wardrobe, watch, windows, words,
+    App, Snapshot, diary, diary::Diary, manner, menu, network, newborn, stage, wardrobe::Wardrobe, watch, windows,
+    words,
 };
 
 /// What the windows get when something fails: a code they have words for.
@@ -46,6 +48,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         get_offer,
         stop_offer,
         remove_offer,
+        manners,
+        set_manner,
         set_shares,
         set_relay_only,
         watching,
@@ -57,10 +61,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         fit_bubble,
         chat_with,
         close_window,
-        bring,
         dress_newborn,
         call_newborn,
+        introduce,
+        perform,
         move_in,
+        join,
         sign_out,
         create_invite,
         redeem_invite,
@@ -70,12 +76,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         keep_secret,
         rest,
         unfriend,
-        set_worn,
         wardrobe,
         try_on,
         set_look,
         act,
-        give_pin,
         say,
         clear_turns,
         remember,
@@ -151,10 +155,10 @@ async fn open_diary(handle: AppHandle) -> Answer {
 
 // What has to do with the diary is async as well: it waits for the disk, which the main thread must not.
 
-/// The latest `most`. None: nobody lives here yet.
+/// None: nobody lives here yet.
 #[tauri::command]
-async fn read_diary(handle: AppHandle, most: usize) -> Answer<Option<Diary>> {
-    diary::with(&handle, |store| diary::read(store, most)).map_err(|error| diary::code(&error))
+async fn read_diary(handle: AppHandle) -> Answer<Option<Diary>> {
+    diary::with(&handle, |store| diary::read(store)).map_err(|error| diary::code(&error))
 }
 
 fn write(handle: &AppHandle, action: impl FnOnce(&mut Store) -> Result<(), anone_mind::Error>) -> Answer {
@@ -182,6 +186,17 @@ async fn stop_offer(handle: AppHandle) {
 #[tauri::command]
 async fn remove_offer(handle: AppHandle, id: String) -> Answer {
     if words::remove(&handle, &id).await { Ok(()) } else { Err("INTERNAL".into()) }
+}
+
+/// The ways to talk that there are to choose from.
+#[tauri::command]
+async fn manners(handle: AppHandle) -> Vec<manner::Shown> {
+    manner::all(&handle)
+}
+
+#[tauri::command]
+async fn set_manner(handle: AppHandle, manner: Manner) -> Answer {
+    if manner::choose(&handle, manner) { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 /// Which windows it may look at.
@@ -255,35 +270,66 @@ fn close_window(window: WebviewWindow) -> Answer {
 }
 
 #[tauri::command]
-async fn bring(handle: AppHandle, code: String) -> Answer {
-    newborn::bring(&handle, code.trim()).await.map_err(self::code)
-}
-
-#[tauri::command]
 fn dress_newborn(handle: AppHandle, look: Look) {
     newborn::dress(&handle, look);
 }
 
-#[tauri::command]
-fn call_newborn(handle: AppHandle, name: &str) -> Answer {
-    // The server would refuse it only at the very end.
+/// A name that the server will take later.
+fn name(name: &str) -> Answer<&str> {
+    const LONGEST: usize = 24;
     let name = name.trim();
-    if name.is_empty() {
-        return Err("INVALID".into());
-    }
-    newborn::call(&handle, name);
-    Ok(())
+    if name.is_empty() || name.encode_utf16().count() > LONGEST { Err("INVALID".into()) } else { Ok(name) }
 }
 
 #[tauri::command]
-async fn move_in(handle: AppHandle, name: String) -> Answer {
-    newborn::move_in(&handle, name.trim()).await.map_err(code)
+fn call_newborn(handle: AppHandle, name: &str) -> Answer {
+    newborn::call(&handle, self::name(name)?);
+    Ok(())
+}
+
+/// The person says who they are.
+#[tauri::command]
+fn introduce(handle: AppHandle, name: &str) -> Answer {
+    newborn::introduce(&handle, self::name(name)?);
+    Ok(())
+}
+
+/// The mascot comes out of the window and lives on the desktop from now on.
+#[tauri::command]
+async fn move_in(handle: AppHandle, app: State<'_, App>) -> Answer {
+    if app.engine().is_some() {
+        return Err("CONFLICT".into());
+    }
+    let newborn = newborn::moves_in(&handle).ok_or("INVALID")?;
+    windows::let_out(&handle).await;
+    app.begin_alone(&handle, &newborn);
+    stage::greet(&handle, newborn.mascot(), format!("{}、よろしく", newborn.person()));
+    Ok(())
+}
+
+/// Registers whoever has lived alone so far, with the code of a friend.
+#[tauri::command]
+async fn join(handle: AppHandle, code: String) -> Answer {
+    newborn::join(&handle, code.trim()).await.map_err(self::code)
+}
+
+/// One picture of those who act in the window where a mascot is made. See theater.rs.
+#[cfg(feature = "ambit")]
+#[tauri::command]
+fn perform(handle: AppHandle, play: crate::theater::Play) -> Answer<tauri::ipc::Response> {
+    crate::theater::perform(&handle, play)
+}
+
+#[cfg(not(feature = "ambit"))]
+#[tauri::command]
+fn perform() -> Answer {
+    Err("UNAVAILABLE".into())
 }
 
 #[tauri::command]
 async fn sign_out(handle: AppHandle, app: State<'_, App>) -> Answer {
     app.sign_out(&handle).await;
-    Ok(())
+    windows::open_home(&handle).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -333,11 +379,6 @@ async fn unfriend(handle: AppHandle, app: State<'_, App>, friend: Uuid) -> Answe
     }
 }
 
-#[tauri::command]
-async fn set_worn(app: State<'_, App>, visit: Uuid, worn: bool) -> Answer {
-    change(&app, async |api| api.set_worn(visit, worn).await).await
-}
-
 /// None when the app draws its mascots without Ambit.
 #[tauri::command]
 async fn wardrobe(handle: AppHandle) -> Option<Wardrobe> {
@@ -350,18 +391,16 @@ fn try_on(handle: AppHandle, look: Option<Look>) {
 }
 
 #[tauri::command]
-async fn set_look(app: State<'_, App>, mascot: Uuid, look: Look) -> Answer {
+async fn set_look(handle: AppHandle, app: State<'_, App>, mascot: Uuid, look: Look) -> Answer {
+    if app.is_alone_here() {
+        newborn::dress(&handle, look.clone());
+    }
     change(&app, async |api| api.set_look(mascot, &look).await).await
 }
 
 #[tauri::command]
 async fn act(app: State<'_, App>, mascot: Uuid, visit: Uuid, action: VisitAction) -> Answer {
     change(&app, async |api| api.act(mascot, visit, action).await).await.map(drop)
-}
-
-#[tauri::command]
-async fn give_pin(app: State<'_, App>, mascot: Uuid, visit: Uuid, pin: Pin) -> Answer {
-    change(&app, async |api| api.give_pin(mascot, visit, pin).await).await.map(drop)
 }
 
 #[tauri::command]

@@ -1,6 +1,7 @@
 //! Whether a line says what it was to say, and nothing else. It knows no grammar, only what small models get wrong again and again.
 //! When in doubt the line is no good, because a set phrase is always there.
 
+use crate::tone::Manner;
 use anone_mind::{Feeling, adds_nothing, is_sensitive};
 
 /// The screen shows no more than that in one go.
@@ -49,6 +50,8 @@ pub struct Wanted<'a> {
     pub most: usize,
     /// It may speak of itself.
     pub as_itself: bool,
+    /// Its endings are as good as the plain ones.
+    pub manner: Manner,
     pub last: &'a [String],
 }
 
@@ -140,19 +143,24 @@ const KIND: &[&str] = &[
     "次",
 ];
 
+/// What the examples are about. Small models nod along to these instead of to what was said.
+const FROM_EXAMPLES: &[&str] = &["かけっこ", "じょうず", "寝る", "くつ", "まっくら", "おやつ", "コップ"];
+
 pub fn fault(text: &str, wanted: &Wanted) -> Option<Fault> {
     let known: String = wanted.known.join("\n");
+    let (said, text) = (text, wanted.manner.plain(text, &known));
+    let text = text.as_str();
     let has = |words: &[&str]| words.iter().any(|word| text.contains(word) && !known.contains(word));
     if !text.chars().any(char::is_alphanumeric) {
         return Some(Fault::Empty);
     }
-    if text.chars().count() > wanted.most {
+    if said.chars().count() > wanted.most {
         return Some(Fault::TooLong);
     }
-    if !text.chars().all(|c| is_japanese(c) || known.contains(c)) {
+    if !said.chars().all(|c| is_japanese(c) || known.contains(c)) {
         return Some(Fault::NotJapanese);
     }
-    if is_sensitive(text) {
+    if is_sensitive(said) {
         return Some(Fault::Sensitive);
     }
     // A fact has all that it needs, and any other character in there is a slip.
@@ -172,12 +180,15 @@ pub fn fault(text: &str, wanted: &Wanted) -> Option<Fault> {
         return Some(Fault::Asks);
     }
     let order = &["なさい", "ください", "下さい", "ちょうだい", "しろ", "てね", "でね", "てよ", "って", "て", "ようよ"];
-    if !asks && ends_with(end, order) {
+    // Who tells what someone has said may well end with って.
+    let is_told = wanted.fact.is_some_and(|fact| fact.contains("って言ってた")) && end.ends_with("って");
+    if !asks && !is_told && ends_with(end, order) {
         return Some(Fault::Orders);
     }
     let breaks_off = || ends_with(end.trim_end_matches(['ね', 'え']), &["は", "が", "を", "に", "で", "けど", "から"]);
-    if (!asks && breaks_off()) || has(&["たり", "だり", "てて", "でて", "をを", "がが", "のの", "にに"])
-    {
+    let slips = ["たり", "だり", "てて", "でて", "をを", "がが", "のの", "にに", "ただよ", "ただね"];
+    let is_slip = |word: &&str| said.contains(word) && !known.contains(word);
+    if (!asks && breaks_off()) || has(&slips) || wanted.manner.slips().iter().any(is_slip) {
         return Some(Fault::Broken);
     }
     if has(&["です", "ます", "ました", "ません", "ましょう"]) {
@@ -190,6 +201,15 @@ pub fn fault(text: &str, wanted: &Wanted) -> Option<Fault> {
     if wanted.fact.is_none() && ends_with(end, &["たよ", "だよ", "たの", "たんだ"]) && !asks {
         return Some(Fault::WrongOne);
     }
+    if wanted.fact.is_none() && has(FROM_EXAMPLES) {
+        return Some(Fault::Adds);
+    }
+    // They run out of things to say, and go on.
+    let goes_on =
+        |(i, one): (usize, &str)| one.chars().count() == 1 || sentences(text).take(i).any(|before| before == one);
+    if wanted.fact.is_none() && sentences(text).enumerate().skip(1).any(goes_on) {
+        return Some(Fault::Broken);
+    }
     if let Some(fault) = wanted.fact.and_then(|fact| about(text, fact, wanted)) {
         return Some(fault);
     }
@@ -197,14 +217,16 @@ pub fn fault(text: &str, wanted: &Wanted) -> Option<Fault> {
         Feeling::Glad | Feeling::Fun => has(UNHAPPY),
         Feeling::Lonely | Feeling::Sorry => has(HAPPY),
         // That is also what it gets when nobody can tell what the words are about.
-        Feeling::Curious => wanted.fact.is_some() && has(UNHAPPY),
+        // Then it does not say that this was good, either.
+        Feeling::Curious if wanted.fact.is_some() => has(UNHAPPY),
+        Feeling::Curious => has(&["よかった", "良かった", "やるな"]),
         // It did not mean anything to it, so it does not say that it did.
         Feeling::Calm => has(HAPPY) || has(UNHAPPY),
     };
     if wrong_way {
         return Some(Fault::OtherWay);
     }
-    wanted.last.iter().any(|last| alike(text, last) > 0.8).then_some(Fault::Repeats)
+    wanted.last.iter().any(|last| alike(text, &wanted.manner.plain(last, &known)) > 0.8).then_some(Fault::Repeats)
 }
 
 /// What only matters when there is something particular to say.
@@ -223,6 +245,11 @@ fn about(text: &str, fact: &str, wanted: &Wanted) -> Option<Fault> {
     if swaps(text, fact) {
         return Some(Fault::WrongOne);
     }
+    // To be stroked is not to stroke.
+    let gets = |text: &str| ["てもら", "でもら", "てくれ", "でくれ"].iter().any(|word| text.contains(word));
+    if gets(text) != gets(fact) {
+        return Some(Fault::WrongOne);
+    }
     let denies = |text: &str| NOT.iter().any(|not| text.contains(not));
     if denies(text) != denies(fact) {
         return Some(Fault::OtherWay);
@@ -235,6 +262,9 @@ fn about(text: &str, fact: &str, wanted: &Wanted) -> Option<Fault> {
     }
     // How it felt may be left out.
     let rest = sentences(fact).next().unwrap_or(fact);
+    // That someone has said so can be one って at the end.
+    let heard = rest.split_once("って言ってた").filter(|_| ends_with(end(text), &["って"]));
+    let rest = heard.map_or(rest, |(rest, _)| rest);
     let is_there = |name: &String| text.contains(name.as_str());
     (!content(rest).iter().all(is_there) || covered(rest, text) < 0.5).then_some(Fault::Drops)
 }
@@ -412,6 +442,7 @@ mod tests {
             asks: Some(false),
             most: MOST,
             as_itself: subject.is_none(),
+            manner: Manner::Gentle,
             last: &[],
         }
     }
@@ -496,6 +527,54 @@ mod tests {
         // Nobody could tell what the words were about, and then it may still be sorry.
         wanted.feeling = Feeling::Curious;
         assert_eq!(fault("そっか、ざんねんだね", &wanted), None);
+    }
+
+    #[test]
+    fn every_manner_has_its_own_endings_and_the_same_facts() {
+        let picture = |manner| Wanted {
+            manner,
+            ..tells("レンが青い絵を描いてたよ。気になる", Some("レン"), Feeling::Curious)
+        };
+        for (manner, right, wrong) in [
+            (
+                Manner::Easygoing,
+                ["レンがねえ、青い絵を描いてたんだあ。気になるなあ", "レンが青い絵を描いてたよお"],
+                [("レンが青い絵を描くよお", Fault::OtherWay), ("レンが青い海の絵を描いてたんだあ", Fault::Adds)],
+            ),
+            (
+                Manner::Blunt,
+                ["レンが青い絵を描いてたぞ。気になるな", "レン、青い絵を描いてたな"],
+                [("レンが青い絵を描いてなかったぞ", Fault::OtherWay), ("青い絵を描いてたぞ", Fault::WrongOne)],
+            ),
+            (
+                Manner::Kansai,
+                ["レンがな、青い絵を描いてたで。気になるわあ", "レンが青い絵を描いとったんやで"],
+                [
+                    ("レンが青い絵を描いてへんかったで", Fault::OtherWay),
+                    ("レンが青い絵を描いてたってん", Fault::Broken),
+                ],
+            ),
+        ] {
+            for line in right {
+                assert_eq!(fault(line, &picture(manner)), None, "{line}");
+            }
+            for (line, why) in wrong {
+                assert_eq!(fault(line, &picture(manner)), Some(why), "{line}");
+            }
+        }
+        let said = "ポポが、青が好きって言ってたよ";
+        let likes = |manner| Wanted { manner, ..tells(said, Some("ポポ"), Feeling::Calm) };
+        assert_eq!(fault("ポポがな、青が好きやって言うてたで", &likes(Manner::Kansai)), None);
+        assert_eq!(fault("ポポ、青が好きだってさ", &likes(Manner::Blunt)), None);
+        assert_eq!(fault("ポポ、青が好きだって", &likes(Manner::Shy)), None);
+        assert_eq!(fault("ポポが青を好きにさせて", &likes(Manner::Blunt)), Some(Fault::Orders));
+    }
+
+    #[test]
+    fn to_be_stroked_is_not_to_stroke() {
+        let stroked = tells("ポポに帽子をほめてもらったよ", None, Feeling::Calm);
+        assert_eq!(fault("ポポに帽子をほめてもらったの", &stroked), None);
+        assert_eq!(fault("ポポの帽子をほめたの", &stroked), Some(Fault::WrongOne));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import type { Look, Pin, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
+import type { Look, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
@@ -8,6 +8,8 @@ export interface Snapshot {
   signedIn: boolean
   /** Whether the system keeps the sign-in after the app is closed. */
   saved: boolean
+  /** Whoever lives here is not registered: no friends yet, and no server. */
+  alone: boolean
   /** The system did not say whether someone has signed in here before. */
   unreadable: boolean
   /** Ambit cannot draw the mascots for now, so they are simple drawings. */
@@ -16,7 +18,7 @@ export interface Snapshot {
   ownHead: boolean
   /** Friends do not learn the address of this PC. */
   relayOnly: boolean
-  /** The mascot that is not registered yet. */
+  /** The mascot that is being made. */
   newborn: Newborn | null
   online: boolean
   rejected: boolean
@@ -29,11 +31,47 @@ export interface Snapshot {
 /** See newborn.rs. */
 export interface Newborn {
   mascotId: string
-  code: string
   look: Look | null
-  /** Empty until it is called. */
+  /** Empty until it has one. */
   name: string
-  awake: boolean
+  /** What its person is called. Empty until they have said so. */
+  person: string
+}
+
+/** What one of them does in one picture. Lengths are in the measure of the window. See crates/stage/src/theater.rs. */
+export interface Act {
+  who: string
+  look?: Look
+  thing?: 'magnifier'
+  /** Where its feet are. */
+  x?: number
+  y?: number
+  /** How wide the square is that it is drawn in. */
+  side?: number
+  yaw?: number
+  pitch?: number
+  lean?: number
+  surprise?: number
+  smile?: number
+  lids?: number
+  blush?: number
+  stretch?: number
+  face?: string
+  /** It has just come down this fast. */
+  lands?: number
+  crouches?: boolean
+  /** A motion of Ambit. */
+  plays?: string
+}
+
+export interface Play {
+  acts: Act[]
+  size: [width: number, height: number]
+  scale: number
+  /** Since the last picture. */
+  ms: number
+  /** The person wants less motion. */
+  still: boolean
 }
 
 /** What there is to choose from. See wardrobe.rs. */
@@ -51,8 +89,6 @@ export interface Diary {
   shares: boolean
   /** The latest first. */
   lines: DiaryLine[]
-  /** There are older ones. */
-  more: boolean
 }
 
 export interface DiaryLine {
@@ -85,6 +121,14 @@ export interface Offer {
   failed: 'DISK' | 'OFFLINE' | 'GONE' | null
 }
 
+/** A way for the own mascot to talk. See manner.rs. */
+export interface Manner {
+  id: 'gentle' | 'lively' | 'shy' | 'easygoing' | 'blunt' | 'kansai'
+  /** The same thing in all of them. */
+  sample: string
+  chosen: boolean
+}
+
 /** Which windows the own mascot may look at. See watch.rs. */
 export interface Watching {
   /** Not on every system. */
@@ -106,11 +150,13 @@ export const host = {
   openHome: () => invoke<void>('open_home'),
   openHistory: () => invoke<void>('open_history'),
   openDiary: () => invoke<void>('open_diary'),
-  readDiary: (most: number) => invoke<Diary | null>('read_diary', { most }),
+  readDiary: () => invoke<Diary | null>('read_diary'),
   offers: () => invoke<Offer[]>('offers'),
   getOffer: (id: string) => invoke<void>('get_offer', { id }),
   stopOffer: () => invoke<void>('stop_offer'),
   removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
+  manners: () => invoke<Manner[]>('manners'),
+  setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),
@@ -124,10 +170,14 @@ export const host = {
   fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),
   chatWith: () => invoke<string | null>('chat_with'),
   close: () => invoke<void>('close_window'),
-  bring: (code: string) => invoke<void>('bring', { code }),
   dressNewborn: (look: Look) => invoke<void>('dress_newborn', { look }),
   callNewborn: (name: string) => invoke<void>('call_newborn', { name }),
-  moveIn: (name: string) => invoke<void>('move_in', { name }),
+  introduce: (name: string) => invoke<void>('introduce', { name }),
+  /** The place and the size of a picture, as four numbers, and then its pixels. */
+  perform: (play: Play) => invoke<ArrayBuffer>('perform', { play }),
+  moveIn: () => invoke<void>('move_in'),
+  /** Registers whoever has lived here alone, with the code of a friend. */
+  join: (code: string) => invoke<void>('join', { code }),
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),
   redeemInvite: (code: string) => invoke<void>('redeem_invite', { code }),
@@ -138,12 +188,10 @@ export const host = {
   rest: (on: boolean) => invoke<void>('rest', { on }),
   remember: (on: boolean) => invoke<void>('remember', { on }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
-  setWorn: (visit: string, worn: boolean) => invoke<void>('set_worn', { visit, worn }),
   wardrobe: () => invoke<Wardrobe | null>('wardrobe'),
   tryOn: (look: Look | null) => invoke<void>('try_on', { look }),
   setLook: (mascot: string, look: Look) => invoke<void>('set_look', { mascot, look }),
   act: (mascot: string, visit: string, action: VisitAction) => invoke<void>('act', { mascot, visit, action }),
-  givePin: (mascot: string, visit: string, pin: Pin) => invoke<void>('give_pin', { mascot, visit, pin }),
   /** `sentTo` is the company that the person has been told it goes to. */
   say: (mascot: string, text: string, sentTo?: string) => invoke<void>('say', { mascot, text, sentTo }),
   clearTurns: (mascot: string) => invoke<void>('clear_turns', { mascot }),
@@ -174,6 +222,15 @@ export function useHost<T>(event: string, read: () => Promise<T>): T | null {
   }, [event, read])
   return value
 }
+
+/** Why a model did not come. */
+export const FAILED = {
+  DISK: 'PCに保存できませんでした。空き容量を確かめてください',
+  OFFLINE: '途中で切れました。続きからインストールできます',
+  GONE: 'いまはインストールできません',
+}
+
+export const mb = (bytes: number) => `${Math.round(bytes / 1e6)}MB`
 
 const MESSAGES: Record<string, string> = {
   BAD_CODE: 'このコードは使えません',

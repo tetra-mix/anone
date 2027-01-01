@@ -158,10 +158,7 @@ impl Cast {
             self.renderer.bend(number, bend.0, bend.1)?;
             member.bend = bend;
         }
-        let weights = [body.surprise(), body.worry(), body.smile(), body.lids(), body.blush(), body.munch()];
-        let all = EXPRESSIONS.into_iter().zip(weights).chain(Face::ALL.map(expression).into_iter().zip(body.faces()));
-        for ((name, weight), held) in all.zip(&mut member.held) {
-            let weight = (weight > FAINT).then_some(weight.min(1.0));
+        for ((name, weight), held) in expressions(body).zip(&mut member.held) {
             if *held != weight {
                 match self.renderer.express(number, name, weight) {
                     // The parts it wears have no such face.
@@ -242,8 +239,15 @@ impl Cast {
     }
 }
 
+/// What the face of a body shows, and how strongly. None lets go of it.
+pub fn expressions(body: &Body) -> impl Iterator<Item = (&'static str, Option<f64>)> {
+    let weights = [body.surprise(), body.worry(), body.smile(), body.lids(), body.blush(), body.munch()];
+    let all = EXPRESSIONS.into_iter().zip(weights).chain(Face::ALL.map(expression).into_iter().zip(body.faces()));
+    all.map(|(name, weight)| (name, (weight > FAINT).then_some(weight.min(1.0))))
+}
+
 /// As human-v1 calls it.
-fn expression(face: Face) -> &'static str {
+pub fn expression(face: Face) -> &'static str {
     match face {
         Face::Sparkle => "sparkle",
         Face::Proud => "proud",
@@ -307,7 +311,6 @@ mod tests {
             bond: Default::default(),
             fondness: Default::default(),
             loose: false,
-            pin: None,
             thinking: false,
             asleep: false,
             mood: None,

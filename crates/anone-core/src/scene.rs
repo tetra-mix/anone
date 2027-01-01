@@ -1,4 +1,4 @@
-use crate::types::{Bond, Called, Errand, Fondness, Look, Mood, Nature, Pin, Tale};
+use crate::types::{Bond, Called, Errand, Fondness, Look, Mood, Nature, Tale};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -46,7 +46,6 @@ pub struct Actor {
     pub fondness: Fondness,
     /// It may tell others what it hears, and says so.
     pub loose: bool,
-    pub pin: Option<Pin>,
     pub thinking: bool,
     /// It has not been called by its name yet. Then it is not registered either.
     pub asleep: bool,
@@ -86,8 +85,6 @@ pub enum Entrance {
     FirstVisit,
     VisitAgain,
     CameHome,
-    /// The same, with a pin that it has just been given.
-    BringsPin,
     /// It goes out in a moment.
     SetsOut,
     /// It opens its eyes for the first time.

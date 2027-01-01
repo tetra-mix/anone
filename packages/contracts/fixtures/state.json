@@ -93,7 +93,7 @@
       "deadline": 1798146000000,
       "called": null,
       "reason": null,
-      "pin": "paper-plane",
+      "pin": null,
       "version": 4,
       "bond": "close",
       "reply": null,
@@ -147,19 +147,7 @@
       "loose": false
     }
   ],
-  "memories": [
-    {
-      "visitId": "00000006-0000-4000-8000-000000000000",
-      "mascotId": "00000003-0000-4000-8000-000000000000",
-      "mascotName": "ミモ",
-      "giverId": "00000002-0000-4000-8000-000000000000",
-      "giverName": "レン",
-      "ownerId": "00000001-0000-4000-8000-000000000000",
-      "pin": "star",
-      "worn": true,
-      "at": 1798140000000
-    }
-  ],
+  "memories": [],
   "tales": [
     {
       "visitId": "00000005-0000-4000-8000-000000000000",

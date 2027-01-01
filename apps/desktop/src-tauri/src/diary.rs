@@ -1,7 +1,8 @@
 //! What the own mascot remembers, for its person to read, to cross out, to put right and to delete. It needs no network and no
 //! model.
 
-use anone_mind::{Entry, Error, EventId, Kind, Share, Source, Store};
+use anone_mind::{Entry, Error, EventId, Feeling, Kind, Share, Source, Store};
+use chrono::{DateTime, Local, NaiveDate};
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -28,8 +29,6 @@ pub struct Diary {
     shares: bool,
     /// The latest first.
     lines: Vec<Line>,
-    /// There are older ones.
-    more: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -111,11 +110,14 @@ pub fn start(handle: &AppHandle) {
     });
 }
 
-pub fn read(store: &Store, most: usize) -> Result<Diary, Error> {
+pub fn read(store: &Store) -> Result<Diary, Error> {
     let entries = store.entries()?;
     let places = places(&entries);
-    let lines = entries.iter().take(most).map(|entry| line(store, &places, entry)).collect::<Result<_, _>>()?;
-    Ok(Diary { shares: store.shares()?, lines, more: entries.len() > most })
+    let mut lines = entries.iter().map(|entry| line(store, &places, entry)).collect::<Result<Vec<_>, _>>()?;
+    for (line, text) in lines.iter_mut().zip(written(&entries)) {
+        line.text = text;
+    }
+    Ok(Diary { shares: store.shares()?, lines })
 }
 
 fn line(store: &Store, places: &HashMap<Uuid, Place>, entry: &Entry) -> Result<Line, Error> {
@@ -136,6 +138,49 @@ fn line(store: &Store, places: &HashMap<Uuid, Place>, entry: &Entry) -> Result<L
         share: shown(store, *id)?,
         told,
     })
+}
+
+/// How each of them reads in the diary. They come with the latest first, and are written one after the other.
+fn written(entries: &[Entry]) -> Vec<String> {
+    let mut texts = Vec::new();
+    let mut today: Vec<&Entry> = Vec::new();
+    for entry in entries.iter().rev() {
+        if today.last().is_some_and(|last| day(last.event.at) != day(entry.event.at)) {
+            today.clear();
+        }
+        texts.push(sentence(entry, &today));
+        today.push(entry);
+    }
+    texts.reverse();
+    texts
+}
+
+fn day(at: i64) -> Option<NaiveDate> {
+    Some(DateTime::from_timestamp_millis(at)?.with_timezone(&Local).date_naive())
+}
+
+/// What happened, and how that was. It adds nothing that is not in the event. `before` is what it has written on that day.
+fn sentence(Entry { id, event, text, revision, .. }: &Entry, before: &[&Entry]) -> String {
+    // The person has put it in their own words, or someone else has found words for it.
+    let is_as_it_is = *revision > 1 || *text != event.fact;
+    let again = if !is_as_it_is && before.iter().any(|b| b.event.fact == event.fact) { "また、" } else { "" };
+    let end = if text.ends_with(['。', '！', '？', '!', '?', '…']) { "" } else { "。" };
+    let has_said_so = before.last().is_some_and(|last| last.event.feeling == event.feeling);
+    let feels = if is_as_it_is || has_said_so { "" } else { feels(event.feeling, id.0) };
+    format!("{again}{text}{end}{feels}")
+}
+
+/// Not always in the same words.
+fn feels(feeling: Feeling, which: i64) -> &'static str {
+    let ways: [&str; 3] = match feeling {
+        Feeling::Glad => ["うれしかった。", "いい日だ。", "にこにこした。"],
+        Feeling::Fun => ["たのしかった。", "すごくたのしかった。", "またやりたいな。"],
+        Feeling::Curious => ["ちょっと気になる。", "へえ、と思った。", "もっと知りたいな。"],
+        Feeling::Lonely => ["さみしかった。", "ちょっとさみしい。", "しんとしてた。"],
+        Feeling::Sorry => ["しょんぼりした。", "うーん。", "ちょっとしょんぼり。"],
+        Feeling::Calm => [""; 3],
+    };
+    ways[which.rem_euclid(3) as usize]
 }
 
 /// Where each visit was, as far as it can be told from what is written down.
@@ -199,7 +244,7 @@ pub fn code(error: &Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anone_mind::{Event, Feeling, HOLD_MS, Who};
+    use anone_mind::{Event, HOLD_MS, Who};
 
     fn event(at: i64, kind: Kind, source: Source) -> Event {
         let fact = "ポポとボールで遊んだ".into();
@@ -208,19 +253,18 @@ mod tests {
     }
 
     fn one(store: &Store, id: EventId) -> Line {
-        read(store, 100).unwrap().lines.into_iter().find(|line| line.id == id.0).unwrap()
+        read(store).unwrap().lines.into_iter().find(|line| line.id == id.0).unwrap()
     }
 
     #[test]
-    fn the_latest_comes_first_and_the_rest_can_be_asked_for() {
+    fn the_latest_comes_first_and_nothing_is_told_at_first() {
         let mut store = Store::in_memory().unwrap();
         for at in 1..=3 {
             store.remember(&event(at, Kind::Played, Source::Did), "ボール、楽しかった", None).unwrap();
         }
-        let diary = read(&store, 2).unwrap();
-        assert_eq!(diary.lines.iter().map(|line| line.at).collect::<Vec<_>>(), [3, 2]);
-        assert!(diary.more && !diary.shares);
-        assert!(!read(&store, 3).unwrap().more);
+        let diary = read(&store).unwrap();
+        assert_eq!(diary.lines.iter().map(|line| line.at).collect::<Vec<_>>(), [3, 2, 1]);
+        assert!(!diary.shares);
     }
 
     #[test]
@@ -272,6 +316,38 @@ mod tests {
         store.has_told(Uuid::new_v4(), &[id], friend, 2).unwrap();
         store.has_told(Uuid::new_v4(), &[id], friend, 3).unwrap();
         assert_eq!(one(&store, id).told, [friend]);
+    }
+
+    #[test]
+    fn a_day_reads_as_one_text() {
+        let mut store = Store::in_memory().unwrap();
+        let hour = 3_600_000;
+        let mut add = |at, fact: &str, feeling| {
+            let event = Event { fact: fact.into(), feeling, ..event(at, Kind::Played, Source::Did) };
+            store.remember(&event, fact, None).unwrap()
+        };
+        let noon = Local::now().date_naive().and_hms_opt(12, 0, 0).unwrap().and_local_timezone(Local).unwrap();
+        let noon = noon.timestamp_millis();
+        add(noon - 24 * hour, "ポポと遊んだ", Feeling::Fun);
+        add(noon, "ポポが遊びに来た", Feeling::Glad);
+        add(noon + 1, "ポポと遊んだ", Feeling::Fun);
+        let again = add(noon + 2, "ポポと遊んだ", Feeling::Fun);
+        let rest = add(noon + 3, "昼寝をした", Feeling::Calm);
+        let read = |store: &Store| {
+            let mut texts: Vec<_> = read(store).unwrap().lines.into_iter().map(|line| line.text).collect();
+            texts.reverse();
+            texts
+        };
+        let texts = read(&store);
+        assert_eq!(texts[0], "ポポと遊んだ。すごくたのしかった。");
+        assert_eq!(texts[1], "ポポが遊びに来た。にこにこした。");
+        // That it was on the day before does not count.
+        assert_eq!(texts[2], "ポポと遊んだ。たのしかった。");
+        assert_eq!(texts[3..], ["また、ポポと遊んだ。", "昼寝をした。"]);
+
+        store.correct(again, "ポポとけんかした").unwrap();
+        store.correct(rest, "寝てないよ！").unwrap();
+        assert_eq!(read(&store)[3..], ["ポポとけんかした。", "寝てないよ！"]);
     }
 
     #[test]

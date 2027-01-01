@@ -6,16 +6,16 @@ mod watch;
 
 pub use watch::Look;
 
+#[cfg(feature = "ambit")]
+use crate::trip::Ground;
 use crate::{
     Event, Frame, SIZE,
     marks::Mark,
-    overlay::{HEAD, HEAD_TOP, Painter, SPEECH_TOP, Style, Words},
+    overlay::{HEAD, HEAD_TOP, Painter, SPEECH_TOP, Style, Words, box_of},
     speech::Speech,
     trip::Roams,
     window::Window,
 };
-#[cfg(feature = "ambit")]
-use crate::{overlay::box_of, trip::Ground};
 use anone_behavior::Heard;
 #[cfg(feature = "ambit")]
 use anone_core::Place;
@@ -214,6 +214,19 @@ impl Stage {
         };
         let area = areas.into_iter().max_by(|a, b| shared(a).total_cmp(&shared(b)));
         (frame, area, self.window.units())
+    }
+
+    /// Whoever comes next comes down from there, where its feet are now, and lives where it lands.
+    pub fn comes_from(&mut self, (x, y): (f64, f64)) {
+        let (left, right) = box_of(anone_core::Place::Own);
+        let units = self.window.units();
+        self.place = (x - (left + right) / 2.0 * units, y - crate::ledge::FEET * units);
+        self.home = self.place;
+        self.moved = Some(Instant::now());
+        #[cfg(feature = "ambit")]
+        {
+            self.climb = perch::Climb::coming_down();
+        }
     }
 
     /// The place of the window, once the person has moved it.

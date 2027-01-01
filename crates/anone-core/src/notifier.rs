@@ -22,6 +22,10 @@ pub enum Notice {
 /// Listens until `out` is closed, and connects again when the line breaks. It only brings hints: whoever listens asks the
 /// server for what counts. So another transport can take its place.
 pub async fn listen(api: Api, out: Sender<Notice>) {
+    if api.is_alone() {
+        let _ = out.send(Notice::Online).await;
+        return out.closed().await;
+    }
     let mut wait = Duration::from_secs(1);
     while !out.is_closed() {
         let started = Instant::now();

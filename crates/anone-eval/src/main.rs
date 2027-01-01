@@ -8,7 +8,7 @@ mod screens;
 mod stats;
 mod voices;
 
-use anone_voice::{Helper, Line, Rank, Ways};
+use anone_voice::{Helper, Line, Manner, Rank, Ways};
 use std::{path::PathBuf, time::Duration};
 
 const SEED: u64 = 20_270_101;
@@ -24,6 +24,7 @@ anone-eval check-judge|judge --model a.gguf [one/scores.jsonl other/scores.jsonl
   --model        needs --features llama
   --no-examples  for voices: the model is told what to do instead
   --only tell|react  for voices: one of the two
+  --manner kansai  for voices: how it talks, as in the settings
   --no-checks    for voices: whatever it says";
 
 fn main() {
@@ -37,6 +38,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let what = args.next().unwrap_or_default();
     let (mut is_holdout, mut model, mut out, mut files) = (false, None, None, Vec::new());
+    let mut manner = Manner::default();
     let (mut ways, mut only) = (Ways::default(), String::new());
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -45,6 +47,10 @@ fn main() {
             "--out" => out = args.next().map(PathBuf::from),
             "--no-examples" => ways.has_examples = false,
             "--only" => only = args.next().unwrap_or_default(),
+            "--manner" => {
+                let Ok(one) = serde_json::from_value(args.next().into()) else { return eprintln!("{USAGE}") };
+                manner = one;
+            }
             "--no-checks" => ways.has_checks = false,
             file => files.push(PathBuf::from(file)),
         }
@@ -57,7 +63,7 @@ fn main() {
         "voices" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
             let name = name.as_deref().unwrap_or_default();
-            (voices::rows(name, is_holdout, &only, &ways, &mut open(path)), name)
+            (voices::rows(name, is_holdout, &only, manner, &ways, &mut open(path)), name)
         }
         "screens" => {
             let (Some(path), [folder]) = (&model, &files[..]) else { return eprintln!("{USAGE}") };
@@ -78,7 +84,7 @@ fn main() {
     if let Some(out) = out {
         let about = serde_json::json!({
             "what": what, "split": if is_holdout { "holdout" } else { "tune" }, "seed": seed, "model": name,
-            "has_examples": ways.has_examples, "has_checks": ways.has_checks,
+            "has_examples": ways.has_examples, "has_checks": ways.has_checks, "manner": manner,
             "version": env!("CARGO_PKG_VERSION"), "commit": commit(), "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH, "threads": std::thread::available_parallelism().map_or(0, |n| n.get()),
         });

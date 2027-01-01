@@ -1,4 +1,4 @@
-use crate::types::*;
+use crate::{alone::Alone, types::*};
 use reqwest::{Client, Method, StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -35,6 +35,8 @@ pub struct Api {
     token: Arc<str>,
     revision: Arc<AtomicU64>,
     is_head: bool,
+    /// Who answers instead of the server, for someone who has not registered.
+    alone: Option<Arc<Alone>>,
     relay_only: Arc<AtomicBool>,
 }
 
@@ -46,8 +48,18 @@ impl Api {
             token: token.into(),
             revision: Arc::default(),
             is_head: false,
+            alone: None,
             relay_only: Arc::default(),
         }
+    }
+
+    /// For someone who lives here with their mascot and has no friends yet. Nothing ever goes to a server.
+    pub fn alone(me: Me) -> Self {
+        Self { alone: Some(Arc::new(Alone::new(me))), is_head: true, ..Self::new("", "") }
+    }
+
+    pub(crate) fn is_alone(&self) -> bool {
+        self.alone.is_some()
     }
 
     /// The app thinks for the mascot itself. From its next connection on, the server does not do that any more, and with an app
@@ -117,10 +129,6 @@ impl Api {
         self.call(Method::DELETE, &format!("/v1/friends/{friend}"), ()).await
     }
 
-    pub async fn set_worn(&self, visit: Uuid, worn: bool) -> Result<(), Error> {
-        self.call(Method::PATCH, &format!("/v1/memories/{visit}"), json!({ "worn": worn })).await
-    }
-
     pub async fn set_look(&self, mascot: Uuid, look: &Look) -> Result<(), Error> {
         self.call(Method::PUT, &format!("/v1/mascots/{mascot}/look"), json!({ "look": look })).await
     }
@@ -128,10 +136,6 @@ impl Api {
     pub async fn act(&self, mascot: Uuid, visit: Uuid, action: VisitAction) -> Result<Visit, Error> {
         let path = format!("/v1/mascots/{mascot}/visits/{visit}/actions");
         self.call(Method::POST, &path, json!({ "action": action })).await
-    }
-
-    pub async fn give_pin(&self, mascot: Uuid, visit: Uuid, pin: Pin) -> Result<Visit, Error> {
-        self.call(Method::PUT, &format!("/v1/mascots/{mascot}/visits/{visit}/pin"), json!({ "pin": pin })).await
     }
 
     /// The own mascot wants to go and see a friend. Refused with `Unavailable`, it may not know why.
@@ -216,6 +220,12 @@ impl Api {
     }
 
     async fn call<T: DeserializeOwned>(&self, method: Method, path: &str, body: impl Serialize) -> Result<T, Error> {
+        if let Some(alone) = &self.alone {
+            let body = serde_json::to_value(body).expect("it is plain data");
+            let (answer, revision) = alone.answer(&method, path, &body);
+            self.revision.fetch_max(revision, Ordering::Relaxed);
+            return serde_json::from_value(answer.map_err(Error::Refused)?).map_err(|_| Error::Protocol);
+        }
         let mut request = self
             .http
             .request(method.clone(), format!("{}{path}", self.base))
