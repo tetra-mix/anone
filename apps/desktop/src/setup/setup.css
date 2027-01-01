@@ -58,6 +58,7 @@
   line-height: 1.4;
   width: max-content;
   max-width: 340px;
+  white-space: pre-line;
   text-wrap: balance;
   overflow-wrap: anywhere;
   transform-origin: 50% 100%;

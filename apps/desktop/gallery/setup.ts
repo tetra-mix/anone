@@ -7,7 +7,7 @@ const answers: Record<string, unknown> = {
   wardrobe,
   manners,
   offers: [...offers, { ...reader, waits: true }],
-  watching,
+  watching: { ...watching, mayRead: false },
   draft: '',
   indoors: [{ mascotId: state.me.mascotId, place: 'own', name: state.me.mascotName, look: null, says: null }],
   is_sharing_explained: true,

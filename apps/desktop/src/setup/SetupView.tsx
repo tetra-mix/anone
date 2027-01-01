@@ -98,12 +98,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
   })
   const befriend = (to: 'invite' | 'enter') => {
     setWants(to)
-    if (newborn?.explained) void begin(to)
-    else go('tells')
-  }
-  const begin = async (to: 'invite' | 'enter') => {
-    go(to)
-    if (to === 'invite') await invites.make()
+    go(newborn?.explained ? to : 'tells')
   }
   // They are together for a moment, and then the friend's home is the first in the list.
   const [met, setMet] = useState(false)
@@ -337,7 +332,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
               <Strong
                 onClick={async () => {
                   await host.hasExplainedSharing()
-                  await begin(wants)
+                  go(wants)
                 }}
               >
                 つぎへ
@@ -347,7 +342,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
         )}
         {scene === 'invite' && (
           <>
-            <InviteCode invite={invites.invite} error={invites.error} hides={snapshot.relayOnly} copied={() => director.run(performance.now() / 1000)} />
+            <InviteCode invites={invites} hides={snapshot.relayOnly} copied={() => director.run(performance.now() / 1000)} />
             <Foot>
               <Soft onClick={() => go('friends')}>戻る</Soft>
               {invites.error && !invites.invite ? (
@@ -383,7 +378,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
         {scene === 'houses' && (
           <>
             <Houses
-              homes={friends.map((friend) => ({ id: friend.userId, person: friend.name, mascot: friend.mascotName, now: `${friend.mascotName}がいます` }))}
+              homes={friends.map((friend) => ({ id: friend.userId, person: friend.name, mascot: friend.mascotName, now: `${friend.mascotName}と暮らしています` }))}
               byItself={snapshot.goesByItself}
               canGo={(id) => (id === newborn?.sentTo ? 'このあと行きます' : '遊びに行く')}
               go={async (id) => {
@@ -527,7 +522,10 @@ function Model({ title, offer, director, back, done, children }: { title: string
 /** There is no way back before some of the pages. What is at the right stays there. */
 const Back = ({ go }: { go: (() => void) | null }) => (go ? <Soft onClick={go}>戻る</Soft> : <span />)
 
-const WORDS = 'flex w-full items-center rounded-[18px] bg-field px-5.5 font-semibold transition-colors hover:bg-line aria-checked:bg-chosen motion-reduce:transition-none'
+/** One sentence below the other. */
+const inLines = (text: string) => text.replace(/([。！])(?=.)/g, '$1\n')
+
+const WORDS = 'flex w-full items-center rounded-[18px] bg-field px-5.5 font-semibold transition-colors not-aria-checked:hover:bg-line aria-checked:bg-own motion-reduce:transition-none'
 
 /** How it talks. It says something in each way as soon as that is chosen. */
 function HowItTalks({ director, back, done }: { director: Director; back: () => void; done: () => void }) {
@@ -538,13 +536,13 @@ function HowItTalks({ director, back, done }: { director: Director; back: () => 
       (all) => {
         setManners(all)
         const now = all.find((one) => one.chosen)
-        if (now) director.say(now.sample, performance.now() / 1000 + 0.6)
+        if (now) director.say(inLines(now.sample), performance.now() / 1000 + 0.6)
       },
       () => {},
     )
   }, [director])
   const choose = ({ id, sample }: Manner) => {
-    director.say(sample, performance.now() / 1000)
+    director.say(inLines(sample), performance.now() / 1000)
     director.cheer(performance.now() / 1000)
     void run(async () => {
       await host.setManner(id)
@@ -666,15 +664,15 @@ function Permit({ isGiven, director, back, done }: { isGiven: boolean; director:
       <Middle top={212}>
         <Heading size={36}>Macの設定で、許可する</Heading>
         <Text size={16}>アプリの画面を見るには、Macの「アクセシビリティ」の許可が要ります。</Text>
-        <ol className="mt-5 w-140 rounded-[20px] bg-panel px-6 py-3 text-left">
+        <ol className="mt-4 w-140 rounded-[20px] bg-panel px-6 py-3 text-left">
           {['「システム設定を開く」を押す', '一覧の「anone」をオンにする', 'この画面に戻ってくる'].map((step, i) => (
-            <li key={step} className="flex min-h-13 items-center gap-3.5 text-[17px] font-semibold">
+            <li key={step} className="flex min-h-11.5 items-center gap-3.5 text-[17px] font-semibold">
               <span className="size-7.5 shrink-0 rounded-full bg-ink text-center text-[15px] leading-7.5 text-paper">{i + 1}</span>
               {step}
             </li>
           ))}
         </ol>
-        <div className="mt-5">
+        <div className="mt-4">
           {isGiven ? (
             <p role="status" className="text-lg font-semibold">
               許可されました

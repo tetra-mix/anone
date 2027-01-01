@@ -52,7 +52,7 @@ export const TellsFriends = () => (
     <Text size={16}>
       見たことや話したことを日記につけて、友達とその子に話します。
       <br />
-      話してほしくない文には、日記でマーカーを引いてください。
+      話してほしくない文は、日記で押して「友達に話さない」を選べます。
     </Text>
     <div className="setup-page mt-5.5 w-118 rounded-2xl px-7.5 py-3 text-left text-[17px] leading-[2.1] font-medium">
       <p>
@@ -71,20 +71,26 @@ export const TellsFriends = () => (
   </Middle>
 )
 
-export type Invite = Awaited<ReturnType<typeof host.createInvite>>
+type Invite = Awaited<ReturnType<typeof host.createInvite>>
 
 /** The code for a friend. It is the same one for as long as it can be used. */
 export function useInvite() {
   const [invite, setInvite] = useState<Invite | null>(null)
   const { busy, error, run } = useAction()
   const given = invite && Date.now() < invite.expiresAt ? invite : null
-  /** True when there is one. */
-  const make = async () => given !== null || run(async () => setInvite(await host.createInvite()))
+  const makes = useRef(false)
+  const make = async () => {
+    if (given || makes.current) return
+    makes.current = true
+    await run(async () => setInvite(await host.createInvite()))
+    makes.current = false
+  }
   return { invite: given, busy, error, make, renew: () => setInvite(null) }
 }
 
 /** `hides`: whether friends do not learn the address of this PC. */
-export function InviteCode({ invite, error, hides, copied }: { invite: Invite | null; error: string | null; hides: boolean; copied: () => void }) {
+export function InviteCode({ invites: { invite, error, make }, hides, copied }: { invites: ReturnType<typeof useInvite>; hides: boolean; copied: () => void }) {
+  useEffect(() => void make(), [])
   const [isCopied, setCopied] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const copy = async () => {

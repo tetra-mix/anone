@@ -39,10 +39,6 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
   useEffect(() => () => room.list([], 0), [room])
 
   const first = friends.length ? 'houses' : 'adds'
-  const begin = (to: 'invite' | 'enter') => {
-    go(to)
-    if (to === 'invite') void invites.make()
-  }
   const wants = page === 'tells-invite' ? 'invite' : 'enter'
   const out = visits.find((visit) => visit.mascotId === me.mascotId && visit.state !== 'closed')
   const isHome = snapshot.here.includes(me.mascotId)
@@ -52,13 +48,13 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
       <div key={page} className="absolute inset-x-0 h-full" style={{ top: LOWER }}>
         {page === 'adds' && (
           <AddFriend
-            invite={() => (isExplained ? begin('invite') : go('tells-invite'))}
-            enter={() => (isExplained ? begin('enter') : go('tells-enter'))}
+            invite={() => go(isExplained ? 'invite' : 'tells-invite')}
+            enter={() => go(isExplained ? 'enter' : 'tells-enter')}
           />
         )}
         {page.startsWith('tells') && <TellsFriends />}
         {page === 'invite' && (
-          <InviteCode invite={invites.invite} error={invites.error} hides={snapshot.relayOnly} copied={() => room.cheer(me.mascotId, performance.now() / 1000)} />
+          <InviteCode invites={invites} hides={snapshot.relayOnly} copied={() => room.cheer(me.mascotId, performance.now() / 1000)} />
         )}
         {page === 'enter' && (
           <EnterCode
@@ -100,7 +96,7 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
                 onClick={async () => {
                   await host.hasExplainedSharing()
                   explained()
-                  begin(wants)
+                  go(wants)
                 }}
               >
                 つぎへ

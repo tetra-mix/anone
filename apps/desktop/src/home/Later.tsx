@@ -9,7 +9,8 @@ export function useOnce(mascotId: string | undefined) {
   useEffect(() => {
     if (!mascotId) return
     const key = `later-${mascotId}`
-    setFirst(!localStorage.getItem(key))
+    if (localStorage.getItem(key)) return
+    setFirst(true)
     localStorage.setItem(key, 'said')
   }, [mascotId])
   return { isFirst, close: () => setFirst(false) }
