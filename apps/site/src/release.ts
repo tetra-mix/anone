@@ -16,7 +16,7 @@ export type System = 'mac' | 'windows'
 
 /** The newest release always has its files under these names, so the page does not change with each one. */
 export const downloads: Record<System, { name: string; needs: string; href: string }> = {
-  mac: { name: 'Mac', needs: 'macOS 12.3以降', href: `${REPOSITORY}/releases/latest/download/anone-mac.dmg` },
+  mac: { name: 'Mac', needs: 'macOS 12.3以降（Appleシリコン）', href: `${REPOSITORY}/releases/latest/download/anone-mac.dmg` },
   windows: { name: 'Windows', needs: 'Windows 10、11', href: `${REPOSITORY}/releases/latest/download/anone-windows-setup.exe` },
 }
 
