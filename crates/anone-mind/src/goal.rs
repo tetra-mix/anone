@@ -1,7 +1,7 @@
 //! What a mascot would like to do next. Rules say what is possible at all. Which of that it picks can be up to a model.
 
 use crate::{
-    event::{EventId, Feeling, Kind, Who, names},
+    event::{EventId, Feeling, Kind, Source, Who, names},
     store::{Entry, Error, Store},
 };
 use rusqlite::params;
@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 pub const MOST_GOALS: usize = 3;
 const HOUR_MS: i64 = 3_600_000;
+const DAY_MS: i64 = 24 * HOUR_MS;
 /// The same with the same one is for another day.
 const ENOUGH_MS: i64 = 12 * HOUR_MS;
 const MOST_VISITS: u32 = 2;
@@ -138,8 +139,13 @@ pub fn candidates(now: &Situation, memories: &[Entry]) -> Vec<Candidate> {
     add(GoalKind::Observe, None, vec![], (1.0 - tired) * (0.15 + 0.005 * f32::from(now.curiosity)) * hushed);
     for peer in &now.peers {
         let about: Vec<&Entry> = memories.iter().filter(|entry| is_about(entry, peer)).take(3).collect();
-        let because: Vec<EventId> = about.iter().map(|entry| entry.id).collect();
-        let pull: f32 = about.iter().map(|entry| pull(entry, now.now)).sum();
+        let mut because: Vec<EventId> = about.iter().map(|entry| entry.id).collect();
+        let mut pull: f32 = about.iter().map(|entry| pull(entry, now.now)).sum();
+        if let Some((news, theirs)) = something_to_tell(memories, peer, now.now) {
+            pull += 0.5;
+            because.retain(|id| ![news, theirs].contains(id));
+            because.splice(0..0, [news, theirs]);
+        }
         let drawn = 0.1 + 0.003 * f32::from(now.sociability) + 0.003 * f32::from(peer.closeness) + pull;
         let awake = (1.0 - tired) * if is_night { 0.5 } else { 1.0 };
         // It does not go to see someone for no reason at all.
@@ -159,9 +165,26 @@ fn is_about(entry: &Entry, peer: &Peer) -> bool {
         || entry.event.who == Who::Friend(peer.person)
 }
 
+/// Something new that has to do with what they have talked about: its person has painted something blue, and blue is what they like.
+fn something_to_tell(memories: &[Entry], peer: &Peer, now: i64) -> Option<(EventId, EventId)> {
+    let is_news = |entry: &&Entry| {
+        matches!(entry.event.source, Source::Seen | Source::Did)
+            && !is_about(entry, peer)
+            && now - entry.event.at < DAY_MS
+    };
+    // The first topic only says what kind of thing it is.
+    let things = |entry: &Entry| entry.event.topics.iter().skip(1).cloned().collect::<Vec<_>>();
+    memories.iter().filter(is_news).find_map(|news| {
+        let named = things(news);
+        let theirs = memories.iter().filter(|entry| is_about(entry, peer) && entry.event.source == Source::Heard);
+        let of_it = theirs.into_iter().find(|entry| things(entry).iter().any(|thing| named.contains(thing)))?;
+        Some((news.id, of_it.id))
+    })
+}
+
 /// Whether something makes it want to see them, or keeps it away.
 fn pull(entry: &Entry, now: i64) -> f32 {
-    let days = (now - entry.event.at).max(0) as f32 / (24 * HOUR_MS) as f32;
+    let days = (now - entry.event.at).max(0) as f32 / DAY_MS as f32;
     let fresh = 0.5_f32.powf(days / 5.0);
     let felt = match (entry.event.kind, entry.event.feeling) {
         (Kind::Quarrelled, _) => -0.6,

@@ -1,0 +1,17 @@
+[package]
+name = "anone-eval"
+description = "Lets mascots live made-up days, and compares ways to remember, to want and to speak"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anone-mind = { path = "../anone-mind" }
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp", "common"], optional = true }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[features]
+# Runs real models, from files in the GGUF format. It needs CMake and a C++ compiler.
+llama = ["dep:llama-cpp-2"]
