@@ -2,11 +2,12 @@ import * as contracts from '@anone/contracts'
 import { type ErrorCode, REVISION_HEADER } from '@anone/contracts'
 import { type Context, Hono } from 'hono'
 import type { z } from 'zod'
-import { type Env, homeOf, mascotOf } from './env.ts'
+import { type Env, doorOf, homeOf, mascotOf } from './env.ts'
 import type { Person } from './home.ts'
 import type { Result } from './result.ts'
 import { homeIdOf, makeCode, sameSecret } from './secret.ts'
 
+export { Door } from './door.ts'
 export { Home } from './home.ts'
 export { Mascot } from './mascot.ts'
 
@@ -101,8 +102,9 @@ app.post('/v1/accounts', async (c) => {
   const vacancy = await home.vacancy(token)
   if (vacancy === 'taken') throw new Refusal('CONFLICT')
   if (vacancy === 'mine') return c.json(account, 201)
-  const inviterId = homeIdOf(code)
-  if (!inviterId && !(await isOperators(c, code))) throw new Refusal('BAD_CODE')
+  const inviterId = code ? homeIdOf(code) : null
+  if (!code) unwrap(await doorOf(c.env).comesIn())
+  else if (!inviterId && !(await isOperators(c, code))) throw new Refusal('BAD_CODE')
 
   const me: Person = { userId, name, mascotId, mascotName, look }
   await home.init(me, token)
@@ -111,7 +113,7 @@ app.post('/v1/accounts', async (c) => {
     await home.discard()
     throw new Refusal('CONFLICT')
   }
-  if (inviterId) {
+  if (code && inviterId) {
     const inviter = await homeOf(c.env, inviterId).welcome(code, me)
     if (!inviter) {
       if (await home.discard()) await mascot.discard(userId)

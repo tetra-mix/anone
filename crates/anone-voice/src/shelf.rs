@@ -16,14 +16,12 @@ pub struct Offer {
     /// It stays the same, and is the name of the file, too.
     pub id: &'static str,
     pub name: &'static str,
+    /// Who has put it in this format is in `apps/desktop/public/licenses/models.txt`.
     pub made_by: &'static str,
-    /// Who has put it in this format, and where it comes from.
-    pub page: &'static str,
+    /// In the words of the license, and nothing of ours.
     pub terms: &'static str,
     pub terms_page: &'static str,
     pub bytes: u64,
-    /// In memory, while it is in use.
-    pub needs_mb: u32,
     pub sha256: &'static str,
     /// Of one fixed version, which nobody can change.
     pub url: &'static str,
@@ -34,12 +32,10 @@ pub const OFFERS: &[Offer] = &[
     Offer {
         id: "gemma-3-270m-it-q8_0",
         name: "Gemma 3 270M",
-        made_by: "Google（GGUF への変換: ggml-org）",
-        page: "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF",
-        terms: "Gemma Terms of Use（使ってはいけない用途の決まりがあります）。Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms",
-        terms_page: "https://ai.google.dev/gemma/terms",
+        made_by: "Google",
+        terms: "Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms",
+        terms_page: "https://gemma.ai/resources/terms",
         bytes: 291_545_600,
-        needs_mb: 400,
         sha256: "0ef57d2c838458a1952664260dcba38e5bdda37494f3af732f06e4add24068e3",
         url: "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF/resolve/e7647be17ae1108f2f605ed061ca0608b171afff/gemma-3-270m-it-Q8_0.gguf",
     },
@@ -47,23 +43,19 @@ pub const OFFERS: &[Offer] = &[
         id: "lfm2.5-1.2b-jp-202606-q4_k_m",
         name: "LFM2.5 1.2B JP",
         made_by: "Liquid AI",
-        page: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF",
-        terms: "LFM Open License v1.0（年間売上 1,000 万ドル以上の組織は商用利用できません）",
+        terms: "LFM Open License v1.0",
         terms_page: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF/blob/main/LICENSE",
         bytes: 730_894_624,
-        needs_mb: 800,
         sha256: "23d4d4060cb06463563f6e8644bbbc7d1cb0bfe4cf21d5edf3ccc6f515fd44bb",
         url: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF/resolve/448ba3f7d408c2f5c32cec8038612f7c1ed9f054/LFM2.5-1.2B-JP-202606-Q4_K_M.gguf",
     },
     Offer {
         id: "sarashina2.2-0.5b-instruct-q4_k_m",
         name: "sarashina2.2 0.5B",
-        made_by: "SB Intuitions（GGUF への変換: mmnga）",
-        page: "https://huggingface.co/mmnga/sarashina2.2-0.5b-instruct-v0.1-gguf",
+        made_by: "SB Intuitions",
         terms: "MIT License",
         terms_page: "https://huggingface.co/sbintuitions/sarashina2.2-0.5b-instruct-v0.1/blob/main/LICENSE",
         bytes: 528_204_672,
-        needs_mb: 700,
         sha256: "bb03044eff8f15f6517c568312ee4b6b84945e3bd177e81beb4e2d4baa83cdff",
         url: "https://huggingface.co/mmnga/sarashina2.2-0.5b-instruct-v0.1-gguf/resolve/5c71186a7a57b8c0325dec70ba2f295303effcd8/sarashina2.2-0.5b-instruct-v0.1-Q4_K_M.gguf",
     },
@@ -73,12 +65,10 @@ pub const OFFERS: &[Offer] = &[
 pub const PICTURES: Offer = Offer {
     id: "clip-vit-b32-vision-q8",
     name: "CLIP ViT-B/32",
-    made_by: "OpenAI（ONNX への変換: Xenova）",
-    page: "https://huggingface.co/Xenova/clip-vit-base-patch32",
+    made_by: "OpenAI",
     terms: "MIT License",
     terms_page: "https://github.com/openai/CLIP/blob/main/LICENSE",
     bytes: 89_117_001,
-    needs_mb: 220,
     sha256: "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299",
     url: "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx",
 };
@@ -88,12 +78,10 @@ pub const PICTURES: Offer = Offer {
 pub const READER: Offer = Offer {
     id: "ruri-v3-70m-q8_0",
     name: "Ruri v3 70M",
-    made_by: "名古屋大学（GGUF への変換: keisuke-miyako）",
-    page: "https://huggingface.co/keisuke-miyako/ruri-v3-70m-gguf-q8_0",
-    terms: "Apache License 2.0",
-    terms_page: "https://huggingface.co/cl-nagoya/ruri-v3-70m",
+    made_by: "名古屋大学",
+    terms: "Apache License, Version 2.0",
+    terms_page: "https://www.apache.org/licenses/LICENSE-2.0",
     bytes: 76_963_296,
-    needs_mb: 190,
     sha256: "3dc786fd87275ff9877408ee1d1958eac228e5251f01682a0e9a59663efef893",
     url: "https://huggingface.co/keisuke-miyako/ruri-v3-70m-gguf-q8_0/resolve/66a89b38ca2ff2baa4526b70c654d4dafd541c68/ruri-v3-70m-Q8_0.gguf",
 };

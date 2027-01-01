@@ -106,9 +106,12 @@ fn what_comes_too_late_is_not_said() {
 #[test]
 fn each_side_says_only_what_is_up_to_it() {
     let (mut head, mut body) = pair();
-    for tell in
-        [Tell::Turn { reply_to: None }, Tell::Person(Heard("やあ".into())), Tell::Body(BodyDeed::Played), Tell::Present]
-    {
+    for tell in [
+        Tell::Turn { reply_to: None },
+        Tell::Person(Heard("やあ".into())),
+        Tell::Body(BodyDeed::Played),
+        Tell::Present(vec![]),
+    ] {
         assert_eq!(head.tell(tell, at(0)), Err(Untold::NotOurs));
     }
     assert_eq!(body.tell(Tell::Took(Thing::gift("scarf").unwrap()), at(0)), Err(Untold::NotOurs));

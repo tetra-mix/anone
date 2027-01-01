@@ -14,6 +14,9 @@ const LEAPS: Duration = ms(390);
 /// Before that it lies between them, and is tossed up.
 const LIES: (f64, f64) = (SIZE.0 / 2.0, 226.0);
 const TOSSED: Duration = ms(420);
+/// One that is alone lets it drop in front of itself, and it stays where it has rolled to: so far from it.
+const DROPS_AT: f64 = 30.0;
+const STAYS_AT: f64 = 64.0;
 /// How often it is met, by turns, before someone misses it.
 const RALLIES: [u32; 6] = [6, 4, 8, 5, 9, 7];
 /// Then it drops, bounces, and rolls to the front of the window.
@@ -80,6 +83,8 @@ pub(super) struct Held {
 pub(super) struct Round {
     thing: Thing,
     first: Place,
+    /// Nobody else plays.
+    is_alone: bool,
     from: Instant,
     /// How often the ball is met, and how often they have leapt for it.
     hits: u32,
@@ -101,7 +106,7 @@ impl Round {
 
     /// Who meets the ball for that time, from 0.
     fn whose(&self, hit: u32) -> Place {
-        if hit.is_multiple_of(2) { self.first } else { other(self.first) }
+        if self.is_alone || hit.is_multiple_of(2) { self.first } else { other(self.first) }
     }
 
     /// Who leaps for the ball now. Each time is told once.
@@ -121,8 +126,8 @@ impl Round {
             // It lies between them, and is tossed up in time.
             let part = 1.0 - ((self.from - now).as_secs_f64() / TOSSED.as_secs_f64()).min(1.0);
             let to = meets(0);
-            let up = (1.0 - (1.0 - part).powi(2)) * (LIES.1 - to.1);
-            return ((LIES.0 + (to.0 - LIES.0) * part, LIES.1 - up), 0.0, 1.0);
+            let (x, y) = if self.is_alone { stays(self.first) } else { LIES };
+            return ((x + (to.0 - x) * part, y + (to.1 - y) * (1.0 - (1.0 - part).powi(2))), 0.0, 1.0);
         };
         let flights = time.as_secs_f64() / FLIES.as_secs_f64();
         let hit = flights.floor() as u32;
@@ -143,7 +148,7 @@ impl Round {
         let up = FLIES.as_secs_f64();
         let ground = up + DROPS.as_secs_f64();
         let start = if last.is_multiple_of(2) { 0.0 } else { spin };
-        let middle = BETWEEN.0 + 10.0 * way;
+        let middle = if self.is_alone { from.0 + (DROPS_AT - MEETS.0) * way } else { BETWEEN.0 + 10.0 * way };
         if time < ground {
             // Up to its highest in the middle, and down past both of them.
             let top = from.1 - 1.15 * HIGH;
@@ -177,6 +182,11 @@ fn meets(place: Place) -> (f64, f64) {
     (x + MEETS.0 * f64::from(inward(place)), y - MEETS.1)
 }
 
+/// Where the ball lies that one has for itself.
+fn stays(place: Place) -> (f64, f64) {
+    (touch::head(place).0 + STAYS_AT * f64::from(inward(place)), FLOOR)
+}
+
 /// The ball looks the same after each quarter of a turn, and more than half of one cannot be asked for.
 fn quarter(degrees: f64) -> f64 {
     (degrees + 45.0).rem_euclid(90.0) - 45.0
@@ -194,7 +204,7 @@ impl Director {
     pub(super) fn begin_round(&mut self, first: Place, thing: Thing, from: Instant) {
         self.rounds += 1;
         let hits = RALLIES[self.rounds % RALLIES.len()];
-        let round = Round { thing, first, from, hits, leapt: 0 };
+        let round = Round { thing, first, is_alone: false, from, hits, leapt: 0 };
         let (over, second) = (from + round.lasts(), other(first));
         match thing {
             Thing::Ball => {
@@ -215,6 +225,15 @@ impl Director {
             }
         }
         self.round = Some(round);
+    }
+
+    /// It keeps the ball in the air by itself, until it misses it.
+    fn juggles(&mut self, place: Place, now: Instant) {
+        self.rounds += 1;
+        let (from, hits) = (now + LEAPS + TOSSED, RALLIES[self.rounds % RALLIES.len()]);
+        let drops = from + FLIES * hits + DROPS;
+        self.beat(drops, place, if self.rounds.is_multiple_of(2) { "EyeSmile" } else { "SquishAndStretch" });
+        self.round = Some(Round { thing: Thing::Ball, first: place, is_alone: true, from, hits, leapt: 0 });
     }
 
     /// Moves on what they play, and says who leaps.
@@ -240,12 +259,13 @@ impl Director {
             && !self.playing.is_on
             && self.heeded.is_none_or(|(heeded, _)| heeded != place)
             && self.steps_out.is_none_or(|from| self.advanced.is_none_or(|now| now >= from + STEPS_OUT));
-        is_free.then_some(thing)
+        let may_toss = thing != Thing::Ball || !self.hushed && !self.still;
+        (is_free && may_toss).then_some(thing)
     }
 
     /// What they both have to do with, and who has brought it.
     fn common(&self) -> Option<(Place, Thing)> {
-        let round = self.round.as_ref().map(|round| (round.first, round.thing));
+        let round = self.round.as_ref().filter(|round| !round.is_alone).map(|round| (round.first, round.thing));
         let offer = self.offers.map(|(place, thing, _)| (place, thing));
         round.or(offer).or_else(|| self.room.shares()).filter(|_| self.held.is_none() && !self.air.is_up())
     }
@@ -267,6 +287,9 @@ impl Director {
         let Some(place) = BOTH.into_iter().find(|place| *place as usize == seat) else {
             return if thing == Thing::Ball { LIES } else { BETWEEN };
         };
+        if thing == Thing::Ball {
+            return stays(place);
+        }
         let ((x, y), (right, up)) = (touch::head(place), self.shift(place, now));
         let (x, y) = (x + right, y - up);
         if thing != Thing::Magnifier {
@@ -328,7 +351,9 @@ impl Director {
             if now >= at {
                 member.fidgets += 1;
                 member.fidgets_at = Some(now + pause);
-                if !still {
+                if thing == Thing::Ball {
+                    self.juggles(place, now);
+                } else if !still {
                     self.beat(now, place, self::fidget(thing));
                 }
             }
@@ -344,7 +369,8 @@ impl Director {
             // It looks up from it to talk.
             self.regards(place).is_none().then_some(())?;
             let down = match self.own_thing(place)? {
-                Thing::Magnifier | Thing::Ball => return None,
+                Thing::Magnifier => return None,
+                Thing::Ball => return Some(self.face_of_ball(place)),
                 Thing::Book => 9.0,
                 Thing::Computer => 7.0,
             };
@@ -354,12 +380,8 @@ impl Director {
         let round = self.round.as_ref().filter(|round| round.is_near(now));
         let talks = round.is_none() && self.regards(place) == Some(Toward::Other);
         match thing {
-            Thing::Ball => {
-                let Some(round) = round else { return Some((TALK * inward(place), 0.0)) };
-                let ((x, y), (left, top)) = (round.ball(now).0, touch::head(place));
-                let turned = ((x - left) / 3.6) as f32;
-                Some((turned.clamp(-40.0, 40.0), (((y - top) / 7.0) as f32).clamp(-FARTHEST.1, 11.0)))
-            }
+            Thing::Ball if round.is_none() => Some((TALK * inward(place), 0.0)),
+            Thing::Ball => Some(self.face_of_ball(place)),
             Thing::Book | Thing::Computer => {
                 // While they talk about it they look at each other, and it stays there.
                 Some((if talks { TALK } else { 30.0 } * inward(place), if talks { 2.0 } else { 11.0 }))
@@ -369,6 +391,15 @@ impl Director {
                 (place == first || knows).then_some((TALK * inward(place), 0.0))
             }
         }
+    }
+
+    /// It looks after the ball wherever that goes.
+    fn face_of_ball(&self, place: Place) -> (f32, f32) {
+        let ball =
+            self.advanced.zip(self.round.as_ref()).map_or_else(|| stays(place), |(now, round)| round.ball(now).0);
+        let ((x, y), (left, top)) = (ball, touch::head(place));
+        let (right, down) = (((x - left) / 3.6) as f32, ((y - top) / 7.0) as f32);
+        (right.clamp(-40.0, 40.0), down.clamp(-FARTHEST.1, 11.0))
     }
 
     /// Everything that is to be seen now, from the back to the front.
@@ -497,6 +528,28 @@ mod tests {
             assert!(play.director.props(play.now()).iter().all(|prop| prop.seat != Own as usize));
             assert_eq!(play.yaw(Own), 0.0);
         }
+    }
+
+    #[test]
+    fn one_that_is_alone_keeps_the_ball_up_by_itself() {
+        let mut play = find(Play::alone, |play| plays(play, Thing::Ball));
+        play.frame = ms(20);
+        play.goes_on(400);
+        let mut last = play.director.props(play.now())[0].at;
+        let (mut leaps, mut highest) = (0, f64::MAX);
+        while play.director.round.is_some() {
+            leaps += play.step().iter().filter(|(_, motion)| *motion == "LittleHop").count();
+            let props = play.director.props(play.now());
+            assert_eq!((props.len(), props[0].thing), (1, Thing::Ball));
+            let (x, y) = props[0].at;
+            assert!((0.0..SIZE.0).contains(&x) && (0.0..SIZE.1).contains(&y), "{:?}", props[0].at);
+            assert!((x - last.0).hypot(y - last.1) < 24.0, "it does not jump: {last:?} {:?}", props[0].at);
+            (last, highest) = (props[0].at, highest.min(y));
+        }
+        assert!((2..=9).contains(&leaps) && highest < touch::head(Own).1 - MEETS.1, "{leaps} {highest}");
+        play.heeds(Own);
+        play.goes_on(1000);
+        assert_eq!(seen(&play), []);
     }
 
     #[test]

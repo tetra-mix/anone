@@ -64,8 +64,8 @@ pub enum Tell {
     },
     Person(Heard),
     Body(BodyDeed),
-    /// The guest may take something to wear home.
-    Present,
+    /// The guest may take one of these home.
+    Present(Vec<&'static Thing>),
     /// It has taken this.
     Took(&'static Thing),
     Leave(Why),
@@ -202,7 +202,9 @@ impl Session {
             Tell::Turn { reply_to } => Message::Turn { reply_to },
             Tell::Person(Heard(text)) => Message::Person { text: Heard(text.trim().to_owned()) },
             Tell::Body(deed) => Message::Body { deed },
-            Tell::Present => Message::Present,
+            Tell::Present(things) => {
+                Message::Present { things: things.into_iter().map(|thing| thing.id.into()).collect() }
+            }
             Tell::Took(thing) => Message::Took { thing: thing.id.into() },
             Tell::Leave(why) => Message::Leave { why },
         };
@@ -318,7 +320,9 @@ fn asks(tell: &Tell) -> Option<(Asked, Duration)> {
 
 fn may_send(side: Side, message: &Message) -> bool {
     match message {
-        Message::Turn { .. } | Message::Person { .. } | Message::Body { .. } | Message::Present => side == Side::Body,
+        Message::Turn { .. } | Message::Person { .. } | Message::Body { .. } | Message::Present { .. } => {
+            side == Side::Body
+        }
         Message::Took { .. } => side == Side::Head,
         Message::Hello { .. } => false,
         _ => true,

@@ -262,8 +262,9 @@ mod tests {
             |id: &str| all.wear.slots.iter().flat_map(|slot| &slot.assets).find(|a| a.id == id).map(|a| &*a.name);
         let chosen: Chosen = serde_json::from_str(WEAR).unwrap();
         let mut later: Vec<String> = chosen.slots.into_iter().flat_map(|slot| slot.later).collect();
-        let mut things: Vec<String> = anone_mind::THINGS.iter().map(|thing| thing.id.into()).collect();
-        for thing in anone_mind::THINGS {
+        let to_wear = || anone_mind::THINGS.iter().filter(|thing| !thing.is_toy);
+        let mut things: Vec<String> = to_wear().map(|thing| thing.id.into()).collect();
+        for thing in to_wear() {
             assert_eq!(name(thing.id), Some(thing.name), "the diary calls it what the wardrobe does");
         }
         later.sort();

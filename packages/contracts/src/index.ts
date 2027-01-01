@@ -229,7 +229,8 @@ export const createAccount = z.object({
   name: displayName,
   mascotName: displayName,
   look: look.nullable(),
-  code,
+  /** A friend's invite, or the operator's code. Without one, someone begins alone, to invite others. */
+  code: code.optional(),
 })
 export const account = z.object({ token: z.string(), userId: id, mascotId: id })
 export const invite = z.object({ code: z.string(), expiresAt: z.number().int() })
