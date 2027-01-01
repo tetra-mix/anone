@@ -149,6 +149,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "anone-head"
+version = "0.1.0"
+dependencies = [
+ "anone-core",
+ "anone-mind",
+ "anone-peer",
+ "anone-voice",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "anone-mind"
 version = "0.1.0"
 dependencies = [

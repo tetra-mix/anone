@@ -150,6 +150,11 @@ impl Engine {
         Ok(turn)
     }
 
+    /// Something that was said to a mascot that is here, whose head is not on the server. It is only kept while it is here.
+    pub async fn show_turn(&self, turn: Turn) {
+        let _ = self.input.send(Input::Turn(turn)).await;
+    }
+
     pub async fn clear_turns(&self, mascot: Uuid) -> Result<(), Error> {
         self.api.clear_turns(mascot).await?;
         let _ = self.input.send(Input::ForgetTurns(mascot)).await;

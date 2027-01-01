@@ -1,0 +1,486 @@
+use crate::{
+    talk::{Next, Partner, Talk, feeling_of, for_owner, tastes_of, told_by_owner},
+    visit,
+};
+use anone_core::{
+    Engine, Error as Refused, Meeting, Says,
+    types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, State, Turn, TurnStatus},
+};
+use anone_mind::{
+    Draft, End, Error, Event, Feeling, Goal, GoalKind, Kind, Peer, Refusal, Released, Situation, Source, Store, Who,
+    candidates, choose, is_sensitive,
+    model::{Model, Stop},
+    wire::Heard,
+};
+use anone_peer::{Side, Tell};
+use anone_voice::{Manner, Scene, Ways, answer, say, set_phrase};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    sync::mpsc,
+    task::{AbortHandle, spawn_blocking},
+    time::{MissedTickBehavior, interval, sleep},
+};
+use uuid::Uuid;
+
+const HOUR_MS: i64 = 3_600_000;
+const DAY_MS: i64 = 24 * HOUR_MS;
+/// An errand that the body has not found the time for is dropped after this long.
+const ERRAND_MS: i64 = HOUR_MS / 2;
+/// How long a line stays in mind so that it is not said again.
+const MOST_LAST: usize = 8;
+
+/// What the head needs of the app around it.
+pub trait Home: Send + Sync + 'static {
+    /// Runs `action` on the memory of the mascot that lives here. None if there is none, or it cannot be read.
+    fn memory<T>(&self, action: impl FnOnce(&mut Store) -> Result<T, Error>) -> Option<T>;
+    /// Shows what a mascot that is here says to the other one.
+    fn show(&self, mascot: Uuid, says: Says);
+    /// What the body is to do next, if it can.
+    fn errand(&self, errand: Option<Errand>);
+    /// From 0 to 23, where the person is.
+    fn hour(&self) -> u8;
+    /// The diary has something new.
+    fn changed(&self);
+}
+
+/// Makes something that can speak. [`anone_mind::model::NoModel`] will do, and then it speaks in set phrases.
+pub type Voice = Arc<dyn Fn() -> Box<dyn Model> + Send + Sync>;
+
+/// How long things take. Tests are not as patient.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    /// From one thought about what to do to the next.
+    pub thinks: Duration,
+    /// Someone has just arrived and is still looking round.
+    pub settles: Duration,
+    /// Between two talks of the same visit.
+    pub pauses: Duration,
+    pub stays: Duration,
+    /// To read one line.
+    pub reads: fn(&str) -> Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            thinks: Duration::from_secs(5 * 60),
+            settles: Duration::from_secs(8),
+            pauses: Duration::from_secs(4 * 60),
+            stays: Duration::from_secs(12 * 60),
+            reads: |text| Duration::from_millis(1400 + 110 * text.chars().count() as u64),
+        }
+    }
+}
+
+enum Input {
+    Said { mascot: Uuid, text: String },
+    Deed(Uuid, Deed),
+    Feels(Mood),
+    Ran(ErrandDone),
+    Busy(bool),
+}
+
+/// Dropping it ends all that it is doing.
+pub struct Head {
+    input: mpsc::UnboundedSender<Input>,
+    task: AbortHandle,
+}
+
+impl Drop for Head {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Head {
+    /// Must be called within a Tokio runtime. The engine has to be one with its own head.
+    pub fn start(engine: Arc<Engine>, home: impl Home, voice: Voice, pace: Pace) -> Self {
+        let (input, inputs) = mpsc::unbounded_channel();
+        let all = Arc::new(All { engine, home, voice, pace, asked: Mutex::default() });
+        let task = tokio::spawn(run(all, inputs)).abort_handle();
+        Self { input, task }
+    }
+
+    /// The person here says something to a mascot that is here. What they get to see of it comes with the view of the engine.
+    pub fn hear(&self, mascot: Uuid, text: String) {
+        let _ = self.input.send(Input::Said { mascot, text });
+    }
+
+    pub fn lived(&self, mascot: Uuid, deed: Deed) {
+        let _ = self.input.send(Input::Deed(mascot, deed));
+    }
+
+    /// How the own mascot feels by now.
+    pub fn feels(&self, mood: Mood) {
+        let _ = self.input.send(Input::Feels(mood));
+    }
+
+    pub fn ran_errand(&self, errand: ErrandDone) {
+        let _ = self.input.send(Input::Ran(errand));
+    }
+
+    /// The person has their hands on the keys, or not any more.
+    pub fn is_busy(&self, busy: bool) {
+        let _ = self.input.send(Input::Busy(busy));
+    }
+}
+
+pub(crate) struct All<H> {
+    pub engine: Arc<Engine>,
+    pub home: H,
+    voice: Voice,
+    pub pace: Pace,
+    /// What the person here has asked a guest, whose head is elsewhere. By what the line calls it.
+    pub asked: Mutex<HashMap<Uuid, Turn>>,
+}
+
+pub(crate) fn unix_now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+}
+
+impl<H: Home> All<H> {
+    pub fn state(&self) -> Option<State> {
+        self.engine.view().borrow().state.clone()
+    }
+
+    pub fn remember(&self, event: &Event, said: Option<&str>) {
+        if self.home.memory(|store| store.remember(event, &event.fact, said)).is_some() {
+            self.home.changed();
+        }
+    }
+
+    pub fn partner(&self, meeting: &Meeting) -> Option<Partner> {
+        let state = self.state()?;
+        let friend = state.friends.iter().find(|friend| friend.mascot_id == meeting.mascot)?;
+        Some(Partner { mascot: friend.mascot_id, mascot_name: friend.mascot_name.clone(), person: friend.user_id })
+    }
+
+    /// The same meeting, if it still goes on.
+    pub fn meeting(&self, visit: Uuid) -> Option<Meeting> {
+        self.engine.meetings().borrow().iter().find(|meeting| meeting.together.visit == visit).copied()
+    }
+
+    /// Thinks of something to say, and puts it in words that may go out. None: it has nothing to say, or may not.
+    pub async fn line(&self, talk: &mut Talk, heard: Option<&str>, visit: Uuid) -> Option<Released> {
+        // From before anything is looked up, so that whatever is taken back from now on counts.
+        let now = unix_now();
+        let (epoch, next) = self.home.memory(|store| Ok((store.epoch()?, talk.next(store, heard, now)?)))?;
+        let next = next?;
+        let (to, last, mut model) = (talk.with.mascot_name.clone(), talk.last.clone(), (self.voice)());
+        let (drafts, next) = spawn_blocking(move || {
+            let scene = Scene { to: &to, is_owner: false, manner: Manner::Gentle, last: &last, seed: now as u32 };
+            let known = next.known(&to);
+            let spoken = say(&next.say(), &scene, &mut *model, &Ways::default(), &Stop::default());
+            let set = set_phrase(&next.say(), &scene);
+            let first = spoken.into_draft(epoch, known.clone());
+            // In case that the policy is stricter than the checks on the words.
+            let atoms = if let Next::Tell(atom) = &next { vec![atom.clone()] } else { vec![] };
+            ([first, Draft { text: set, atoms, known, epoch }], next)
+        })
+        .await
+        .ok()?;
+        drop(next);
+        for draft in drafts {
+            let text = draft.text.clone();
+            let now = self.meeting(visit).map(|meeting| meeting.together);
+            match self.home.memory(|store| Ok(store.release(draft, now, true)))? {
+                Ok(released) => {
+                    talk.last.push(text);
+                    let from = talk.last.len().saturating_sub(MOST_LAST);
+                    talk.last.drain(..from);
+                    return Some(released);
+                }
+                Err(Refusal::SaysMore) => {}
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+
+    pub fn shows(&self, mascot: Uuid, text: &str) {
+        let says = Says { turn: Uuid::new_v4(), text: text.into(), done: true, at: unix_now() };
+        self.home.show(mascot, says);
+    }
+
+    /// Its own person has said something to it at home.
+    async fn answers(&self, mascot: Uuid, text: String) {
+        let Some(state) = self.state() else { return };
+        let mut turn = new_turn(mascot, &text);
+        self.engine.show_turn(turn.clone()).await;
+        let (now, owner) = (turn.at, state.me.name.clone());
+        let knows = self.home.memory(|store| for_owner(store, &text, now)).unwrap_or_default();
+        let mut model = (self.voice)();
+        let words = text.clone();
+        let said = spawn_blocking(move || {
+            let scene = Scene { to: &owner, is_owner: true, manner: Manner::Gentle, last: &[], seed: now as u32 };
+            answer(&words, &knows, feeling_of(&words), &scene, &mut *model, &Ways::default(), &Stop::default()).text
+        });
+        match said.await {
+            Ok(answer) => (turn.answer, turn.status) = (answer, TurnStatus::Done),
+            Err(_) => turn.status = TurnStatus::Failed,
+        }
+        self.engine.show_turn(turn).await;
+        if let Some(event) = told_by_owner(&state.me.name, &text, now).filter(|_| !is_sensitive(&text)) {
+            self.remember(&event, Some(&text));
+        }
+    }
+
+    /// The person here says something to a guest. It goes to the PC where its head is, and nowhere else.
+    async fn asks_guest(&self, mascot: Uuid, text: String) {
+        let mut turn = new_turn(mascot, &text);
+        self.engine.show_turn(turn.clone()).await;
+        let meetings = self.engine.meetings();
+        let visit = meetings.borrow().iter().find(|m| m.mascot == mascot).map(|m| m.together.visit);
+        let told = match visit {
+            Some(visit) => self.engine.tell(visit, Tell::Person(Heard(text))).await.ok(),
+            None => None,
+        };
+        match told {
+            Some(id) => drop(self.asked.lock().unwrap().insert(id, turn)),
+            None => {
+                turn.status = TurnStatus::Failed;
+                self.engine.show_turn(turn).await;
+            }
+        }
+    }
+}
+
+fn new_turn(mascot: Uuid, text: &str) -> Turn {
+    Turn {
+        id: Uuid::new_v4(),
+        mascot_id: mascot,
+        prompt: text.into(),
+        answer: String::new(),
+        status: TurnStatus::Pending,
+        at: unix_now(),
+        secret: false,
+    }
+}
+
+struct Doing {
+    /// In the memory.
+    goal: i64,
+    kind: GoalKind,
+    peer: Option<Uuid>,
+    /// None for a visit, which is no errand of the body here.
+    errand: Option<Uuid>,
+    until: i64,
+}
+
+/// What it has in mind, and how that went lately. Only for as long as the app runs.
+#[derive(Default)]
+struct Wants {
+    mood: Option<Mood>,
+    is_busy: bool,
+    doing: Option<Doing>,
+    /// By friend: how often in a row it came to nothing, and when it last did.
+    refused: HashMap<Uuid, (u8, i64)>,
+    done: Vec<(Uuid, GoalKind, i64)>,
+}
+
+async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Input>) {
+    let mut meetings = all.engine.meetings();
+    let mut visits = visit::Visits::default();
+    let mut wants = Wants::default();
+    let mut thinks = interval(all.pace.thinks);
+    thinks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // It has just woken up.
+    thinks.reset();
+    settle_in(&all).await;
+    visits.keep(&all, &meetings.borrow_and_update().clone());
+    loop {
+        tokio::select! {
+            changed = meetings.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                let now = meetings.borrow_and_update().clone();
+                if let Some(doing) = wants.doing.take_if(|doing| doing.kind == GoalKind::Visit) {
+                    let is_out = now.iter().any(|m| m.side == Side::Head);
+                    if is_out { end(&all, &mut wants, doing, End::Done) } else { wants.doing = Some(doing) }
+                }
+                visits.keep(&all, &now);
+            }
+            input = inputs.recv() => match input {
+                None => return,
+                Some(Input::Said { mascot, text }) => {
+                    let is_own = all.state().is_some_and(|state| state.me.mascot_id == mascot);
+                    let all = all.clone();
+                    // It goes on with everything else meanwhile.
+                    tokio::spawn(async move {
+                        if is_own { all.answers(mascot, text).await } else { all.asks_guest(mascot, text).await }
+                    });
+                }
+                Some(Input::Deed(mascot, deed)) => visits.lived(&all, mascot, deed).await,
+                Some(Input::Feels(mood)) => wants.mood = Some(mood),
+                Some(Input::Busy(busy)) => wants.is_busy = busy,
+                Some(Input::Ran(ErrandDone { id, how })) => {
+                    if let Some(doing) = wants.doing.take_if(|doing| doing.errand == Some(id)) {
+                        let how = if how == ErrandEnd::Done { End::Done } else { End::Failed };
+                        end(&all, &mut wants, doing, how);
+                        all.home.errand(None);
+                    }
+                }
+            },
+            _ = thinks.tick() => think(&all, &mut wants).await,
+        }
+    }
+}
+
+/// What it knows from the beginning: what it likes, and who its friends are.
+async fn settle_in<H: Home>(all: &All<H>) {
+    let mut view = all.engine.view();
+    while view.borrow_and_update().state.is_none() {
+        if view.changed().await.is_err() {
+            return;
+        }
+    }
+    let Some(state) = all.state() else { return };
+    let now = unix_now();
+    all.home.memory(|store| {
+        store.tidy(now)?;
+        // What is older than all memories goes, and with that what it likes. It is still the same then.
+        if !store.entries()?.iter().any(|entry| entry.event.who == Who::Myself) {
+            for event in tastes_of(state.me.mascot_id, now) {
+                store.remember(&event, &event.fact, None)?;
+            }
+        }
+        Ok(())
+    });
+    greet_friends(all, &state, now);
+}
+
+/// Whoever is new is worth a memory, which is also what makes it want to see them for the first time.
+fn greet_friends<H: Home>(all: &All<H>, state: &State, now: i64) {
+    let known = all.home.memory(|store| store.entries()).unwrap_or_default();
+    for friend in &state.friends {
+        if known.iter().any(|entry| entry.event.peer == Some(friend.mascot_id)) {
+            continue;
+        }
+        let event = Event {
+            at: now,
+            kind: Kind::Talked,
+            source: Source::Did,
+            who: Who::Myself,
+            fact: format!("{}と友達になった", friend.mascot_name),
+            topics: vec!["友達".into(), friend.mascot_name.clone()],
+            feeling: Feeling::Glad,
+            peer: Some(friend.mascot_id),
+            visit: None,
+            from: vec![],
+        };
+        all.remember(&event, None);
+    }
+}
+
+fn end<H: Home>(all: &All<H>, wants: &mut Wants, doing: Doing, how: End) {
+    let now = unix_now();
+    all.home.memory(|store| store.end_goal(doing.goal, how, now));
+    let Some(peer) = doing.peer else { return };
+    if how == End::Done {
+        wants.refused.remove(&peer);
+        wants.done.push((peer, doing.kind, now));
+    } else if how == End::Failed {
+        let refused = wants.refused.entry(peer).or_default();
+        *refused = (refused.0.saturating_add(1), now);
+    }
+}
+
+async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
+    let now = unix_now();
+    let Some(state) = all.state() else { return };
+    greet_friends(all, &state, now);
+    if let Some(doing) = wants.doing.take_if(|doing| now >= doing.until) {
+        end(all, wants, doing, End::Expired);
+        all.home.errand(None);
+    }
+    // One thing at a time, and while it is out the other PC has its body.
+    let meetings = all.engine.meetings().borrow().clone();
+    let is_out = meetings.iter().any(|meeting| meeting.side == Side::Head);
+    if wants.doing.is_some() || is_out {
+        return;
+    }
+    let Some(memories) = all.home.memory(|store| store.entries()) else { return };
+    wants.done.retain(|(_, _, at)| now - at < DAY_MS);
+    let peers = state.friends.iter().map(|friend| {
+        let about = memories.iter().filter(|entry| entry.event.peer == Some(friend.mascot_id)).count();
+        let (refused, refused_at) = wants.refused.get(&friend.mascot_id).copied().unwrap_or_default();
+        let done = wants.done.iter().filter(|(peer, ..)| *peer == friend.mascot_id);
+        let visited = memories
+            .iter()
+            .filter(|e| e.event.kind == Kind::Visited && e.event.peer == Some(friend.mascot_id))
+            .map(|e| (GoalKind::Visit, e.event.at));
+        Peer {
+            mascot: friend.mascot_id,
+            person: friend.user_id,
+            closeness: (30 + 3 * about).min(90) as u8,
+            // Only the server knows, and it does not say why not.
+            is_open: true,
+            is_here: meetings.iter().any(|meeting| meeting.mascot == friend.mascot_id),
+            refused,
+            refused_at,
+            done: done.map(|(_, kind, at)| (*kind, *at)).chain(visited).collect(),
+        }
+    });
+    let mood = wants.mood.unwrap_or(Mood { energy: 80, curiosity: 50, company: 50, space: 50 });
+    let visits_today = memories.iter().filter(|e| e.event.kind == Kind::Visited && now - e.event.at < DAY_MS).count();
+    let situation = Situation {
+        now,
+        hour: all.home.hour(),
+        energy: mood.energy,
+        // The less company it has had, the more it wants some.
+        sociability: 100 - mood.company.min(100),
+        curiosity: mood.curiosity,
+        is_busy: wants.is_busy,
+        visits_today: visits_today as u32,
+        can_observe: false,
+        peers: peers.collect(),
+        open: vec![],
+    };
+    let options = candidates(&situation, &memories);
+    let Some(wish) = choose(&options) else { return };
+    if matches!(wish.kind, GoalKind::Rest | GoalKind::Idle) {
+        // It makes up its mind about things while nothing else goes on.
+        all.home.memory(|store| store.dream(now));
+    }
+    let until = now + ERRAND_MS;
+    let goal =
+        Goal { kind: wish.kind, peer: wish.peer, because: wish.because.clone(), not_before: now, expires_at: until };
+    let errand = match wish.kind {
+        GoalKind::Rest => Some(ErrandKind::Rest),
+        GoalKind::Explore => Some(ErrandKind::Explore),
+        GoalKind::Play => Some(ErrandKind::Play),
+        GoalKind::Talk => Some(ErrandKind::Talk),
+        GoalKind::Visit => None,
+        GoalKind::Idle | GoalKind::Revisit | GoalKind::Observe => return,
+    };
+    let Some(id) = all.home.memory(|store| store.plan_for(&goal)) else { return };
+    let errand = errand.map(|kind| Errand { id: Uuid::new_v4(), kind, with: wish.peer, for_ms: 0 });
+    wants.doing =
+        Some(Doing { goal: id, kind: wish.kind, peer: wish.peer, errand: errand.map(|errand| errand.id), until });
+    if errand.is_some() {
+        all.home.errand(errand);
+        return;
+    }
+    let friend = state.friends.iter().find(|friend| Some(friend.mascot_id) == wish.peer);
+    let Some(friend) = friend else { return };
+    match all.engine.set_out(friend.user_id).await {
+        Ok(_) => {}
+        Err(why) => {
+            if let Some(doing) = wants.doing.take() {
+                // Being offline says nothing about the friend.
+                let how = if matches!(why, Refused::Offline) { End::Cancelled } else { End::Failed };
+                end(all, wants, doing, how);
+            }
+        }
+    }
+}
+
+/// So that a line can be read.
+pub(crate) async fn read(pace: &Pace, text: &str) {
+    sleep((pace.reads)(text)).await;
+}
