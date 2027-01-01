@@ -2,7 +2,7 @@ import { type Friend, type Memory, type ReceiveMode, type State, type Visit } fr
 import { useEffect, useState } from 'react'
 import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
-import { type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
+import { type Offer, type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
 import { Button, Field, Guests, Name, PIN_NAMES, Page, PinIcon, Problem, whoAnswers } from './ui.tsx'
 
 export function HomeView() {
@@ -43,6 +43,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
   const { me } = state
   const [wardrobe, setWardrobe] = useState<Wardrobe | null>(null)
   const [dressing, setDressing] = useState(false)
+  const offers = useHost<Offer[]>('offers', host.offers)
   const [asks, setAsks] = useState(false)
   useEffect(() => void host.wardrobe().then(setWardrobe), [])
   useEffect(() => void host.asksToShare().then(setAsks, () => {}), [])
@@ -88,6 +89,11 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
           {me.answersBy && <p className="text-sm">{whoAnswers(me.answersBy)}</p>}
         </Section>
       )}
+      {snapshot.ownHead && offers && offers.length > 0 && (
+        <Section title="ことば">
+          <Offers offers={offers} />
+        </Section>
+      )}
       {mine.length > 0 && (
         <Section title={`${me.mascotName}のピン`}>
           {mine.map((memory) => (
@@ -96,6 +102,57 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
         </Section>
       )}
     </Page>
+  )
+}
+
+const FAILED = {
+  DISK: 'PCに保存できませんでした。空きを確かめてください',
+  OFFLINE: '途中で切れました。続きから受け取れます',
+  GONE: 'いまは受け取れません',
+}
+
+const mb = (bytes: number) => `${Math.round(bytes / 1e6)}MB`
+
+/** What finds the words. Without one of them, they are taken from a list. */
+export function Offers({ offers }: { offers: Offer[] }) {
+  const { busy, error, run } = useAction()
+  const used = offers.find((offer) => offer.inUse)
+  const coming = offers.find((offer) => offer.getting !== null)
+  return (
+    <Card>
+      <p className="text-sm">
+        {used ? `${used.name}が、このPCの中でことばを考えています。` : 'いまは、決まった言い方で話します。ことばを考えるモデルを入れると、自分の言い方で話します。'}
+        話したことは、モデルを作った会社にも届きません。
+      </p>
+      {offers.map((offer) => (
+        <div key={offer.id} className="space-y-1 border-t border-ink/12 pt-3">
+          <p className="font-medium">{offer.name}</p>
+          <p className="text-xs">
+            {mb(offer.bytes)}を受け取ります。使う間はメモリを約{offer.needsMb}MB使います。
+          </p>
+          <p className="text-xs">作った人: {offer.madeBy}</p>
+          <p className="text-xs">きまり: {offer.terms}</p>
+          <p className="text-xs break-all select-text">{offer.termsPage}</p>
+          {offer.getting !== null ? (
+            <div className="flex items-center gap-3">
+              <progress className="h-2 flex-1 accent-ink" aria-label={`${offer.name}を受け取っています`} max={offer.bytes} value={offer.getting} />
+              <span className="text-xs">{Math.floor((offer.getting / offer.bytes) * 100)}%</span>
+              <Button onClick={() => run(host.stopOffer)}>やめる</Button>
+            </div>
+          ) : offer.inUse ? (
+            <Button disabled={busy} onClick={() => run(host.removeOffer)}>
+              消して、決まった言い方に戻す
+            </Button>
+          ) : (
+            <Button disabled={busy || Boolean(coming)} onClick={() => run(() => host.getOffer(offer.id))}>
+              {used ? 'こちらに替える' : '受け取る'}
+            </Button>
+          )}
+          <Problem text={offer.failed && FAILED[offer.failed]} />
+        </div>
+      ))}
+      <Problem text={error} />
+    </Card>
   )
 }
 

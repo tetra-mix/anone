@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, diary, diary::Diary, menu, newborn, stage, wardrobe::Wardrobe, windows};
+use crate::{App, Snapshot, diary, diary::Diary, menu, newborn, stage, wardrobe::Wardrobe, windows, words};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -40,6 +40,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         open_diary,
         read_diary,
         asks_to_share,
+        offers,
+        get_offer,
+        stop_offer,
+        remove_offer,
         set_shares,
         cross_out,
         correct,
@@ -151,6 +155,27 @@ fn write(handle: &AppHandle, action: impl FnOnce(&mut Store) -> Result<(), anone
     let done = diary::with(handle, action).map_err(|error| diary::code(&error));
     diary::changed(handle);
     done?.ok_or_else(|| "UNAUTHORIZED".into())
+}
+
+/// The models that can find the words.
+#[tauri::command]
+async fn offers(handle: AppHandle) -> Vec<words::Shown> {
+    words::offers(&handle)
+}
+
+#[tauri::command]
+async fn get_offer(handle: AppHandle, id: String) -> Answer {
+    if words::get(&handle, &id) { Ok(()) } else { Err("INVALID".into()) }
+}
+
+#[tauri::command]
+async fn stop_offer(handle: AppHandle) {
+    words::stop(&handle);
+}
+
+#[tauri::command]
+async fn remove_offer(handle: AppHandle) -> Answer {
+    if words::remove(&handle).await { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 /// Whether nobody has said yet if friends may be told.

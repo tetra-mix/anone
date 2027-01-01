@@ -1,5 +1,5 @@
 import type { Friend, Memory, State, Visit } from '@anone/contracts'
-import type { Diary, DiaryLine, Newborn, Snapshot } from '../src/host.ts'
+import type { Diary, DiaryLine, Newborn, Snapshot, Offer } from '../src/host.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const MINUTE = 60_000
@@ -133,3 +133,19 @@ export const diary: Diary = {
     line(6, 4, '昼寝をした。', {}),
   ],
 }
+
+const offer = {
+  madeBy: 'どこかの会社',
+  page: 'https://example.com/model',
+  terms: 'MIT License',
+  termsPage: 'https://example.com/model/LICENSE',
+  needsMb: 900,
+  inUse: false,
+  getting: null,
+  failed: null,
+}
+
+export const offers: Offer[] = [
+  { ...offer, id: 'small', name: 'ちいさいモデル', bytes: 528_000_000, inUse: true },
+  { ...offer, id: 'large', name: 'おおきいモデル', bytes: 731_000_000, getting: 302_000_000 },
+]

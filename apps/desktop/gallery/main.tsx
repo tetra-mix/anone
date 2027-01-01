@@ -7,7 +7,7 @@ import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryPage } from '../src/DiaryView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, Remembers, Rest, Told, VisitCard } from '../src/HomeView.tsx'
+import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
 import drawings from './made/desktop.json'
@@ -15,7 +15,7 @@ import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, given, going, newborn, pin, snapshot, state, visited } from './sample.ts'
+import { aki, coming, diary, given, going, newborn, pin, snapshot, state, offers, visited } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -126,7 +126,10 @@ function Gallery() {
           <Window title="家" height={640}>
             <House snapshot={snapshot} state={state} />
           </Window>
-          <Window title="はじめての日に聞く" height={260}>
+          <Window title="ことばのモデル" height={430}>
+            <Offers offers={offers} />
+          </Window>
+          <Window title="はじめての日に聞く" height={200}>
             <MayShare name={state.me.mascotName} done={() => {}} />
           </Window>
           <Window title="登録が見つからない" height={220}>

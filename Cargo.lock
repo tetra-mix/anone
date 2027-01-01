@@ -132,6 +132,7 @@ dependencies = [
  "chrono",
  "keyring",
  "muda",
+ "reqwest",
  "serde",
  "serde_json",
  "tauri",

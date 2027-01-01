@@ -18,6 +18,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 keyring = "4"
 # See crates/stage.
 muda = { version = "0.22", default-features = false, features = ["gtk3"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 serde.workspace = true
 # In the wardrobe things are in the order of the files.
 serde_json = { workspace = true, features = ["preserve_order"] }

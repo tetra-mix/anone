@@ -1,19 +1,15 @@
-//! Connects the head of the own mascot with the rest of the app: its memory, its body on the screen, and the model that finds its
+//! Connects the head of the own mascot with the rest of the app: its memory, its body on the screen, and whoever finds its
 //! words.
 
 use anone_core::{Engine, Says, types::Errand};
-use anone_head::{Head, Home, Pace, Voice};
-use anone_mind::{
-    Error, Store,
-    model::{Model, NoModel},
-};
-use anone_voice::{Helper, OFFERS, Rank, Shelf};
+use anone_head::{Head, Home, Pace};
+use anone_mind::{Error, Store};
 use chrono::Timelike;
-use std::sync::{Arc, Mutex, PoisonError};
-use tauri::{AppHandle, Manager};
+use std::sync::Arc;
+use tauri::AppHandle;
 use uuid::Uuid;
 
-use crate::{diary, log, stage};
+use crate::{diary, log, stage, words};
 
 struct Here(AppHandle);
 
@@ -45,32 +41,5 @@ impl Home for Here {
 /// Call it within the runtime.
 pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Head {
     stage::set_errand(app, None);
-    Head::start(engine, Here(app.clone()), voice(app), Pace::default())
-}
-
-/// The model that the person has put on this PC, if any. It starts when there is something to say, and not before.
-fn voice(app: &AppHandle) -> Voice {
-    let helper: Arc<Mutex<Option<Helper>>> = Arc::default();
-    if cfg!(feature = "llama")
-        && let Ok(folder) = app.path().app_local_data_dir()
-    {
-        let (shelf, found) = (Shelf::new(folder.join("models")), helper.clone());
-        tauri::async_runtime::spawn(async move {
-            for offer in OFFERS {
-                if let Some(file) = shelf.open(offer).await {
-                    match Helper::new(&file) {
-                        Ok(helper) => *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(helper),
-                        Err(error) => log::note(&format!("the model does not start: {error}")),
-                    }
-                    return;
-                }
-            }
-        });
-    }
-    Arc::new(move || -> Box<dyn Model> {
-        match &*helper.lock().unwrap_or_else(PoisonError::into_inner) {
-            Some(helper) => Box::new(helper.line(Rank::Chat)),
-            None => Box::new(NoModel),
-        }
-    })
+    Head::start(engine, Here(app.clone()), words::voice(app), Pace::default())
 }

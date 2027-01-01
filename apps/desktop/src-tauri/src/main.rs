@@ -10,6 +10,7 @@ mod newborn;
 mod stage;
 mod wardrobe;
 mod windows;
+mod words;
 
 use anone_core::{Api, Engine, View, types::Account};
 use anone_head::Head;
@@ -217,6 +218,7 @@ fn main() {
         .manage(app)
         .manage(stage::Shared::default())
         .manage(diary::Memory::default())
+        .manage(words::Words::default())
         .invoke_handler(commands::handler())
         .setup(|app| {
             // No icon in the Dock: the mascot is the app.
@@ -233,6 +235,7 @@ fn main() {
             stage::create(&handle)?;
             menu::check_roams(&handle);
             diary::start(&handle);
+            words::start(&handle);
             tauri::async_runtime::spawn(async move { handle.state::<App>().open(&handle).await });
             Ok(())
         })
