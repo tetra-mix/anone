@@ -112,6 +112,7 @@ async fn two() -> (Pc, Pc) {
 
 /// What `text` has to go through before it may be told to the friend.
 async fn say(pc: &Pc, text: &str, reply_to: Uuid) -> Result<Uuid, Untold> {
+    // Asked once. If the visit ends after this, it is up to the engine to keep the words back.
     let Meeting { together, .. } = pc.meeting().ok_or(Untold::NoLine)?;
     let mut store = Store::in_memory().unwrap();
     store.set_shares(true).unwrap();
@@ -131,7 +132,7 @@ async fn say(pc: &Pc, text: &str, reply_to: Uuid) -> Result<Uuid, Untold> {
     store.pass(HOLD_MS).unwrap();
     let atoms = store.atoms(Listener::Friend(together.friend), &[event]).unwrap();
     let draft = Draft { text: text.into(), atoms, known: vec![], epoch: store.epoch().unwrap() };
-    let words = store.release(draft, pc.meeting().map(|meeting| meeting.together), true).unwrap();
+    let words = store.release(draft, Some(together), true).unwrap();
     pc.engine.tell_words(words, Some(reply_to)).await
 }
 
