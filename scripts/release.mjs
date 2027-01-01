@@ -28,11 +28,15 @@ copyFileSync(setup, join(out, 'anone-windows-setup.exe'))
 // Without that, tar on a Mac adds files that break the seal.
 run('tar', ['-czf', join(out, 'anone-mac.app.tar.gz'), '-C', resolve(bundle), 'anone.app'], { COPYFILE_DISABLE: '1' })
 
+/** Which key it is, as the second line of a public key and of a signature says it. */
+const keyOf = (text) => Buffer.from(Buffer.from(text, 'base64').toString().split('\n')[1], 'base64').toString('hex', 2, 10)
+
 /** One of the files as the updater wants to know it. */
 function signed(name) {
   run('pnpm', ['--dir', root, '--filter', '@anone/desktop', 'exec', 'tauri', 'signer', 'sign', join(out, name)])
   const signature = readFileSync(join(out, `${name}.sig`), 'utf8')
   rmSync(join(out, `${name}.sig`))
+  if (keyOf(signature) !== keyOf(plugins.updater.pubkey)) throw new Error('this is not the key that the apps know, so none of them would take it')
   return { signature, url: `https://github.com/tetra-mix/anone/releases/download/v${version}/${name}` }
 }
 const mac = signed('anone-mac.app.tar.gz')
