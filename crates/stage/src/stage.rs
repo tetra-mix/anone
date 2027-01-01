@@ -762,7 +762,9 @@ impl Stage {
         };
         if let Some((lens, _)) = self.signs_of_look() {
             wanted.marks.retain(|mark| mark.place != lens.place);
-            wanted.marks.push(lens);
+            if self.needs_sign() {
+                wanted.marks.push(lens);
+            }
         }
         #[cfg(feature = "ambit")]
         if self.climb.is_up() {

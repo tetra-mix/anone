@@ -1,4 +1,4 @@
-//! Looking at a window that the person allows: the mascot goes there, and then the lens and the light around the window say so. What is
+//! Looking at a window that the person allows: the mascot goes there, and then the glass that it takes and the light around the window say so. What is
 //! in the window is not read here, and nobody may read it before [`Stage::shows_look`] says that the signs are there.
 
 use super::*;
@@ -8,6 +8,9 @@ use crate::{glow::Glow, marks::Sign, theme::Theme};
 const GOES: Duration = Duration::from_secs(15);
 /// How often to look where the window is.
 const FOLLOWS: Duration = Duration::from_millis(50);
+/// It should have its glass by then. If that cannot be drawn, there is a sign instead.
+#[cfg(feature = "ambit")]
+const TAKES_GLASS: Duration = Duration::from_millis(900);
 /// What it says meanwhile.
 const ASKS: &str = "見ていい？ いやなら、つついてね";
 
@@ -42,7 +45,8 @@ impl Watch {
 impl Stage {
     /// The window that it visibly looks at now.
     pub fn shows_look(&self) -> Option<u64> {
-        let has_lens = self.painted.as_ref().is_some_and(|p| p.marks.iter().any(|mark| mark.sign == Sign::Lens));
+        let has_sign = self.painted.as_ref().is_some_and(|p| p.marks.iter().any(|mark| mark.sign == Sign::Lens));
+        let has_lens = has_sign || self.has_glass();
         self.watch.as_ref().filter(|watch| self.shown && has_lens && watch.is_there()).map(|watch| watch.look.window)
     }
 
@@ -61,6 +65,8 @@ impl Stage {
             if let Some(watch) = &mut self.watch {
                 watch.signs = None;
             }
+            #[cfg(feature = "ambit")]
+            self.artist.looks_at_window(None);
             return Some(FOLLOWS);
         };
         if !watch.is_there() && (now >= watch.since + GOES || !self.is_on_its_way()) {
@@ -68,6 +74,13 @@ impl Stage {
             if let Some(watch) = &mut self.watch {
                 watch.signs = signs;
             }
+        }
+        #[cfg(feature = "ambit")]
+        {
+            let is_there = self.watch.as_ref().is_some_and(Watch::is_there);
+            let at = self.window.frame().x + self.window.units() * self.feet().last().unwrap_or(&0.0);
+            let side = if frame.x + frame.width / 2.0 < at { -1.0 } else { 1.0 };
+            self.artist.looks_at_window(is_there.then_some(side));
         }
         if let Some(signs) = self.watch.as_mut().and_then(|watch| watch.signs.as_mut())
             && signs.at != frame
@@ -84,11 +97,37 @@ impl Stage {
             {
                 self.play.stops();
                 self.artist.shows(None);
+                self.artist.looks_at_window(None);
             }
         }
     }
 
-    /// The lens, and what it says.
+    #[cfg(feature = "ambit")]
+    fn has_glass(&self) -> bool {
+        self.artist.has_glass()
+    }
+
+    #[cfg(not(feature = "ambit"))]
+    fn has_glass(&self) -> bool {
+        false
+    }
+
+    /// Whether a sign has to stand in for the glass.
+    #[cfg(feature = "ambit")]
+    pub(super) fn needs_sign(&self) -> bool {
+        let is_late = |signs: &Signs| signs.since.elapsed() >= TAKES_GLASS;
+        !self.has_glass()
+            && (self.artist.has_given_up()
+                || self.watch.as_ref().and_then(|watch| watch.signs.as_ref()).is_some_and(is_late))
+    }
+
+    /// The simple drawings have no glass.
+    #[cfg(not(feature = "ambit"))]
+    pub(super) fn needs_sign(&self) -> bool {
+        true
+    }
+
+    /// The sign of a lens, and what it says.
     pub(super) fn signs_of_look(&self) -> Option<(Mark, Words)> {
         let signs = self.watch.as_ref()?.signs.as_ref()?;
         let place = anone_core::Place::Own;

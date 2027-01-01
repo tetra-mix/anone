@@ -33,6 +33,11 @@ const FINDS_OUT: Duration = ms(1300);
 const BETWEEN: (f64, f64) = (SIZE.0 / 2.0, 226.0);
 /// Below the eyes of one that has it for itself.
 const BEFORE: f64 = 50.0;
+/// A computer stands beside it instead, and is turned to it, so that the person sees the screen and the keys as well.
+const BESIDE: (f64, f64) = (40.0, 51.0);
+const TURNED: f32 = 42.0;
+/// One between them is turned a little to whoever has brought it.
+const TURNED_BETWEEN: f32 = 22.0;
 /// Before one of its eyes, to the side that it looks to.
 const AT_EYE: (f64, f64) = (15.0, 17.0);
 
@@ -220,7 +225,7 @@ impl Director {
                 self.beat(over - ms(900), first, "EyeSmile");
             }
             Thing::Book | Thing::Computer => {
-                self.beat(from + ms(600), first, self::fidget(thing));
+                self.beat(from + ms(600), first, fidgets(thing)[0]);
                 self.beat(from + ms(1800), second, "LeanInToRead");
             }
         }
@@ -247,7 +252,7 @@ impl Director {
     }
 
     /// What it has for itself, unless there is someone or something else to look at.
-    fn own_thing(&self, place: Place) -> Option<Thing> {
+    pub(super) fn own_thing(&self, place: Place) -> Option<Thing> {
         let mind = self.room.mind(place).filter(|mind| !mind.is_offended())?;
         let Activity::With(thing) = mind.activity() else { return None };
         let member = self.member(place)?;
@@ -270,7 +275,27 @@ impl Director {
         round.or(offer).or_else(|| self.room.shares()).filter(|_| self.held.is_none() && !self.air.is_up())
     }
 
+    /// The own mascot takes its glass to look at a window on that side, or puts it away.
+    pub fn looks_at_window(&mut self, side: Option<f32>) {
+        self.looks = side;
+    }
+
+    /// Which side that window is on, for whoever looks at it.
+    pub(super) fn looks_through(&self, place: Place) -> Option<f32> {
+        self.looks.filter(|_| place == Place::Own)
+    }
+
+    /// Whether this is the glass that says so, and is not still coming or going.
+    pub fn tells_of_look(&self, prop: &Prop) -> bool {
+        let is_it = prop.seat == Place::Own as usize && prop.thing == Thing::Magnifier;
+        self.looks.is_some() && is_it && self.things[prop.seat].size == 1.0
+    }
+
     fn wanted(&self, seat: usize) -> Option<Thing> {
+        // That one looks at a window has to be seen, whatever else it has.
+        if self.looks.is_some() && seat == Place::Own as usize {
+            return Some(Thing::Magnifier);
+        }
         match self.common() {
             // The glass stays with whoever has brought it.
             Some((first, Thing::Magnifier)) => (seat == first as usize).then_some(Thing::Magnifier),
@@ -292,7 +317,10 @@ impl Director {
         }
         let ((x, y), (right, up)) = (touch::head(place), self.shift(place, now));
         let (x, y) = (x + right, y - up);
-        if thing != Thing::Magnifier {
+        if thing == Thing::Computer {
+            return (x + BESIDE.0 * f64::from(inward(place)), y + BESIDE.1);
+        }
+        if thing == Thing::Book {
             return (x + 4.0 * f64::from(inward(place)), y + BEFORE);
         }
         let (yaw, pitch) = self.face(place);
@@ -338,7 +366,8 @@ impl Director {
     /// Turns a page, types, or looks closer, now and then.
     fn fidget(&mut self, now: Instant) {
         for place in BOTH {
-            let thing = self.own_thing(place).filter(|_| self.common().is_none() && self.regards(place).is_none());
+            let own = self.own_thing(place).filter(|_| self.common().is_none() && self.regards(place).is_none());
+            let thing = self.looks_through(place).map(|_| Thing::Magnifier).or(own);
             let still = self.still;
             let Some(member) = self.seat(place) else { continue };
             let Some(thing) = thing else {
@@ -354,7 +383,8 @@ impl Director {
                 if thing == Thing::Ball {
                     self.juggles(place, now);
                 } else if !still {
-                    self.beat(now, place, self::fidget(thing));
+                    let motion = self.one_of(place, fidgets(thing));
+                    self.beat(now, place, motion);
                 }
             }
         }
@@ -372,7 +402,7 @@ impl Director {
                 Thing::Magnifier => return None,
                 Thing::Ball => return Some(self.face_of_ball(place)),
                 Thing::Book => 9.0,
-                Thing::Computer => 7.0,
+                Thing::Computer => return Some((24.0 * inward(place), 8.0)),
             };
             return Some((6.0 * inward(place), down));
         };
@@ -418,13 +448,23 @@ impl Director {
                         self.round.as_ref().map_or(((0.0, 0.0), 0.0, 1.0), |round| round.ball(now));
                     (prop.roll, prop.stretch) = (quarter(turned), stretch);
                 }
-                Thing::Book => prop.face = (0.0, 8.0),
-                Thing::Computer => prop.roll = 0.0,
+                Thing::Book => {}
+                Thing::Computer => {
+                    (prop.face, prop.roll) = ((self.turned(seat), 0.0), 0.0);
+                }
                 Thing::Magnifier => prop.roll *= 2.0,
             }
             (side >= 4.0).then_some(prop)
         };
         self.things.iter().enumerate().filter_map(prop).collect()
+    }
+
+    /// Which way the computer in a seat is turned: to whoever uses it.
+    fn turned(&self, seat: usize) -> f32 {
+        match BOTH.into_iter().find(|place| *place as usize == seat) {
+            Some(place) => -TURNED * inward(place),
+            None => self.common().map_or(0.0, |(first, _)| -TURNED_BETWEEN * inward(first)),
+        }
     }
 
     fn age(&self, now: Instant) -> f64 {
@@ -437,12 +477,13 @@ impl Director {
     }
 }
 
-fn fidget(thing: Thing) -> &'static str {
+/// What one does with it. The first is what tells most.
+fn fidgets(thing: Thing) -> &'static [&'static str] {
     match thing {
-        Thing::Ball => "LittleHop",
-        Thing::Book => "ReadBelow",
-        Thing::Computer => "KeyPress",
-        Thing::Magnifier => "ThinkingInspecting",
+        Thing::Ball => &["LittleHop"],
+        Thing::Book => &["ReadBelow", "WorkUnderline", "StudyFactorDown", "WorkProofTwoColumns"],
+        Thing::Computer => &["KeyPress", "WorkCountThrough", "WorkWorkTheEraser", "PulseTwoTicksAndAHold"],
+        Thing::Magnifier => &["ThinkingInspecting", "StudyOddOneLeft", "WorkProofTwoColumns"],
     }
 }
 
@@ -514,6 +555,28 @@ mod tests {
         assert!(plays.contains(&(other(first), "DoubleTake")), "{plays:?}");
         assert_eq!(play.director.props(play.now())[0].seat, first as usize);
         assert_eq!(play.yaw(first), TALK * inward(first));
+    }
+
+    #[test]
+    fn it_takes_its_glass_to_look_at_a_window() {
+        for make in [Play::alone as fn(u128) -> Play, |mascot| Play::pair(mascot, None)] {
+            let mut play = make(7);
+            play.goes_on(500);
+            for side in [-1.0, 1.0] {
+                play.director.looks_at_window(Some(side));
+                play.goes_on(1500);
+                let props = play.director.props(play.now());
+                let glass = props.iter().find(|prop| play.director.tells_of_look(prop)).unwrap();
+                let (yaw, pitch) = play.director.face(Own);
+                assert!(yaw * side > 0.0 && pitch > 0.0);
+                assert!((glass.at.0 - touch::head(Own).0) * f64::from(side) > 0.0, "{:?}", glass.at);
+                assert!(glass.at.0 + glass.side / 2.0 <= SIZE.0);
+            }
+            play.director.looks_at_window(None);
+            assert!(!play.director.props(play.now()).iter().any(|prop| play.director.tells_of_look(prop)));
+            play.goes_on(600);
+            assert!(!seen(&play).contains(&Thing::Magnifier));
+        }
     }
 
     #[test]

@@ -62,6 +62,8 @@ struct Picture {
     /// When it was ready, which takes a while without a GPU.
     done: Instant,
     lively_until: Instant,
+    /// The glass that says that the own mascot looks at a window is in the last picture.
+    has_glass: bool,
     /// Since when there is nowhere to draw to.
     lost: Option<Instant>,
 }
@@ -136,6 +138,16 @@ impl Artist {
     /// Whether someone was let go since the last call.
     pub fn was_let_go(&mut self) -> bool {
         self.director.was_let_go()
+    }
+
+    /// The own mascot looks at a window on that side, 1 for the right, or no longer.
+    pub fn looks_at_window(&mut self, side: Option<f32>) {
+        self.director.looks_at_window(side);
+    }
+
+    /// Whether the glass that says so is to be seen.
+    pub fn has_glass(&self) -> bool {
+        !self.has_given_up() && self.picture.as_ref().is_some_and(|picture| picture.has_glass)
     }
 
     /// Whether nobody wants anything of the own mascot, and it is alone.
@@ -342,7 +354,16 @@ impl Luck {
 impl Picture {
     fn new(window: &Window, catalog: &std::path::Path, now: Instant) -> Result<Self, Error> {
         let cast = Cast::new(Renderer::new(window.surface()?, catalog)?);
-        Ok(Self { cast, scene: None, drawn: None, height: Height::default(), done: now, lively_until: now, lost: None })
+        Ok(Self {
+            cast,
+            scene: None,
+            drawn: None,
+            height: Height::default(),
+            done: now,
+            lively_until: now,
+            has_glass: false,
+            lost: None,
+        })
     }
 
     /// How long the last picture is still good for.
@@ -368,7 +389,7 @@ impl Picture {
         }
         if scene.actors.is_empty() {
             window.clear_picture();
-            self.drawn = None;
+            (self.drawn, self.has_glass) = (None, false);
             return Ok(None);
         }
 
@@ -408,9 +429,12 @@ impl Picture {
             let (x, y) = (edge(left), edge(top));
             (prop, Rect { x, y, width: edge(left + prop.side) - x, height: edge(top + prop.side) - y })
         });
-        match self.cast.draw(place, &props.collect::<Vec<_>>(), step, now) {
+        let props = props.collect::<Vec<_>>();
+        self.has_glass = false;
+        match self.cast.draw(place, &props, step, now) {
             Ok(()) => {
                 window.show_picture(self.cast.renderer())?;
+                self.has_glass = props.iter().any(|(prop, _)| director.tells_of_look(prop) && self.cast.has(prop));
                 self.lost = None;
             }
             Err(Error::NoTarget) if now - *self.lost.get_or_insert(now) < LOST => {}

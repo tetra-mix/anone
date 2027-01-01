@@ -6,7 +6,7 @@ use crate::marks::Idea;
 /// How far one is blown up that is offended.
 const PUFFED: f64 = 0.7;
 /// How long it stretches when it has slept.
-const STRETCHES: Duration = ms(1700);
+pub(super) const STRETCHES: Duration = ms(1700);
 /// How long it thinks of something.
 const THINKS: Duration = ms(6000);
 
