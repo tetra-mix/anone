@@ -4,7 +4,7 @@
 
 ## 出すたびに
 
-1. `tauri.conf.json` と `Cargo.toml` の `version` を上げる。依存が変わっていたら `node scripts/licenses.mjs` でライセンスの一覧を作り直す。
+1. `tauri.conf.json` と `Cargo.toml` の `version` を上げる。依存が変わっていたら `node scripts/licenses.mjs` でライセンスの一覧を作り直す。原文の無いものがあれば止まるので、`scripts/licenses` に足す。
 2. サーバーも変わるときは、[先に出す](server.md)。
 3. Mac と Windows のアプリを、それぞれ固める。`pnpm ambit` を先に済ませておく。
 
@@ -15,6 +15,7 @@
 
    - `ANONE_SERVER_URL` が無いと、`http://localhost:8787` につながるアプリになる。
    - `llama` が無いと、モデルを受け取れず、決まった文でしか話せない。
+   - 3D モデルは、アプリが読むファイルだけを `scripts/models.mjs` が `vendor/models` に集めて入れる。作り方のコードは非公開なので入れない。
 
 4. Mac で、載せるファイルをそろえる。アプリの封が壊れていれば、ここで止まる。そのまま配ると、Mac で「壊れている」と出て開けない。
 

@@ -48,3 +48,12 @@ pnpm dev:desktop
 ## 困ったとき
 
 [Issues](https://github.com/tetra-mix/anone/issues) に書いてください。誰でも読める場所なので、個人的なことは書かないでください。
+
+## ライセンス
+
+このリポジトリにあるものは、[MIT ライセンス](LICENSE)で使えます。次のものは、別の決まりです。
+
+- **Ambit。** 配っているアプリに入っている描画エンジンです。MIT ではなく、ソースも公開していません。
+- **フォント。** 日記の文字は Zen Maru Gothic で、[SIL Open Font License 1.1](apps/desktop/public/licenses/zen-maru-gothic.txt) です。
+- **モデル。** アプリには入っていません。あなたが選んだときに、配布元から受け取ります。[決まりはモデルごとに違います](apps/desktop/public/licenses/models.txt)。
+- **ライブラリ。** [一覧と原文](apps/desktop/public/licenses/software.txt)があります。アプリの「ライセンス」でも読めます。
