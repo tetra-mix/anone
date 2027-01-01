@@ -26,8 +26,9 @@ SOFTWARE.
 --------------------------------------------------------------------------------
 
 Ambit, which draws the characters
+https://github.com/tetra-mix/ambit-character-engine
 
-It is built into the app and is a work of its own. Its source is not public, and the license of anone does not cover it: all rights are reserved.
+MIT License. Its text is with those of the software.
 
 --------------------------------------------------------------------------------
 

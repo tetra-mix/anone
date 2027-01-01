@@ -1,5 +1,5 @@
 //! Builds the renderer from vendor/ambit. Without it, this crate can be checked but not linked, which is enough for
-//! `cargo clippy` where the private repository cannot be read.
+//! `cargo clippy`.
 
 use std::{env, path::Path, process::Command};
 
