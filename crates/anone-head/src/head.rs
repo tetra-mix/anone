@@ -1,4 +1,6 @@
 use crate::{
+    chat::{Asked, Chat, Person, asks_for_quiet},
+    chattiness::Chattiness,
     talk::{Next, Partner, Talk, feeling_of, for_owner, tastes_of, told_by_owner},
     visit,
 };
@@ -14,7 +16,7 @@ use anone_mind::{
     wire::Heard,
 };
 use anone_peer::{Side, Tell};
-use anone_voice::{Manner, Scene, Ways, answer, say, set_phrase};
+use anone_voice::{Manner, Open, Scene, Ways, answer, open, say, set_phrase};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -36,6 +38,10 @@ const MOST_LAST: usize = 8;
 /// To find out what something means, also when the model has to start first. With the two seconds for the words it still has to fit
 /// into a turn on a visit.
 const UNDERSTANDS: Duration = Duration::from_millis(600);
+/// How often it looks whether its person has a moment.
+const TALKS: Duration = Duration::from_secs(2);
+/// From the end of a visit until it has come in and looked round.
+const GETS_HOME_MS: i64 = 20_000;
 const LONGEST_CUE: usize = 200;
 /// What it reads of its memory before it answers, and in a quiet moment.
 const MOST_READS: usize = 8;
@@ -55,6 +61,16 @@ pub trait Home: Send + Sync + 'static {
     fn manner(&self) -> Manner;
     /// The diary has something new.
     fn changed(&self);
+    /// How much it talks with its person by itself.
+    fn chattiness(&self) -> Chattiness {
+        Chattiness::default()
+    }
+    /// What its person is up to. None: nobody knows, and then it does not begin to talk.
+    fn person(&self) -> Option<Person> {
+        None
+    }
+    /// They have asked it to be quiet, or not to be any more.
+    fn asked_for(&self, _: Asked) {}
     /// The name of the model that can tell what a text means, and the model. See [`anone_mind::meaning`].
     fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
         None
@@ -77,6 +93,8 @@ pub type Voice = Arc<dyn Fn() -> Box<dyn Model> + Send + Sync>;
 pub struct Pace {
     /// From one thought about what to do to the next.
     pub thinks: Duration,
+    /// How many times as fast the time goes by between two talks with its person.
+    pub haste: u32,
     /// Someone has just arrived and is still looking round.
     pub settles: Duration,
     /// Between two talks of the same visit.
@@ -90,6 +108,7 @@ impl Default for Pace {
     fn default() -> Self {
         Self {
             thinks: Duration::from_secs(5 * 60),
+            haste: 1,
             settles: Duration::from_secs(8),
             pauses: Duration::from_secs(4 * 60),
             stays: Duration::from_secs(12 * 60),
@@ -115,6 +134,8 @@ enum Input {
     Ran(ErrandDone),
     Busy(bool),
     Observed(Looked),
+    Spoke,
+    Hushed,
 }
 
 /// Dropping it ends all that it is doing.
@@ -133,7 +154,16 @@ impl Head {
     /// Must be called within a Tokio runtime. The engine has to be one with its own head.
     pub fn start(engine: Arc<Engine>, home: impl Home, voice: Voice, pace: Pace) -> Self {
         let (input, inputs) = mpsc::unbounded_channel();
-        let all = Arc::new(All { engine, home, voice, pace, reads: Default::default(), asked: Mutex::default() });
+        let all = Arc::new(All {
+            engine,
+            home,
+            voice,
+            pace,
+            reads: Default::default(),
+            asked: Mutex::default(),
+            chat: Mutex::default(),
+            began: unix_now(),
+        });
         let task = tokio::spawn(run(all, inputs)).abort_handle();
         Self { input, task }
     }
@@ -161,6 +191,16 @@ impl Head {
         let _ = self.input.send(Input::Observed(looked));
     }
 
+    /// Its person has just got something to read from it that did not come from here.
+    pub fn spoke(&self) {
+        let _ = self.input.send(Input::Spoke);
+    }
+
+    /// Its person wants it to be quiet, and has said so in the menu.
+    pub fn hushed(&self) {
+        let _ = self.input.send(Input::Hushed);
+    }
+
     /// The person has their hands on the keys, or not any more.
     pub fn is_busy(&self, busy: bool) {
         let _ = self.input.send(Input::Busy(busy));
@@ -176,6 +216,8 @@ pub(crate) struct All<H> {
     reads: tokio::sync::Mutex<()>,
     /// What the person here has asked a guest, whose head is elsewhere. By what the line calls it.
     pub asked: Mutex<HashMap<Uuid, Turn>>,
+    chat: Mutex<Chat>,
+    began: i64,
 }
 
 pub(crate) fn unix_now() -> i64 {
@@ -293,6 +335,18 @@ impl<H: Home> All<H> {
         let mut turn = new_turn(mascot, &text);
         self.engine.show_turn(turn.clone()).await;
         let (now, owner) = (turn.at, state.me.name.clone());
+        if let Some(asked) = asks_for_quiet(&text) {
+            self.home.asked_for(asked);
+            let what = if asked == Asked::Talk { Open::SpeaksAgain } else { Open::Hushes };
+            self.chats(|chat, store, now| match asked {
+                Asked::Talk => Ok(chat.spoke(now)),
+                _ => chat.hushed(store, now),
+            });
+            let scene = Scene { to: &owner, is_owner: true, manner: self.home.manner(), last: &[], seed: now as u32 };
+            (turn.answer, turn.status) = (open(&what, &scene), TurnStatus::Done);
+            return self.engine.show_turn(turn).await;
+        }
+        let asked = self.chats(|chat, store, now| chat.heard(store, &text, now)).flatten();
         let meaning = self.meaning(&text).await;
         let knows = self.home.memory(|store| for_owner(store, &text, meaning.as_ref(), now)).unwrap_or_default();
         let mut model = (self.voice)();
@@ -305,10 +359,41 @@ impl<H: Home> All<H> {
             Ok(answer) => (turn.answer, turn.status) = (answer, TurnStatus::Done),
             Err(_) => turn.status = TurnStatus::Failed,
         }
+        let reads = (self.pace.reads)(&turn.answer).as_millis() as i64 * i64::from(self.pace.haste);
         self.engine.show_turn(turn).await;
-        if let Some(event) = told_by_owner(&state.me.name, &text, now).filter(|_| !is_sensitive(&text)) {
+        self.chats(|chat, store, now| chat.answered(store, mascot, &text, asked, now + reads));
+        if let Some(event) = told_by_owner(&state.me.name, &text, asked, now).filter(|_| !is_sensitive(&text)) {
             self.remember(&event, Some(&text));
         }
+    }
+
+    fn chats<T>(&self, action: impl FnOnce(&mut Chat, &mut Store, i64) -> Result<T, Error>) -> Option<T> {
+        let mut chat = self.chat.lock().unwrap();
+        self.home.memory(|store| action(&mut chat, store, self.hurried()))
+    }
+
+    /// The time by which it talks with its person.
+    fn hurried(&self) -> i64 {
+        self.began + (unix_now() - self.began) * i64::from(self.pace.haste)
+    }
+
+    /// Begins to talk with its person, if it has something to say and they have a moment.
+    fn begins(&self, can_talk: bool) {
+        let Some((state, mut person)) = self.state().zip(self.home.person()) else { return };
+        person.sees &= can_talk;
+        let (chattiness, hour) = (self.home.chattiness(), self.home.hour());
+        let mascot = state.me.mascot_id;
+        let line = self.chats(|chat, store, now| chat.next(store, mascot, person, chattiness, (now, hour)));
+        let Some(line) = line.flatten() else { return };
+        let scene = Scene {
+            to: &state.me.name,
+            is_owner: true,
+            manner: self.home.manner(),
+            last: &[],
+            seed: unix_now() as u32,
+        };
+        let text = open(&line.open, &scene);
+        self.home.show(mascot, Says { turn: Uuid::new_v4(), text, done: true, at: unix_now(), aside: false });
     }
 
     /// The person here says something to a guest. It goes to the PC where its head is, and nowhere else.
@@ -372,6 +457,10 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
     thinks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     // It has just woken up.
     thinks.reset();
+    let mut talks = interval(TALKS);
+    talks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    talks.reset();
+    let mut is_out = None;
     settle_in(&all).await;
     visits.keep(&all, &meetings.borrow_and_update().clone());
     loop {
@@ -386,6 +475,13 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                     if is_out { end(&all, &mut wants, doing, End::Done) } else { wants.doing = Some(doing) }
                 }
                 visits.keep(&all, &now);
+                let before = std::mem::replace(
+                    &mut is_out,
+                    now.iter().find(|m| m.side == Side::Head).map(|m| m.together.visit),
+                );
+                if let Some(visit) = before.filter(|_| is_out.is_none()) {
+                    all.chats(|chat, _, now| Ok(chat.came_home(visit, now + GETS_HOME_MS)));
+                }
             }
             input = inputs.recv() => match input {
                 None => return,
@@ -397,7 +493,14 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                         if is_own { all.answers(mascot, text).await } else { all.asks_guest(mascot, text).await }
                     });
                 }
-                Some(Input::Deed(mascot, deed)) => visits.lived(&all, mascot, deed).await,
+                Some(Input::Deed(mascot, deed)) => {
+                    if deed == Deed::Stroke && all.state().is_some_and(|state| state.me.mascot_id == mascot) {
+                        all.chats(|chat, store, now| chat.stroked(store, now));
+                    }
+                    visits.lived(&all, mascot, deed).await;
+                }
+                Some(Input::Spoke) => drop(all.chats(|chat, _, now| Ok(chat.spoke(now)))),
+                Some(Input::Hushed) => drop(all.chats(|chat, store, now| chat.hushed(store, now))),
                 Some(Input::Feels(mood)) => wants.mood = Some(mood),
                 Some(Input::Busy(busy)) => wants.is_busy = busy,
                 Some(Input::Observed(looked)) => {
@@ -413,11 +516,19 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                 Some(Input::Ran(ErrandDone { id, how })) => {
                     if let Some(doing) = wants.doing.take_if(|doing| doing.errand == Some(id)) {
                         let how = if how == ErrandEnd::Done { End::Done } else { End::Failed };
+                        if (doing.kind, how) == (GoalKind::Explore, End::Done) {
+                            all.chats(|chat, _, now| Ok(chat.has_explored(now)));
+                        }
                         end(&all, &mut wants, doing, how);
                         all.home.errand(None);
                     }
                 }
             },
+            _ = talks.tick() => {
+                // With a guest around, and while it looks at something, there is enough going on.
+                let is_looking = wants.doing.as_ref().is_some_and(|doing| doing.kind == GoalKind::Observe);
+                all.begins(!is_looking && meetings.borrow().is_empty());
+            }
             _ = thinks.tick() => {
                 if !wants.is_busy {
                     let all = all.clone();

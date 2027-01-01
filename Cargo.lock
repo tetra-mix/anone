@@ -167,6 +167,7 @@ dependencies = [
  "anone-peer",
  "anone-voice",
  "serde",
+ "serde_json",
  "tokio",
  "uuid",
 ]
