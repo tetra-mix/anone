@@ -228,7 +228,7 @@ export class Director {
   }
 }
 
-function shadow({ x = 0, y = 0, side = 0 }: Act, ground: number) {
+export function shadow({ x = 0, y = 0, side = 0 }: Act, ground: number) {
   const up = clamp((ground - y) / (side * 0.9))
   const width = side * 0.52 * (1 - up * 0.45)
   return { x: x - width / 2, y: ground - side * 0.045, width, height: side * 0.1, opacity: 1 - up }

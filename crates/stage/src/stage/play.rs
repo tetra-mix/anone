@@ -236,6 +236,9 @@ impl Stage {
                 // A step more or less does not matter.
                 let is_home = (at.0 - self.home.0).abs() <= NEAR * units && (at.1 - self.home.1).abs() < units;
                 self.play.is_out = !is_home;
+                if is_home && std::mem::take(&mut self.climb.comes_home) {
+                    self.climb.settles(now);
+                }
                 self.play.again = Some(now + TRIES);
                 return Some(LOOK);
             };

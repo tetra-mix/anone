@@ -17,11 +17,6 @@ export const Heading = ({ title, children }: { title: string; children?: React.R
   </header>
 )
 
-/** What a page ends in, always in sight. */
-export const Footer = ({ children }: { children: React.ReactNode }) => (
-  <div className="sticky bottom-0 -mx-8 -mb-8 flex flex-wrap gap-2.5 bg-paper px-8 pt-4 pb-7">{children}</div>
-)
-
 export function Button({ primary, big, className = '', ...props }: ComponentProps<'button'> & { primary?: boolean; big?: boolean }) {
   const look = primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-quiet hover:bg-line in-data-panel:bg-paper in-data-panel:hover:bg-line'
   const size = big ? 'min-h-[54px] min-w-44 px-7 text-[17px]' : 'min-h-11 px-5 text-[15px]'

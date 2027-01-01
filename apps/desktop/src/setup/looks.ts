@@ -50,6 +50,17 @@ export interface Part {
   name: string
   ask: string
   choices: Choice[]
+  /** The colors of what is chosen. */
+  paints?: Paints[]
+}
+
+export interface Paints {
+  name: string
+  swatches: string[]
+  /** There is nothing to color. */
+  isOff?: (look: Look) => boolean
+  now: (look: Look) => string | undefined
+  put: (color: string) => (look: Look) => Look
 }
 
 interface Choice {

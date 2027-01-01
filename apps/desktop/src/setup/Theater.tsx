@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { host } from '../host.ts'
 import { Desk, moveDesk } from './Desk.tsx'
-import type { Director, Frame } from './director.ts'
+import type { Frame } from './director.ts'
 import { clamp, spring } from './motion.ts'
 
 export const SIZE = { width: 900, height: 650 }
 
+/** Says what there is to see at a time, in seconds. */
+export interface Leads {
+  /** The last picture stays. */
+  waits: boolean
+  frame(now: number): Frame
+}
+
 /** Shows what the director says. Ambit draws the mascots, one picture at a time, and the page everything around them. */
-export function Theater({ director, still }: { director: Director; still: boolean }) {
+export function Theater({ director, still }: { director: Leads; still: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const desk = useRef<HTMLDivElement>(null)
   const shadows = useRef<HTMLDivElement>(null)
@@ -32,9 +39,14 @@ export function Theater({ director, still }: { director: Director; still: boolea
       let picture: ArrayBuffer | null = null
       if (!failed) {
         const play = { acts: frame.acts, size: [SIZE.width, SIZE.height] as [number, number], scale, ms: now - before, still }
-        picture = await host.perform(play).catch(() => null)
+        let isElsewhere = false
+        picture = await host.perform(play).catch((code) => {
+          isElsewhere = code === 'CONFLICT'
+          return null
+        })
         if (!live) return
-        if (!picture && director.waits) return next()
+        // They are on the desktop, or not here yet.
+        if (!picture && (director.waits || isElsewhere)) return next()
         if (!picture) {
           failed = true
           setCannotDraw(true)
@@ -98,7 +110,7 @@ function drawBubbles(parent: HTMLElement, { bubbles }: Frame) {
     if (element.textContent !== text) element.textContent = text
     const goes = clamp(left / 0.16)
     Object.assign(element.style, {
-      left: `${x}px`,
+      left: `${clamp(x, element.offsetWidth / 2 + 8, SIZE.width - element.offsetWidth / 2 - 8)}px`,
       top: `${y}px`,
       opacity: clamp(since * 14) * goes,
       transform: `translate(-50%, -100%) scale(${(0.4 + 0.6 * spring(since, 0)) * (0.9 + 0.1 * goes)})`,

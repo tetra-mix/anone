@@ -127,6 +127,7 @@ test('a mascot looks the same on a visit, and only its owner dresses it', async 
   expect((await ren.visit(visit.id))?.look).toEqual(look('hair-bob@1'))
 
   await aki.ok('PUT', path, { look: look('hair-long@1') })
+  await vi.waitFor(async () => expect((await ren.state()).friends[0]?.look).toEqual(look('hair-long@1')))
   expect(await ren.visit(visit.id)).toMatchObject({ state: 'active', look: look('hair-long@1') })
   expect(await ren.refused('PUT', path, { look: look('hair-bob@1') })).toBe('NOT_FOUND')
   expect(await aki.refused('PUT', path, { look: look('https://example.com/x') })).toBe('INVALID')

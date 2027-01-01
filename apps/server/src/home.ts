@@ -280,8 +280,8 @@ export class Home extends DurableObject<Env> {
     this.sql.exec('delete from farewells where peer_id = ?', person.userId)
     if (!this.friend(person.userId)) {
       if (this.friendCount() >= MAX_FRIENDS) return false
-      const { userId, name, mascotId, mascotName } = person
-      this.saveFriend({ userId, name, mascotId, mascotName, receive: 'auto', note: null })
+      const { userId, name, mascotId, mascotName, look } = person
+      this.saveFriend({ userId, name, mascotId, mascotName, look, receive: 'auto', note: null })
       this.ctx.waitUntil(mascotOf(this.env, this.me()!.mascotId).befriended())
     }
     return true
@@ -401,6 +401,7 @@ export class Home extends DurableObject<Env> {
     const hasLeft = visit.state !== 'preparing' && visit.state !== 'connecting' && visit.reason !== 'prepare_failed'
     const friend = visit.ownerId === me.userId && hasLeft && this.friend(visit.hostId)
     if (friend && visit.note && friend.note === visit.note) this.saveFriend({ ...friend, note: null })
+    if (visit.ownerId !== me.userId) this.friendDressed(visit.ownerId, visit.look)
     if (visit.state === 'closed') {
       this.releaseRoom(visit.id)
       await this.schedule()
@@ -414,6 +415,14 @@ export class Home extends DurableObject<Env> {
     if (!me) return
     this.ctx.storage.kv.put('me', { ...me, look })
     this.changed()
+    // Whoever does not hear of it sees it when the mascot comes to visit.
+    this.ctx.waitUntil(Promise.allSettled(this.friends().map(({ userId }) => homeOf(this.env, userId).friendDressed(me.userId, look))))
+  }
+
+  /** The mascot of a friend looks different now. */
+  friendDressed(peerId: string, look: Look | null) {
+    const friend = this.friend(peerId)
+    if (friend && JSON.stringify(friend.look) !== JSON.stringify(look)) this.saveFriend({ ...friend, look })
   }
 
   /** The mascot has changed a little. */
