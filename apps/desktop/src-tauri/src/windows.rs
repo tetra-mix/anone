@@ -16,6 +16,7 @@ use crate::{
 
 const BUBBLE_WIDTH: f64 = 300.0;
 const BUBBLE_HEIGHT: f64 = 320.0;
+const MENU_HEIGHT: f64 = 520.0;
 const GAP: f64 = 8.0;
 
 /// The home, or as long as nobody lives here the window where the person makes their mascot.
@@ -155,6 +156,9 @@ pub fn open_bubble(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
     *app.state::<App>().chat_with.lock().unwrap() = Some(mascot);
     // There is room for one. The other comes back after this.
     close_gift(app)?;
+    if let Some(menu) = app.get_webview_window("menu") {
+        menu.destroy()?;
+    }
     stage::heed(app, Some(mascot));
     stage::set_writing(app, true);
     if let Some(engine) = app.state::<App>().engine() {
@@ -165,7 +169,60 @@ pub fn open_bubble(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
         place_bubble(app);
         return window.set_focus();
     }
-    let window = WebviewWindowBuilder::new(app, "bubble", WebviewUrl::default())
+    beside_mascot(app, "bubble", place_bubble)
+}
+
+/// What there is to do with a mascot, or with what it has left here. Asking for it once more puts it away.
+pub fn open_menu(app: &AppHandle, mascot: Option<Uuid>) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("menu") {
+        return window.close();
+    }
+    *app.state::<App>().menu_of.lock().unwrap() = mascot;
+    if let Some(bubble) = app.get_webview_window("bubble") {
+        bubble.destroy()?;
+    }
+    close_gift(app)?;
+    stage::heed(app, mascot);
+    // It stays where it is meanwhile.
+    stage::set_writing(app, true);
+    beside_mascot(app, "menu", place_menu)
+}
+
+/// A window beside a mascot, which has the keyboard, and goes as soon as the person turns to something else.
+fn beside_mascot(app: &AppHandle, label: &'static str, place: fn(&AppHandle)) -> tauri::Result<()> {
+    let window = frameless(app, label).build()?;
+    let handle = app.clone();
+    let known = Mutex::new(PhysicalSize::default());
+    window.on_window_event(move |event| match event {
+        // What they wrote is kept.
+        WindowEvent::Focused(false) => {
+            if let Some(window) = handle.get_webview_window(label) {
+                let _ = window.close();
+            }
+        }
+        // Its place depends on its size, which the system changes a little later.
+        // GTK reports a size again and again, also after a move.
+        WindowEvent::Resized(size) => {
+            if std::mem::replace(&mut *known.lock().unwrap(), *size) != *size {
+                place(&handle);
+            }
+        }
+        // One may have taken the place of the other.
+        WindowEvent::Destroyed => {
+            let other = if label == "menu" { "bubble" } else { "menu" };
+            if handle.get_webview_window(other).is_none() {
+                stage::heed(&handle, None);
+                stage::set_writing(&handle, false);
+            }
+        }
+        _ => {}
+    });
+    Ok(())
+}
+
+/// Not to be seen before something is in it. See `fit_bubble`.
+fn frameless<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::default())
         .title("anone")
         .inner_size(BUBBLE_WIDTH, 60.0)
         .resizable(false)
@@ -175,30 +232,6 @@ pub fn open_bubble(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false)
-        .build()?;
-    let handle = app.clone();
-    let known = Mutex::new(PhysicalSize::default());
-    window.on_window_event(move |event| match event {
-        // The person has turned to something else. What they wrote is kept.
-        WindowEvent::Focused(false) => {
-            if let Some(window) = handle.get_webview_window("bubble") {
-                let _ = window.close();
-            }
-        }
-        // Its place depends on its size, which the system changes a little later.
-        // GTK reports a size again and again, also after a move.
-        WindowEvent::Resized(size) => {
-            if std::mem::replace(&mut *known.lock().unwrap(), *size) != *size {
-                place_bubble(&handle);
-            }
-        }
-        WindowEvent::Destroyed => {
-            stage::heed(&handle, None);
-            stage::set_writing(&handle, false);
-        }
-        _ => {}
-    });
-    Ok(())
 }
 
 /// The same in the window of the home, where the page knows who is where.
@@ -231,18 +264,18 @@ fn around_indoors(app: &AppHandle) -> Option<(Around, Feet)> {
     Some((Around { window, area, units }, Feet { left: 0.0, right: 2.0 * HALF, center: HALF }))
 }
 
-/// Fits the bubble, or the one with something new, around what is in it, and shows it.
+/// Fits one of the windows beside the mascots around what is in it, and shows it.
 pub fn fit_bubble(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
     let app = window.app_handle();
-    let height = height.clamp(40.0, BUBBLE_HEIGHT);
+    let height = height.clamp(40.0, if window.label() == "menu" { MENU_HEIGHT } else { BUBBLE_HEIGHT });
     app.state::<App>().heights.lock().unwrap().insert(window.label().into(), height);
     // GTK does not let a window that cannot be resized shrink by itself.
     window.set_size(LogicalSize::new(BUBBLE_WIDTH, height))?;
-    let takes_keys = window.label() == "bubble";
-    if takes_keys {
-        place_bubble(app)
-    } else {
-        place_gift(app)
+    let takes_keys = window.label() != "gift";
+    match window.label() {
+        "menu" => place_menu(app),
+        "gift" => place_gift(app),
+        _ => place_bubble(app),
     }
     if !window.is_visible()? {
         window.show()?;
@@ -261,20 +294,11 @@ pub fn open_gift(app: &AppHandle) -> tauri::Result<()> {
     if app.get_webview_window("gift").is_some() {
         return Ok(());
     }
-    WebviewWindowBuilder::new(app, "gift", WebviewUrl::default())
-        .title("anone")
-        .inner_size(BUBBLE_WIDTH, 60.0)
-        .resizable(false)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
+    frameless(app, "gift")
         .focused(false)
         .focusable(false)
         // On macOS the first click would only wake the window up.
         .accept_first_mouse(true)
-        .visible(false)
         .build()?;
     Ok(())
 }
@@ -313,6 +337,13 @@ pub fn place_bubble(app: &AppHandle) {
     let beside_whom = around_indoors(app).or_else(|| Some((stage::around(app)?, stage::feet(app, mascot))));
     if let Some((around, feet)) = beside_whom {
         place(app, "bubble", around, feet);
+    }
+}
+
+pub fn place_menu(app: &AppHandle) {
+    if let Some(around) = stage::around(app) {
+        let mascot = *app.state::<App>().menu_of.lock().unwrap();
+        place(app, "menu", around, stage::feet(app, mascot));
     }
 }
 

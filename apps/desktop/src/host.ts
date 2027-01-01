@@ -169,6 +169,22 @@ export interface Manner {
   chosen: boolean
 }
 
+/** What is in the menu beside a mascot, next to the snapshot. See menu.rs. */
+export interface Menu {
+  /** null: it is the menu of the cushion. */
+  mascot: string | null
+  roams: 'never' | 'sometimes' | 'often'
+  /** null: there is no way to look at windows here. */
+  watches: boolean | null
+  /** null: it may talk. */
+  quiet: 'hour' | 'today' | null
+}
+
+/** What menu.rs knows to do. */
+export type Choice =
+  | 'talk_to_own' | 'talk_to_guest' | 'home' | 'diary' | 'call' | 'dismiss' | 'rest' | 'watch' | 'hide' | 'quit'
+  | `roams_${Menu['roams']}` | 'quiet_hour' | 'quiet_today' | 'may_talk'
+
 /** Which windows the own mascot may look at. See watch.rs. */
 export interface Watching {
   /** Not on every system. */
@@ -221,6 +237,8 @@ export const host = {
   takeTry: () => invoke<string | null>('take_try'),
   hasSeenThing: (id: string) => invoke<void>('has_seen_thing', { id }),
   chatWith: () => invoke<string | null>('chat_with'),
+  menu: () => invoke<Menu>('menu'),
+  choose: (id: Choice) => invoke<void>('choose', { id }),
   close: () => invoke<void>('close_window'),
   dressNewborn: (look: Look) => invoke<void>('dress_newborn', { look }),
   callNewborn: (name: string) => invoke<void>('call_newborn', { name }),

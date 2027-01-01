@@ -7,8 +7,9 @@ import { GiftBubble } from '../src/GiftView.tsx'
 import { History } from '../src/HistoryView.tsx'
 import { FriendCard, House, Tells, Rejected, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
 import { useInvite } from '../src/friends.tsx'
-import type { Snapshot, Wardrobe } from '../src/host.ts'
+import type { Menu, Snapshot, Wardrobe } from '../src/host.ts'
 import { Manners } from '../src/Manners.tsx'
+import { MenuBubble } from '../src/MenuView.tsx'
 import type { Scene } from '../src/setup/director.ts'
 import { Setup } from '../src/setup/SetupView.tsx'
 import { Button, Card, Field, Name, Page, Problem } from '../src/ui.tsx'
@@ -54,6 +55,7 @@ const SECTIONS = {
   colors: '色',
   desktop: '机の上',
   birth: 'はじめての日',
+  menu: '右クリックのメニュー',
   write: '話しかける',
   history: '前の話',
   diary: '日記',
@@ -98,6 +100,15 @@ function Gallery() {
               <Setup snapshot={{ ...snapshot, newborn: scene(start.scene) }} wardrobe={wardrobe as Wardrobe} start={start} />
             </Window>
           ))}
+        </Grid>
+      </Section>
+
+      <Section id="menu">
+        <Grid>
+          <Choices wall={wall} title="自分の子" snapshot={{ ...snapshot, state: { ...state, visits: [] } }} mascot={state.me.mascotId} />
+          <Choices wall={wall} title="遊びに来ている友達の子" snapshot={visited} mascot={aki.mascotId} />
+          <Choices wall={wall} title="おでかけ中。座布団を右クリックしたとき" snapshot={snapshot} mascot={null} />
+          <Choices wall={wall} title="まだ友達がいない" snapshot={{ ...snapshot, alone: true, state: { ...state, visits: [], friends: [] } }} mascot={state.me.mascotId} />
         </Grid>
       </Section>
 
@@ -352,6 +363,16 @@ const Writing = ({ title, wall, snapshot, mascotId, side }: WritingProps) => (
   <Part title={title}>
     <div className="rounded-xl p-6 outline outline-ink/12" style={{ background: WALLS[wall] }}>
       <Bubble snapshot={snapshot} mascotId={mascotId} tail={{ side, at: 130 }} />
+    </div>
+  </Part>
+)
+
+const Choices = ({ title, wall, snapshot, mascot }: { title: string; wall: Wall; snapshot: Snapshot; mascot: Menu['mascot'] }) => (
+  <Part title={title}>
+    <div className="rounded-xl p-6 outline outline-ink/12" style={{ background: WALLS[wall] }}>
+      <div className="w-[300px]">
+        <MenuBubble snapshot={snapshot} menu={{ mascot, roams: 'sometimes', watches: true, quiet: null }} tail={{ side: 'right', at: 0 }} />
+      </div>
     </div>
   </Part>
 )

@@ -300,6 +300,11 @@ pub fn is_on(app: &AppHandle) -> bool {
     app.state::<Watch>().permits.is_on()
 }
 
+/// Whether there is a way to look at windows on this system.
+pub fn is_possible(app: &AppHandle) -> bool {
+    app.state::<Watch>().lock().ask.is_some()
+}
+
 pub fn set_on(app: &AppHandle, on: bool) {
     app.state::<Watch>().permits.set_on(on);
     if !on {

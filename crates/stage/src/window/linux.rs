@@ -3,7 +3,6 @@
 
 use crate::{Event, Frame, SIZE, WINDOW, input::Input, overlay::Overlay};
 use gtk::{cairo, gdk, glib, prelude::*};
-use muda::{ContextMenu, Menu};
 use std::{cell::RefCell, rc::Rc, time::Instant};
 #[cfg(feature = "ambit")]
 use {
@@ -157,10 +156,6 @@ impl Window {
     /// The system knows from the shape which clicks to let through.
     pub fn follow_pointer(&self) -> bool {
         false
-    }
-
-    pub fn show_menu(&self, menu: &Menu) {
-        menu.show_context_menu_for_gtk_window(&self.0.window, None);
     }
 }
 
