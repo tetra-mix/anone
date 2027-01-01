@@ -4,7 +4,7 @@
 
 ## 出すたびに
 
-1. `tauri.conf.json` と `Cargo.toml` の `version` を上げる。依存が変わっていたら `node scripts/licenses.mjs` でライセンスの一覧を作り直す。
+1. `tauri.conf.json` と `Cargo.toml` の `version` を上げる。依存が変わっていたら `node scripts/licenses.mjs` でライセンスの一覧を作り直す。原文の無いものがあれば止まるので、`scripts/licenses` に足す。
 2. サーバーも変わるときは、[先に出す](server.md)。
 3. Mac と Windows のアプリを、それぞれ固める。`pnpm ambit` を先に済ませておく。
 
