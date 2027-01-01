@@ -6,6 +6,7 @@ mod diary;
 mod head;
 mod log;
 mod menu;
+mod network;
 mod newborn;
 mod stage;
 #[cfg(feature = "ambit")]
@@ -82,6 +83,8 @@ pub struct Snapshot {
     drawn_simply: bool,
     /// Whatever the own mascot hears and says stays on this PC.
     own_head: bool,
+    /// Friends do not learn the address of this PC.
+    relay_only: bool,
     newborn: Option<newborn::Newborn>,
     #[serde(flatten)]
     view: View,
@@ -117,6 +120,7 @@ impl App {
                 saved: session.saved,
                 alone: session.alone,
                 own_head: session.head.is_some(),
+                relay_only: session.engine.api().uses_relay_only(),
                 drawn_simply,
                 view: session.engine.view().borrow().clone(),
                 ..Snapshot::default()
@@ -184,6 +188,7 @@ impl App {
     fn begin_with(&self, handle: &AppHandle, api: Api, mascot: Uuid, kind: Kind) {
         let Kind { has_own_head, saved, alone } = kind;
         windows::set_in_dock(handle, false);
+        api.use_relay_only(network::relay_only(handle));
         let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
         *self.session.lock().unwrap() = Some(Session { mascot, head: None, engine: engine.clone(), saved, alone });

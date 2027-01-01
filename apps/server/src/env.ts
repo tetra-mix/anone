@@ -14,14 +14,13 @@ export interface Env {
   OPENAI_API_KEY?: string
   /** What helps two PCs to find each other, separated by spaces. A STUN server only tells a PC its own address. */
   STUN?: string
+  /** A TURN key of Cloudflare. With it, two PCs that find no direct way get a relay. What goes through it is encrypted. */
+  TURN_KEY_ID?: string
+  TURN_KEY_SECRET?: string
+  /** Only for trying it out: who else hands out the credentials. */
+  TURN_API?: string
   /** How often one address may try a code. */
   CODE_TRIES: RateLimit
-}
-
-const STUN = 'stun:stun.cloudflare.com:3478'
-export function iceOf(env: Env) {
-  const urls = (env.STUN ?? STUN).split(' ').filter((url) => url)
-  return urls.length ? [{ urls }] : []
 }
 
 export const homeOf = (env: Env, userId: string) => env.HOMES.get(env.HOMES.idFromName(userId))

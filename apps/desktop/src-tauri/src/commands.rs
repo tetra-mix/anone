@@ -1,10 +1,12 @@
 use anone_core::{Engine, Error, types::*};
 use anone_mind::{EventId, Store};
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, diary, diary::Diary, menu, newborn, stage, wardrobe::Wardrobe, watch, windows, words};
+use crate::{
+    App, Snapshot, diary, diary::Diary, menu, network, newborn, stage, wardrobe::Wardrobe, watch, windows, words,
+};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -45,6 +47,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         stop_offer,
         remove_offer,
         set_shares,
+        set_relay_only,
         watching,
         set_watching,
         allow_app,
@@ -210,6 +213,16 @@ async fn asks_to_share(handle: AppHandle) -> Answer<bool> {
 #[tauri::command]
 async fn set_shares(handle: AppHandle, on: bool) -> Answer {
     write(&handle, |store| store.set_shares(on))
+}
+
+/// Whether friends are only ever reached by way of a relay, and do not learn the address of this PC.
+#[tauri::command]
+async fn set_relay_only(handle: AppHandle, app: State<'_, App>, on: bool) -> Answer {
+    let engine = engine(&app)?;
+    network::save(&handle, on)?;
+    engine.api().use_relay_only(on);
+    let _ = handle.emit("snapshot", app.snapshot());
+    Ok(())
 }
 
 #[tauri::command]

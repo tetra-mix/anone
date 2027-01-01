@@ -2,7 +2,7 @@
 //! in the window is not read here, and nobody may read it before [`Stage::shows_look`] says that the signs are there.
 
 use super::*;
-use crate::{glow::Glow, marks::Sign, theme::Theme};
+use crate::{glow::Glow, marks::Sign, overlay::Bubble, theme::Theme};
 
 /// It may not get there. Then it says so from where it is.
 const GOES: Duration = Duration::from_secs(15);
@@ -93,7 +93,8 @@ impl Stage {
         let signs = self.watch.as_ref()?.signs.as_ref()?;
         let place = anone_core::Place::Own;
         let mark = Mark { place, sign: Sign::Lens, frame: Sign::Lens.frame(signs.since.elapsed()), shift: (0, 0) };
-        Some((mark, Words { place, text: ASKS.into(), to_person: true }))
+        let bubble = Bubble { text: ASKS.into(), is_small: false };
+        Some((mark, Words { place, bubble, to_person: true }))
     }
 
     #[cfg(feature = "ambit")]

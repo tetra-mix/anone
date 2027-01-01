@@ -8,5 +8,5 @@ mod session;
 
 pub use keep::{Ask, News, Over, keep};
 pub use link::Link;
-pub use rtc::{Dial, Ice, answer, offer};
+pub use rtc::{Dial, Ice, Ways, answer, offer};
 pub use session::{ANSWER, Call, Cut, Got, LONGEST_PERSON, LONGEST_SAY, Session, Side, TURN, Tell, Untold};
