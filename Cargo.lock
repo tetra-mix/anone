@@ -129,6 +129,7 @@ dependencies = [
  "anone-core",
  "anone-head",
  "anone-mind",
+ "anone-sense",
  "anone-stage",
  "anone-voice",
  "chrono",
@@ -141,6 +142,7 @@ dependencies = [
  "tauri-build",
  "tokio",
  "uuid",
+ "x11rb",
 ]
 
 [[package]]

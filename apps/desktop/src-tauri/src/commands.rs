@@ -4,7 +4,9 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, diary, diary::Diary, menu, network, newborn, stage, wardrobe::Wardrobe, windows, words};
+use crate::{
+    App, Snapshot, diary, diary::Diary, menu, network, newborn, stage, wardrobe::Wardrobe, watch, windows, words,
+};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -46,6 +48,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_offer,
         set_shares,
         set_relay_only,
+        watching,
+        set_watching,
+        allow_app,
         cross_out,
         correct,
         forget,
@@ -177,6 +182,22 @@ async fn stop_offer(handle: AppHandle) {
 #[tauri::command]
 async fn remove_offer(handle: AppHandle) -> Answer {
     if words::remove(&handle).await { Ok(()) } else { Err("INTERNAL".into()) }
+}
+
+/// Which windows it may look at.
+#[tauri::command]
+async fn watching(handle: AppHandle) -> watch::Shown {
+    watch::shown(&handle).await
+}
+
+#[tauri::command]
+async fn set_watching(handle: AppHandle, on: bool) {
+    watch::set_on(&handle, on);
+}
+
+#[tauri::command]
+async fn allow_app(handle: AppHandle, id: String, name: String, allowed: bool) -> Answer {
+    watch::allow(&handle, anone_sense::App { id, name }, allowed).map_err(|_| "INVALID".into())
 }
 
 /// Whether nobody has said yet if friends may be told.

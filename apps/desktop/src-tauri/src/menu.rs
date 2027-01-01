@@ -8,7 +8,7 @@ use tauri::{
     tray::TrayIconBuilder,
 };
 
-use crate::{App, commands, log, quit, stage, windows};
+use crate::{App, commands, log, quit, stage, watch, windows};
 
 const HOME: &str = "家を開く";
 const DIARY: &str = "日記を読む";
@@ -18,6 +18,7 @@ const CALL: &str = "そろそろ帰っておいで";
 const DISMISS: &str = "お客さんを帰してあげる";
 const REST: &str = "今日はおやすみ（誰も来ない）";
 const PUT_AWAY: &str = "画面から隠す";
+const WATCH: &str = "許した窓を見る";
 const ROAMS: &str = "動きまわる";
 const HOW_OFTEN: [(&str, &str, Roams); 3] = [
     ("roams_never", "じっとしている", Roams::Never),
@@ -34,6 +35,7 @@ struct Items {
     dismiss: MenuItem<Wry>,
     rest: CheckMenuItem<Wry>,
     put_away: CheckMenuItem<Wry>,
+    watch: CheckMenuItem<Wry>,
     roams: Vec<CheckMenuItem<Wry>>,
 }
 
@@ -47,6 +49,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let dismiss = MenuItem::with_id(app, "dismiss", DISMISS, false, None::<&str>)?;
     let rest = CheckMenuItem::with_id(app, "rest", REST, false, false, None::<&str>)?;
     let put_away = CheckMenuItem::with_id(app, "put_away", PUT_AWAY, true, false, None::<&str>)?;
+    let watch = CheckMenuItem::with_id(app, "watch", WATCH, true, false, None::<&str>)?;
     let roams = HOW_OFTEN
         .iter()
         .map(|(id, text, _)| CheckMenuItem::with_id(app, *id, text, true, false, None::<&str>))
@@ -66,6 +69,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &dismiss,
             &rest,
             &how_often,
+            &watch,
             &put_away,
             &line,
             &quit_item,
@@ -93,6 +97,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             let _ = app.state::<Items>().put_away.set_checked(true);
             stage::put_away(app, true);
         }
+        "watch" => {
+            watch::set_on(app, !watch::is_on(app));
+            // To switch it on is of no use before something is allowed.
+            if watch::is_on(app) {
+                let _ = windows::open_home(app);
+            }
+        }
         "quit" => quit(app),
         id => {
             if let Some((_, _, roams)) = HOW_OFTEN.iter().find(|(known, _, _)| *known == id) {
@@ -110,7 +121,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = tray.build(app) {
         log::note(&format!("there is no tray: {error}"));
     }
-    app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, roams });
+    app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, watch, roams });
     Ok(())
 }
 
@@ -133,6 +144,10 @@ pub fn check_roams(app: &AppHandle) {
     }
 }
 
+pub fn check_watch(app: &AppHandle, on: bool) {
+    let _ = app.state::<Items>().watch.set_checked(on);
+}
+
 fn talk(app: &AppHandle, place: Place) {
     if let Some(mascot) = stage::mascot_at(app, place) {
         let _ = windows::open_bubble(app, mascot);
@@ -149,13 +164,14 @@ pub fn show(app: &AppHandle) {
     for item in &roams {
         let _ = how_often.append(item);
     }
-    let entries: [&dyn IsMenuItem; 9] = [
+    let entries: [&dyn IsMenuItem; 10] = [
         &item("home", HOME, true),
         &item("diary", DIARY, true),
         &item("call", CALL, items.call.is_enabled().unwrap_or(false)),
         &item("dismiss", DISMISS, items.dismiss.is_enabled().unwrap_or(false)),
         &muda::CheckMenuItem::with_id("rest", REST, items.rest.is_enabled().unwrap_or(false), rests_now(app), None),
         &how_often,
+        &muda::CheckMenuItem::with_id("watch", WATCH, true, watch::is_on(app), None),
         &item("hide", PUT_AWAY, true),
         &muda::PredefinedMenuItem::separator(),
         &item("quit", QUIT, true),

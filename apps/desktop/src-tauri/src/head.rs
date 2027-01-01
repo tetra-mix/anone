@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use crate::{diary, log, stage, words};
+use crate::{diary, log, stage, watch, words};
 
 struct Here(AppHandle);
 
@@ -35,6 +35,14 @@ impl Home for Here {
 
     fn changed(&self) {
         diary::changed(&self.0);
+    }
+
+    fn can_observe(&self) -> bool {
+        watch::is_curious(&self.0)
+    }
+
+    fn observe(&self) -> bool {
+        watch::begin(&self.0)
     }
 }
 

@@ -138,8 +138,9 @@ impl Painter {
         if let Some(cushion) = &scene.cushion {
             sheet.cushion(cushion, asked);
         }
-        // What is said tells more than a sign, and is in the same place.
-        for mark in marks.iter().filter(|mark| words.is_none_or(|words| words.place != mark.place)) {
+        // What is said tells more than a sign, and is in the same place. Only the lens is always to be seen.
+        let is_shown = |mark: &&Mark| mark.sign == Sign::Lens || words.is_none_or(|words| words.place != mark.place);
+        for mark in marks.iter().filter(is_shown) {
             sheet.mark(mark, is_high);
         }
         // Last, so that it is above a mascot that it reaches.
