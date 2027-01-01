@@ -113,8 +113,9 @@ export function LeaveServer({ name }: { name: string }) {
   )
 }
 
-type Of = 'software' | 'models' | 'zen-maru-gothic'
+type Of = 'anone' | 'software' | 'models' | 'zen-maru-gothic'
 const TEXTS: { id: Of; name: string }[] = [
+  { id: 'anone', name: 'anone' },
   { id: 'software', name: 'ソフトウェア' },
   { id: 'models', name: 'モデル' },
   { id: 'zen-maru-gothic', name: '文字' },
@@ -122,7 +123,7 @@ const TEXTS: { id: Of; name: string }[] = [
 
 /** They come with the app, in public/licenses. */
 export function Licenses({ close }: { close: () => void }) {
-  const [of, setOf] = useState<Of>('software')
+  const [of, setOf] = useState<Of>('anone')
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true

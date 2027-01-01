@@ -1,5 +1,10 @@
 The software that anone is built with, and its licenses.
 
+All of it is used as its authors published it. The source of each Rust crate, also of those under the Mozilla Public License 2.0, is at
+https://crates.io/crates/NAME/VERSION
+
+--------------------------------------------------------------------------------
+
 @tauri-apps/api 2.13.0  (Apache-2.0 OR MIT)  https://github.com/tauri-apps/tauri.git
 fdeflate 0.3.7  (MIT OR Apache-2.0)  https://github.com/image-rs/fdeflate
 fearless_simd 1.4.0  (Apache-2.0 OR MIT)  https://github.com/linebender/fearless_simd
@@ -510,6 +515,7 @@ pastey 0.2.4  (MIT OR Apache-2.0)  https://github.com/as1100k/pastey
 pin-project-lite 0.2.19  (Apache-2.0 OR MIT)  https://github.com/taiki-e/pin-project-lite
 proc-macro2 1.0.107  (MIT OR Apache-2.0)  https://github.com/dtolnay/proc-macro2
 quote 1.0.47  (MIT OR Apache-2.0)  https://github.com/dtolnay/quote
+rkyv_derive 0.8.18  (MIT)  https://github.com/rkyv/rkyv
 rustc-hash 1.1.0  (Apache-2.0/MIT)  https://github.com/rust-lang-nursery/rustc-hash
 rustc-hash 2.1.5  (Apache-2.0 OR MIT)  https://github.com/rust-lang/rustc-hash
 rustix 1.1.7  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/rustix
@@ -983,6 +989,7 @@ For more information, please refer to <http://unlicense.org/>
 --------------------------------------------------------------------------------
 
 alloc-no-stdlib 3.0.0  (BSD-3-Clause)  https://github.com/dropbox/rust-alloc-no-stdlib
+alloc-stdlib 0.3.0  (BSD-3-Clause)  https://github.com/dropbox/rust-alloc-no-stdlib
 brotli 9.1.6  (BSD-3-Clause AND MIT)  https://github.com/dropbox/rust-brotli
 brotli-decompressor 6.4.2  (BSD-3-Clause/MIT)  https://github.com/dropbox/rust-brotli-decompressor
 
@@ -1566,6 +1573,7 @@ regex 1.13.2  (MIT OR Apache-2.0)  https://github.com/rust-lang/regex
 regex-automata 0.4.19  (MIT OR Apache-2.0)  https://github.com/rust-lang/regex
 regex-syntax 0.8.12  (MIT OR Apache-2.0)  https://github.com/rust-lang/regex
 renderdoc-sys 1.1.0  (MIT OR Apache-2.0)  https://github.com/ebkalderon/renderdoc-rs
+ring 0.17.14  (Apache-2.0 AND ISC)  https://github.com/briansmith/ring
 roxmltree 0.21.3  (MIT OR Apache-2.0)  https://github.com/RazrFalcon/roxmltree
 rtc 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
 rustc-hash 1.1.0  (Apache-2.0/MIT)  https://github.com/rust-lang-nursery/rustc-hash
@@ -1951,6 +1959,7 @@ asn1-rs 0.6.2  (MIT OR Apache-2.0)  https://github.com/rusticata/asn1-rs.git
 asn1-rs 0.7.2  (MIT OR Apache-2.0)  https://github.com/rusticata/asn1-rs.git
 asn1-rs-derive 0.5.1  (MIT OR Apache-2.0)  https://github.com/rusticata/asn1-rs.git
 asn1-rs-derive 0.6.0  (MIT OR Apache-2.0)  https://github.com/rusticata/asn1-rs.git
+asn1-rs-impl 0.2.0  (MIT/Apache-2.0)  https://github.com/rusticata/asn1-rs.git
 der-parser 10.0.0  (MIT OR Apache-2.0)  https://github.com/rusticata/der-parser.git
 der-parser 9.0.0  (MIT/Apache-2.0)  https://github.com/rusticata/der-parser.git
 oid-registry 0.7.1  (MIT OR Apache-2.0)  https://github.com/rusticata/oid-registry.git
@@ -2786,6 +2795,33 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 --------------------------------------------------------------------------------
 
+aws-lc-sys 0.48.0  (ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0))  https://github.com/aws/aws-lc-rs
+
+The MIT License (MIT)
+
+Copyright (c) 2015-2020 the fiat-crypto authors (see
+https://github.com/mit-plv/fiat-crypto/blob/master/AUTHORS).
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
 base16ct 0.2.0  (Apache-2.0 OR MIT)  https://github.com/RustCrypto/formats/tree/master/base16ct
 
 Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com)
@@ -3217,6 +3253,59 @@ DEALINGS IN THE SOFTWARE.
 block-buffer 0.12.3  (MIT OR Apache-2.0)  https://github.com/RustCrypto/utils
 
 Copyright (c) 2018-2025 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+block2 0.6.2  (MIT)  https://github.com/madsmtm/objc2
+dispatch2 0.3.1  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2 0.6.5  (MIT)  https://github.com/madsmtm/objc2
+objc2-app-kit 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-application-services 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-cloud-kit 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-audio 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-audio-types 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-data 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-foundation 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-graphics 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-image 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-services 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-text 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-core-video 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-encode 4.1.0  (MIT)  https://github.com/madsmtm/objc2
+objc2-exception-helper 0.1.1  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-foundation 0.3.2  (MIT)  https://github.com/madsmtm/objc2
+objc2-io-surface 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-metal 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-osa-kit 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-quartz-core 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-security 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+objc2-web-kit 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
+
+Copyright 2026 Mads Marquart
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -3895,6 +3984,7 @@ rustls-platform-verifier 0.7.1  (MIT OR Apache-2.0)  https://github.com/rustls/r
 serialize-to-javascript 0.1.2  (MIT OR Apache-2.0)  https://github.com/chippers/serialize-to-javascript
 serialize-to-javascript-impl 0.1.2  (MIT OR Apache-2.0)  https://github.com/chippers/serialize-to-javascript
 siphasher 1.0.6  (MIT OR Apache-2.0)  https://github.com/jedisct1/rust-siphash
+spirv 0.4.0+sdk-1.4.341.0  (Apache-2.0)  https://github.com/gfx-rs/rspirv
 static_assertions 1.1.0  (MIT OR Apache-2.0)  https://github.com/nvzqz/static-assertions-rs
 substring 1.4.5  (MIT OR Apache-2.0)  https://github.com/Anders429/substring
 tinyvec 1.13.3  (Zlib OR Apache-2.0 OR MIT)  https://github.com/Lokathor/tinyvec
@@ -4919,6 +5009,32 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 
+crc-catalog 2.5.0  (MIT OR Apache-2.0)  https://github.com/akhilles/crc-catalog.git
+
+MIT License
+
+Copyright (c) 2019 Akhil Velagapudi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
 crc32c 0.6.9  (MIT OR Apache-2.0)  https://github.com/zowens/crc32c
 
 The MIT License (MIT)
@@ -5914,6 +6030,7 @@ DEALINGS IN THE SOFTWARE.
 cssparser 0.38.0  (MPL-2.0)  https://github.com/servo/rust-cssparser
 cssparser-macros 0.7.1  (MPL-2.0)  https://github.com/servo/rust-cssparser
 dtoa-short 0.3.5  (MPL-2.0)  https://github.com/upsuper/dtoa-short
+selectors 0.41.0  (MPL-2.0)  https://github.com/servo/stylo
 
 Mozilla Public License Version 2.0
 ==================================
@@ -11578,9 +11695,68 @@ THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 
+libsqlite3-sys 0.35.0  (MIT)  https://github.com/rusqlite/rusqlite
+
+Copyright (c) 2008-2020 Zetetic LLC
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of the ZETETIC LLC nor the
+      names of its contributors may be used to endorse or promote products
+      derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY ZETETIC LLC ''AS IS'' AND ANY
+EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL ZETETIC LLC BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+
 litrs 1.1.0  (MIT OR Apache-2.0)  https://github.com/LukasKalbertodt/litrs
 
 Copyright (c) 2020 Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+llama-cpp-2 0.1.161  (MIT OR Apache-2.0)  https://github.com/utilityai/llama-cpp-rs
+
+Copyright (c) Dial AI
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -11631,6 +11807,95 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+llama-cpp-sys-2 0.1.161  (MIT OR Apache-2.0)  https://github.com/utilityai/llama-cpp-rs
+
+The MIT License (MIT)
+
+Copyright (c) 2017 yhirose
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+llama-cpp-sys-2 0.1.161  (MIT OR Apache-2.0)  https://github.com/utilityai/llama-cpp-rs
+
+MIT License
+
+Copyright (c) 2021 William Casarin <jb55@jb55.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+llama-cpp-sys-2 0.1.161  (MIT OR Apache-2.0)  https://github.com/utilityai/llama-cpp-rs
+
+2010-06-11 : Igor Pavlov : Public domain
+
+--------------------------------------------------------------------------------
+
+llama-cpp-sys-2 0.1.161  (MIT OR Apache-2.0)  https://github.com/utilityai/llama-cpp-rs
+
+xxHash Library
+Copyright (c) 2012-2021 Yann Collet
+All rights reserved.
+
+BSD 2-Clause License (https://www.opensource.org/licenses/bsd-license.php)
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice, this
+  list of conditions and the following disclaimer in the documentation and/or
+  other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 
@@ -13993,6 +14258,32 @@ DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 
+profiling 1.0.18  (MIT OR Apache-2.0)  https://github.com/aclysma/profiling
+
+MIT License
+
+Copyright (c) 2020 Philip Degarmo and other contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
 ptr_meta 0.3.2  (MIT)  https://github.com/rkyv/ptr_meta
 ptr_meta_derive 0.3.2  (MIT)  https://github.com/rkyv/ptr_meta
 rend 0.5.4  (MIT)  https://github.com/djkoloski/rend
@@ -14931,6 +15222,68 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 
+regex-syntax 0.8.12  (MIT OR Apache-2.0)  https://github.com/rust-lang/regex
+
+UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
+
+Unicode Data Files include all data files under the directories
+http://www.unicode.org/Public/, http://www.unicode.org/reports/,
+http://www.unicode.org/cldr/data/, http://source.icu-project.org/repos/icu/, and
+http://www.unicode.org/utility/trac/browser/.
+
+Unicode Data Files do not include PDF online code charts under the
+directory http://www.unicode.org/Public/.
+
+Software includes any source code published in the Unicode Standard
+or under the directories
+http://www.unicode.org/Public/, http://www.unicode.org/reports/,
+http://www.unicode.org/cldr/data/, http://source.icu-project.org/repos/icu/, and
+http://www.unicode.org/utility/trac/browser/.
+
+NOTICE TO USER: Carefully read the following legal agreement.
+BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING UNICODE INC.'S
+DATA FILES ("DATA FILES"), AND/OR SOFTWARE ("SOFTWARE"),
+YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT.
+IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE
+THE DATA FILES OR SOFTWARE.
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2018 Unicode, Inc. All rights reserved.
+Distributed under the Terms of Use in http://www.unicode.org/copyright.html.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Unicode data files and any associated documentation
+(the "Data Files") or Unicode software and any associated documentation
+(the "Software") to deal in the Data Files or Software
+without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, and/or sell copies of
+the Data Files or Software, and to permit persons to whom the Data Files
+or Software are furnished to do so, provided that either
+(a) this copyright and permission notice appear with all copies
+of the Data Files or Software, or
+(b) this copyright and permission notice appear in associated
+Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT OF THIRD PARTY RIGHTS.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
+NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
+DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THE DATA FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder
+shall not be used in advertising or otherwise to promote the sale,
+use or other dealings in these Data Files or Software without prior
+written authorization of the copyright holder.
+
+--------------------------------------------------------------------------------
+
 renderdoc-sys 1.1.0  (MIT OR Apache-2.0)  https://github.com/ebkalderon/renderdoc-rs
 
 Copyright (c) 2022 Eyal Kalderon
@@ -15556,6 +15909,54 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 --------------------------------------------------------------------------------
 
+ring 0.17.14  (Apache-2.0 AND ISC)  https://github.com/briansmith/ring
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHOR OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+ring 0.17.14  (Apache-2.0 AND ISC)  https://github.com/briansmith/ring
+
+The Apache License, Version 2.0 (Apache-2.0)
+
+Copyright 2015-2020 the fiat-crypto authors (see the AUTHORS file)
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+--------------------------------------------------------------------------------
+
 roxmltree 0.21.3  (MIT OR Apache-2.0)  https://github.com/RazrFalcon/roxmltree
 
 The MIT License (MIT)
@@ -15583,6 +15984,21 @@ SOFTWARE.
 --------------------------------------------------------------------------------
 
 rtc 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-datachannel 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-dtls 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-ice 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-interceptor 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-interceptor-derive 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-mdns 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-media 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-rtcp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-rtp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-sctp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-sdp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-shared 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-srtp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-stun 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
+rtc-turn 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
 sansio 1.0.1  (MIT/Apache-2.0)  https://github.com/webrtc-rs/sansio
 webrtc 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/webrtc
 
@@ -17966,6 +18382,33 @@ DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 
+tracing-core 0.1.37  (MIT)  https://github.com/tokio-rs/tracing
+zip 9.10.1  (MIT)  https://github.com/zip-rs/zip2
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Mathijs van de Nes
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
 tray-icon 0.27.0  (MIT OR Apache-2.0)  https://github.com/tauri-apps/tray-icon
 
 SPDXVersion: SPDX-2.1
@@ -19074,6 +19517,34 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 
+webview2-com 0.39.1  (MIT)  https://github.com/wravery/webview2-rs
+webview2-com-macros 0.8.1  (MIT)  https://github.com/wravery/webview2-rs
+webview2-com-sys 0.39.1  (MIT)  https://github.com/wravery/webview2-rs
+
+MIT License
+
+Copyright (c) 2021 Bill Avery
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
 weezl 0.1.12  (MIT OR Apache-2.0)  https://github.com/image-rs/weezl
 
 The MIT License (MIT)
@@ -19884,32 +20355,6 @@ DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 
-zip 9.10.1  (MIT)  https://github.com/zip-rs/zip2
-
-The MIT License (MIT)
-
-Copyright (c) 2014 Mathijs van de Nes
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
---------------------------------------------------------------------------------
-
 zlib-rs 0.6.10  (Zlib)  https://github.com/trifectatechfoundation/zlib-rs
 
 (C) 2024 Trifecta Tech Foundation
@@ -19986,63 +20431,90 @@ freely, subject to the following restrictions:
 
 --------------------------------------------------------------------------------
 
-These say which license they have, and come without its text. That of each is at its page.
-The text of the MIT License is below, and that of the others is further up.
+The Rust standard library  (MIT OR Apache-2.0)  https://github.com/rust-lang/rust
 
-alloc-stdlib 0.3.0  (BSD-3-Clause)  https://github.com/dropbox/rust-alloc-no-stdlib
-asn1-rs-impl 0.2.0  (MIT/Apache-2.0)  https://github.com/rusticata/asn1-rs.git
-block2 0.6.2  (MIT)  https://github.com/madsmtm/objc2
-crc-catalog 2.5.0  (MIT OR Apache-2.0)  https://github.com/akhilles/crc-catalog.git
-dispatch2 0.3.1  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-llama-cpp-2 0.1.161  (MIT OR Apache-2.0)  https://github.com/utilityai/llama-cpp-rs
-objc2 0.6.5  (MIT)  https://github.com/madsmtm/objc2
-objc2-app-kit 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-application-services 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-cloud-kit 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-audio 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-audio-types 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-data 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-foundation 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-graphics 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-image 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-services 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-text 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-core-video 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-encode 4.1.0  (MIT)  https://github.com/madsmtm/objc2
-objc2-exception-helper 0.1.1  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-foundation 0.3.2  (MIT)  https://github.com/madsmtm/objc2
-objc2-io-surface 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-metal 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-osa-kit 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-quartz-core 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-security 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-objc2-web-kit 0.3.2  (Zlib OR Apache-2.0 OR MIT)  https://github.com/madsmtm/objc2
-profiling 1.0.18  (MIT OR Apache-2.0)  https://github.com/aclysma/profiling
-rtc-datachannel 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-dtls 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-ice 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-interceptor 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-interceptor-derive 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-mdns 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-media 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-rtcp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-rtp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-sctp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-sdp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-shared 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-srtp 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-stun 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-rtc-turn 0.20.5  (MIT/Apache-2.0)  https://github.com/webrtc-rs/rtc
-selectors 0.41.0  (MPL-2.0)  https://github.com/servo/stylo
-spirv 0.4.0+sdk-1.4.341.0  (Apache-2.0)  https://github.com/gfx-rs/rspirv
-webview2-com 0.39.1  (MIT)  https://github.com/wravery/webview2-rs
-webview2-com-macros 0.8.1  (MIT)  https://github.com/wravery/webview2-rs
-webview2-com-sys 0.39.1  (MIT)  https://github.com/wravery/webview2-rs
+Copyright (c) The Rust Project Contributors
 
-MIT License
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+--------------------------------------------------------------------------------
+
+WebView2Loader, in webview2-com-sys  (BSD-3-Clause)  https://www.nuget.org/packages/Microsoft.Web.WebView2
+
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+
+Parts of llama.cpp, in llama-cpp-sys-2  (MIT)  https://github.com/ggml-org/llama.cpp
+
+Copyright 2024 Mozilla Foundation (llamafile, sgemm.cpp)
+Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng (YaRN, in rope_yarn)
+Copyright 2013 - 2025 Niels Lohmann <https://nlohmann.me> (JSON for Modern C++)
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

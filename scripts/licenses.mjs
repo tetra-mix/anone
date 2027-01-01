@@ -9,13 +9,25 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const TARGETS = ['aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msvc']
 const IS_LICENSE = /^(licen[cs]e|copying|copyright|notice|unlicense)/i
 
-const MIT = `MIT License
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`
+/** Where the texts come from that a package leaves out, by the page it names. Each is a file in scripts/licenses, as it is at that page. */
+const AT_PAGE = {
+  'akhilles/crc-catalog': 'crc-catalog',
+  'aclysma/profiling': 'profiling',
+  'dropbox/rust-alloc-no-stdlib': 'rust-alloc-no-stdlib',
+  'gfx-rs/rspirv': 'rspirv',
+  'madsmtm/objc2': 'objc2',
+  'rusticata/asn1-rs': 'asn1-rs',
+  'servo/stylo': 'stylo',
+  'utilityai/llama-cpp-rs': 'llama-cpp-rs',
+  'webrtc-rs/rtc': 'rtc',
+  'wravery/webview2-rs': 'webview2-rs',
+}
+/** What ends up in the app and is no package of its own. */
+const INSIDE = {
+  'The Rust standard library  (MIT OR Apache-2.0)  https://github.com/rust-lang/rust': 'rust',
+  'WebView2Loader, in webview2-com-sys  (BSD-3-Clause)  https://www.nuget.org/packages/Microsoft.Web.WebView2': 'webview2-loader',
+  'Parts of llama.cpp, in llama-cpp-sys-2  (MIT)  https://github.com/ggml-org/llama.cpp': 'llama-cpp-parts',
+}
 
 /** What ends up in `name`, and not what only helps to build it. */
 function crates(manifest, name, features = []) {
@@ -57,11 +69,16 @@ function packages(folder) {
   return found
 }
 
-function textsOf(folder) {
-  const files = readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isFile() && IS_LICENSE.test(entry.name)).map((entry) => join(folder, entry.name))
-  // It comes with the source of llama.cpp, which has a license of its own.
-  const inside = join(folder, 'llama.cpp', 'LICENSE')
-  return [...files, ...(existsSync(inside) ? [inside] : [])].map((file) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n').replace(/[ \t]+$/gm, '').trim())
+const textOf = (file) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n').replace(/[ \t]+$/gm, '').trim()
+const stored = (name) => textOf(join(root, 'scripts/licenses', `${name}.txt`))
+
+/** Also those further in: of what the package has copied from others. */
+function textsIn(folder) {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name)
+    if (entry.isDirectory()) return /^(tests?|node_modules)$/.test(entry.name) ? [] : textsIn(path)
+    return entry.isFile() && IS_LICENSE.test(entry.name) && !/\.(cmake|rs|[jt]s)$/.test(entry.name) ? [textOf(path)] : []
+  })
 }
 
 const all = new Map([
@@ -70,17 +87,25 @@ const all = new Map([
   ...packages(join(root, 'apps/desktop')),
 ])
 const users = new Map()
+const add = (text, line) => users.set(text, [...(users.get(text) ?? []), line])
 const without = []
 for (const [name, { license, page, folder }] of [...all].sort(([a], [b]) => (a < b ? -1 : 1))) {
-  const texts = textsOf(folder)
   const line = `${name}  (${license ?? 'see below'})${page ? `  ${page}` : ''}`
-  if (!texts.length) without.push(line)
-  for (const text of texts) users.set(text, [...(users.get(text) ?? []), line])
+  const texts = new Set(textsIn(folder))
+  const atPage = AT_PAGE[page?.match(/github\.com\/([^/]+\/[^/]+?)(\.git)?(\/|$)/)?.[1]]
+  if (!texts.size && atPage) texts.add(stored(atPage))
+  if (!texts.size) without.push(line)
+  for (const text of texts) add(text, line)
 }
+if (without.length) throw new Error(`Put the license of each of these in scripts/licenses, and name it in AT_PAGE:\n${without.join('\n')}`)
+for (const [line, name] of Object.entries(INSIDE)) add(stored(name), line)
 
 const LINE = '-'.repeat(80)
 const parts = [...users].map(([text, names]) => `${names.join('\n')}\n\n${text}`)
-if (without.length) parts.push(`These say which license they have, and come without its text. That of each is at its page.\nThe text of the MIT License is below, and that of the others is further up.\n\n${without.join('\n')}\n\n${MIT}`)
 const out = join(root, 'apps/desktop/public/licenses/software.txt')
-writeFileSync(out, `The software that anone is built with, and its licenses.\n\n${parts.join(`\n\n${LINE}\n\n`)}\n`)
-console.log(`${all.size} in ${basename(out)}, ${without.length} of them without a text: \n${without.join('\n')}`)
+const INTRO = `The software that anone is built with, and its licenses.
+
+All of it is used as its authors published it. The source of each Rust crate, also of those under the Mozilla Public License 2.0, is at
+https://crates.io/crates/NAME/VERSION`
+writeFileSync(out, `${[INTRO, ...parts].join(`\n\n${LINE}\n\n`)}\n`)
+console.log(`${all.size} in ${basename(out)}`)
