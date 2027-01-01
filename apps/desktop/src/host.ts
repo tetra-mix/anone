@@ -8,13 +8,15 @@ export interface Snapshot {
   signedIn: boolean
   /** Whether the system keeps the sign-in after the app is closed. */
   saved: boolean
+  /** Whoever lives here is not registered: no friends yet, and no server. */
+  alone: boolean
   /** The system did not say whether someone has signed in here before. */
   unreadable: boolean
   /** Ambit cannot draw the mascots for now, so they are simple drawings. */
   drawnSimply: boolean
   /** What the own mascot hears and says stays on this PC. */
   ownHead: boolean
-  /** The mascot that is not registered yet. */
+  /** The mascot that is being made. */
   newborn: Newborn | null
   online: boolean
   rejected: boolean
@@ -27,11 +29,47 @@ export interface Snapshot {
 /** See newborn.rs. */
 export interface Newborn {
   mascotId: string
-  code: string
   look: Look | null
-  /** Empty until it is called. */
+  /** Empty until it has one. */
   name: string
-  awake: boolean
+  /** What its person is called. Empty until they have said so. */
+  person: string
+}
+
+/** What one of them does in one picture. Lengths are in the measure of the window. See crates/stage/src/theater.rs. */
+export interface Act {
+  who: string
+  look?: Look
+  thing?: 'magnifier'
+  /** Where its feet are. */
+  x?: number
+  y?: number
+  /** How wide the square is that it is drawn in. */
+  side?: number
+  yaw?: number
+  pitch?: number
+  lean?: number
+  surprise?: number
+  smile?: number
+  lids?: number
+  blush?: number
+  stretch?: number
+  face?: string
+  /** It has just come down this fast. */
+  lands?: number
+  crouches?: boolean
+  /** A motion of Ambit. */
+  plays?: string
+}
+
+export interface Play {
+  acts: Act[]
+  size: [width: number, height: number]
+  scale: number
+  /** Since the last picture. */
+  ms: number
+  /** The person wants less motion. */
+  still: boolean
 }
 
 /** What there is to choose from. See wardrobe.rs. */
@@ -103,10 +141,14 @@ export const host = {
   fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),
   chatWith: () => invoke<string | null>('chat_with'),
   close: () => invoke<void>('close_window'),
-  bring: (code: string) => invoke<void>('bring', { code }),
   dressNewborn: (look: Look) => invoke<void>('dress_newborn', { look }),
   callNewborn: (name: string) => invoke<void>('call_newborn', { name }),
-  moveIn: (name: string) => invoke<void>('move_in', { name }),
+  introduce: (name: string) => invoke<void>('introduce', { name }),
+  /** The place and the size of a picture, as four numbers, and then its pixels. */
+  perform: (play: Play) => invoke<ArrayBuffer>('perform', { play }),
+  moveIn: () => invoke<void>('move_in'),
+  /** Registers whoever has lived here alone, with the code of a friend. */
+  join: (code: string) => invoke<void>('join', { code }),
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),
   redeemInvite: (code: string) => invoke<void>('redeem_invite', { code }),
@@ -153,6 +195,15 @@ export function useHost<T>(event: string, read: () => Promise<T>): T | null {
   }, [event, read])
   return value
 }
+
+/** Why a model did not come. */
+export const FAILED = {
+  DISK: 'PCに保存できませんでした。空きを確かめてください',
+  OFFLINE: '途中で切れました。続きからインストールできます',
+  GONE: 'いまはインストールできません',
+}
+
+export const mb = (bytes: number) => `${Math.round(bytes / 1e6)}MB`
 
 const MESSAGES: Record<string, string> = {
   BAD_CODE: 'このコードは使えません',

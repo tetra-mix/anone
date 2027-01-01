@@ -51,10 +51,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         fit_bubble,
         chat_with,
         close_window,
-        bring,
         dress_newborn,
         call_newborn,
+        introduce,
+        perform,
         move_in,
+        join,
         sign_out,
         create_invite,
         redeem_invite,
@@ -223,35 +225,66 @@ fn close_window(window: WebviewWindow) -> Answer {
 }
 
 #[tauri::command]
-async fn bring(handle: AppHandle, code: String) -> Answer {
-    newborn::bring(&handle, code.trim()).await.map_err(self::code)
-}
-
-#[tauri::command]
 fn dress_newborn(handle: AppHandle, look: Look) {
     newborn::dress(&handle, look);
 }
 
-#[tauri::command]
-fn call_newborn(handle: AppHandle, name: &str) -> Answer {
-    // The server would refuse it only at the very end.
+/// A name that the server will take later.
+fn name(name: &str) -> Answer<&str> {
+    const LONGEST: usize = 24;
     let name = name.trim();
-    if name.is_empty() {
-        return Err("INVALID".into());
-    }
-    newborn::call(&handle, name);
-    Ok(())
+    if name.is_empty() || name.encode_utf16().count() > LONGEST { Err("INVALID".into()) } else { Ok(name) }
 }
 
 #[tauri::command]
-async fn move_in(handle: AppHandle, name: String) -> Answer {
-    newborn::move_in(&handle, name.trim()).await.map_err(code)
+fn call_newborn(handle: AppHandle, name: &str) -> Answer {
+    newborn::call(&handle, self::name(name)?);
+    Ok(())
+}
+
+/// The person says who they are.
+#[tauri::command]
+fn introduce(handle: AppHandle, name: &str) -> Answer {
+    newborn::introduce(&handle, self::name(name)?);
+    Ok(())
+}
+
+/// The mascot comes out of the window and lives on the desktop from now on.
+#[tauri::command]
+async fn move_in(handle: AppHandle, app: State<'_, App>) -> Answer {
+    if app.engine().is_some() {
+        return Err("CONFLICT".into());
+    }
+    let newborn = newborn::moves_in(&handle).ok_or("INVALID")?;
+    windows::let_out(&handle).await;
+    app.begin_alone(&handle, &newborn);
+    stage::greet(&handle, newborn.mascot(), format!("{}、よろしく", newborn.person()));
+    Ok(())
+}
+
+/// Registers whoever has lived alone so far, with the code of a friend.
+#[tauri::command]
+async fn join(handle: AppHandle, code: String) -> Answer {
+    newborn::join(&handle, code.trim()).await.map_err(self::code)
+}
+
+/// One picture of those who act in the window where a mascot is made. See theater.rs.
+#[cfg(feature = "ambit")]
+#[tauri::command]
+fn perform(handle: AppHandle, play: crate::theater::Play) -> Answer<tauri::ipc::Response> {
+    crate::theater::perform(&handle, play)
+}
+
+#[cfg(not(feature = "ambit"))]
+#[tauri::command]
+fn perform() -> Answer {
+    Err("UNAVAILABLE".into())
 }
 
 #[tauri::command]
 async fn sign_out(handle: AppHandle, app: State<'_, App>) -> Answer {
     app.sign_out(&handle).await;
-    Ok(())
+    windows::open_home(&handle).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -318,7 +351,10 @@ fn try_on(handle: AppHandle, look: Option<Look>) {
 }
 
 #[tauri::command]
-async fn set_look(app: State<'_, App>, mascot: Uuid, look: Look) -> Answer {
+async fn set_look(handle: AppHandle, app: State<'_, App>, mascot: Uuid, look: Look) -> Answer {
+    if app.is_alone_here() {
+        newborn::dress(&handle, look.clone());
+    }
     change(&app, async |api| api.set_look(mascot, &look).await).await
 }
 

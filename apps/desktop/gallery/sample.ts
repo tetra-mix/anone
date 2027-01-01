@@ -1,5 +1,6 @@
 import type { Friend, Memory, State, Visit } from '@anone/contracts'
 import type { Diary, DiaryLine, Newborn, Snapshot, Offer } from '../src/host.ts'
+import { FIRST } from '../src/setup/looks.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const MINUTE = 60_000
@@ -85,6 +86,7 @@ const turn = (n: number, mascotId: string, prompt: string, answer: string) => ({
 export const snapshot: Snapshot = {
   signedIn: true,
   saved: true,
+  alone: false,
   unreadable: false,
   drawnSimply: false,
   ownHead: true,
@@ -103,7 +105,7 @@ export const snapshot: Snapshot = {
   },
 }
 
-export const newborn: Newborn = { mascotId: me.mascotId, code: 'anone', look: null, name: 'ポポ', awake: true }
+export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', person: '' }
 
 /** While ミモ is here. */
 export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }

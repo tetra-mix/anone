@@ -1,8 +1,7 @@
 import { type Friend, type Memory, type ReceiveMode, type State, type Visit } from '@anone/contracts'
 import { useEffect, useState } from 'react'
-import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
-import { type Offer, type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
+import { type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
 import { Button, Field, Guests, Name, PIN_NAMES, Page, PinIcon, Problem, whoAnswers } from './ui.tsx'
 
 export function HomeView() {
@@ -10,7 +9,8 @@ export function HomeView() {
   if (!snapshot) return <Page>{null}</Page>
   if (snapshot.outdated) return <Page>アプリを更新してください</Page>
   if (snapshot.rejected) return <Rejected />
-  if (!snapshot.signedIn) return <Birth newborn={snapshot.newborn} unreadable={snapshot.unreadable} />
+  // Nobody lives here any more. Another window is for that.
+  if (!snapshot.signedIn) return <Page>{null}</Page>
   if (!snapshot.state) return <Page>{snapshot.online ? '開いています…' : 'つながるのを待っています…'}</Page>
   return <House snapshot={snapshot} state={snapshot.state} />
 }
@@ -61,7 +61,8 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
       {!snapshot.saved && (
         <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
-      {asks && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
+      {/* There is nobody to tell before. */}
+      {asks && state.friends.length > 0 && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
       {snapshot.drawnSimply && <Problem text="3Dの絵を描けないので、仮の絵で出しています。" />}
       <div className="flex flex-wrap gap-2">
         {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
@@ -81,7 +82,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
           <FriendCard key={friend.userId} friend={friend} state={state} />
         ))}
         {/* A code that was used is of no use any more. */}
-        <Invites key={state.friends.length} first={!state.friends.length} />
+        <Invites key={state.friends.length} first={!state.friends.length} alone={snapshot.alone} />
       </Section>
       {me.remembers !== undefined && !snapshot.ownHead && (
         <Section title="会話">
@@ -104,14 +105,6 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
     </Page>
   )
 }
-
-const FAILED = {
-  DISK: 'PCに保存できませんでした。空きを確かめてください',
-  OFFLINE: '途中で切れました。続きから受け取れます',
-  GONE: 'いまは受け取れません',
-}
-
-const mb = (bytes: number) => `${Math.round(bytes / 1e6)}MB`
 
 /** What finds the words. Without one of them, they are taken from a list. */
 export function Offers({ offers }: { offers: Offer[] }) {
@@ -370,7 +363,7 @@ function Words({ label, hint, saved, save, canTakeBack }: WordsProps) {
   )
 }
 
-export function Invites({ first }: { first: boolean }) {
+export function Invites({ first, alone }: { first: boolean; alone?: boolean }) {
   const [code, setCode] = useState('')
   const [mine, setMine] = useState<{ code: string; expiresAt: number } | null>(null)
   const make = useAction()
@@ -378,7 +371,8 @@ export function Invites({ first }: { first: boolean }) {
   return (
     <Card>
       <h3 className="font-medium">{first ? '友達を呼ぼう' : '友達を増やす'}</h3>
-      {mine && Date.now() < mine.expiresAt ? (
+      {/* Only those whom the server knows can invite someone, and it is a friend who lets them in. */}
+      {alone ? null : mine && Date.now() < mine.expiresAt ? (
         <div className="space-y-1">
           <Field label="友達に渡すコード" readOnly value={mine.code} onFocus={(e) => e.target.select()} />
           <p className="text-xs">1人だけ、24時間</p>
@@ -393,7 +387,7 @@ export function Invites({ first }: { first: boolean }) {
         className="space-y-3"
         onSubmit={async (e) => {
           e.preventDefault()
-          if (await redeem.run(() => host.redeemInvite(code.trim()))) setCode('')
+          if (await redeem.run(() => (alone ? host.join(code) : host.redeemInvite(code.trim())))) setCode('')
         }}
       >
         <Field label="もらったコード" required maxLength={200} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />

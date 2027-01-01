@@ -12,7 +12,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Mutex, atomic::Ordering},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::{
@@ -39,6 +39,7 @@ pub struct Shared {
     /// What the head on this PC lets the mascots say to each other, and what it would like its own body to do.
     says: Mutex<HashMap<Uuid, Says>>,
     errand: Mutex<Option<Errand>>,
+    comes_from: Mutex<Option<(f64, f64)>>,
     changed: Notify,
     around: Mutex<Option<Around>>,
 }
@@ -73,11 +74,20 @@ impl anone_core::Stage for WindowStage {
     }
 }
 
-/// Shows one that is not registered yet. It stays until the first scene of its engine, which has the same mascot.
-pub fn show_newborn(app: &AppHandle, scene: Scene) {
-    let shared = app.state::<Shared>();
-    *shared.scene.lock().unwrap() = scene;
-    shared.changed.notify_one();
+/// The next mascot comes down from there, which counts as a [`Frame`] does, and not from where the window was the last time.
+pub fn comes_from(app: &AppHandle, feet: (f64, f64)) {
+    *app.state::<Shared>().comes_from.lock().unwrap() = Some(feet);
+}
+
+/// The own mascot says something to its person once it has landed.
+pub fn greet(app: &AppHandle, mascot: Uuid, text: String) {
+    const LANDS: Duration = Duration::from_millis(1700);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        sleep(LANDS).await;
+        let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64);
+        set_says(&app, mascot, Says { turn: Uuid::new_v4(), text, done: true, at, aside: false });
+    });
 }
 
 /// Puts the mascots out of sight, or back. They stay where they are, and visits go on.
@@ -260,8 +270,7 @@ fn on_event(app: &AppHandle, event: Event) {
             ask_where(app);
             Ok(())
         }
-        // A newborn asks its question in the home.
-        Event::Click(Target::Mascot(_)) => windows::open_home(app),
+        Event::Click(Target::Mascot(_)) => Ok(()),
         Event::Menu => {
             let handle = app.clone();
             app.run_on_main_thread(move || menu::show(&handle))
@@ -316,7 +325,15 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         for heard in shared.heard.lock().unwrap().drain(..) {
             stage.hear(heard);
         }
+        if !scene.actors.is_empty()
+            && let Some(feet) = shared.comes_from.lock().unwrap().take()
+        {
+            stage.comes_from(feet);
+        }
         let pause = stage.tick(&scene, wishes);
+        if !scene.actors.is_empty() {
+            windows::close_setup(app);
+        }
         let (window, area, units) = stage.surroundings();
         let around = area.map(|area| Around { window, area, units });
         let before = std::mem::replace(&mut *shared.around.lock().unwrap(), around);

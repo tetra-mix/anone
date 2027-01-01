@@ -1,9 +1,9 @@
-//! A mascot from the invite to the moment it knows its person. Until then it lives on this PC only: the server hears of it
-//! when all of it is there. So whatever goes wrong before, nothing is lost and nothing is left half done.
+//! A mascot before the server knows it: while it is made, and for as long as its person lives alone with it. All of it is in a
+//! file on this PC. So nobody needs a code or a network to begin, and whatever goes wrong, nothing is lost.
 
 use anone_core::{
-    Actor, Api, Cue, Entrance, Error, Place, Scene,
-    types::{Account, ErrorCode, Look, NewAccount},
+    Api, Error,
+    types::{Account, ErrorCode, Look, Me, NewAccount},
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -12,22 +12,52 @@ use uuid::Uuid;
 
 use crate::{App, credentials, log, stage};
 
-/// What is kept when the app is closed in between. The secret of the account to be is in the system's store.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Newborn {
-    /// What it is like follows from this, and so does the first thing it does. It keeps it when it is registered.
+    /// What it is like follows from this. It keeps it when it is registered.
     mascot_id: Uuid,
-    code: String,
     look: Option<Look>,
-    /// Empty until it is called.
+    /// Empty until it has one.
     name: String,
-    awake: bool,
+    /// What its person is called. Empty until they have said so.
+    #[serde(default)]
+    person: String,
+    /// It has come out of the window, and lives on the desktop.
+    #[serde(default)]
+    moved_in: bool,
 }
 
-pub struct Cradle {
-    pub newborn: Newborn,
-    account: Account,
+impl Newborn {
+    pub fn mascot(&self) -> Uuid {
+        self.mascot_id
+    }
+
+    pub fn has_moved_in(&self) -> bool {
+        self.moved_in
+    }
+
+    pub fn person(&self) -> &str {
+        &self.person
+    }
+
+    /// The person, as the rest of the app knows one.
+    pub fn me(&self) -> Me {
+        Me {
+            // Nobody else ever sees it. The one that others see comes with the account.
+            user_id: self.mascot_id,
+            name: self.person.clone(),
+            mascot_id: self.mascot_id,
+            mascot_name: self.name.clone(),
+            look: self.look.clone(),
+            nature: Default::default(),
+            fondness: Default::default(),
+            loose: false,
+            rest_until: None,
+            remembers: None,
+            answers_by: None,
+        }
+    }
 }
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
@@ -39,90 +69,92 @@ fn secret(app: &App) -> String {
 }
 
 /// Goes on where the person stopped.
-pub async fn resume(handle: &AppHandle) {
+pub fn resume(handle: &AppHandle) {
     let read = || serde_json::from_slice::<Newborn>(&std::fs::read(file(handle)?).ok()?).ok();
-    let Some(newborn) = read() else { return };
-    let app = handle.state::<App>();
-    let known =
-        credentials::load(&secret(&app)).await.ok().flatten().filter(|account| account.mascot_id == newborn.mascot_id);
-    let account = match known {
-        Some(account) => account,
-        None => keep_secret(&app, newborn.mascot_id).await,
-    };
-    *app.cradle.lock().unwrap() = Some(Cradle { newborn, account });
-    show(handle);
-}
-
-async fn keep_secret(app: &App, mascot: Uuid) -> Account {
-    let account = Account::new(mascot);
-    credentials::save(&secret(app), &account).await;
-    account
-}
-
-/// Takes a code that works. With the first one a mascot is there, and with another one it is still the same.
-pub async fn bring(handle: &AppHandle, code: &str) -> Result<(), Error> {
-    let app = handle.state::<App>();
-    Api::check_code(&app.server, code).await?;
-    if change(handle, |newborn| newborn.code = code.into()) {
-        return Ok(());
+    if let Some(newborn) = read() {
+        *handle.state::<App>().newborn.lock().unwrap() = Some(newborn);
     }
-    let newborn =
-        Newborn { mascot_id: Uuid::new_v4(), code: code.into(), look: None, name: String::new(), awake: false };
-    let account = keep_secret(&app, newborn.mascot_id).await;
-    app.cradle.lock().unwrap().get_or_insert(Cradle { newborn, account });
-    change(handle, |_| {});
-    Ok(())
 }
 
+/// With the first look a mascot is there.
 pub fn dress(handle: &AppHandle, look: Look) {
     change(handle, |newborn| newborn.look = Some(look));
 }
 
-/// It wakes up when it is called by its name.
 pub fn call(handle: &AppHandle, name: &str) {
-    change(handle, |newborn| {
-        newborn.name = name.into();
-        newborn.awake = true;
-    });
+    change(handle, |newborn| newborn.name = name.into());
 }
 
-/// The person has told it who they are. Now both of them move in.
-pub async fn move_in(handle: &AppHandle, name: &str) -> Result<(), Error> {
+pub fn introduce(handle: &AppHandle, person: &str) {
+    change(handle, |newborn| newborn.person = person.into());
+}
+
+/// Whether all is there for it to live here. From then on it does, also after the app was closed.
+pub fn moves_in(handle: &AppHandle) -> Option<Newborn> {
     let app = handle.state::<App>();
-    let new = {
-        let cradle = app.cradle.lock().unwrap();
-        let Cradle { newborn, account } = cradle.as_ref().ok_or(Error::Refused(ErrorCode::NotFound))?;
-        NewAccount {
-            token: account.token.clone(),
-            mascot_id: newborn.mascot_id,
-            name: name.into(),
-            mascot_name: newborn.name.clone(),
-            look: newborn.look.clone(),
-            code: newborn.code.clone(),
+    let is_ready =
+        app.newborn.lock().unwrap().as_ref().is_some_and(|new| !new.name.is_empty() && !new.person.is_empty());
+    if is_ready {
+        change(handle, |newborn| newborn.moved_in = true);
+    }
+    app.newborn.lock().unwrap().clone().filter(|_| is_ready)
+}
+
+/// Registers both of them with a code, which also makes them friends of whoever gave it. The same again is the same account,
+/// so nothing is lost when the answer does not come.
+pub async fn join(handle: &AppHandle, code: &str) -> Result<(), Error> {
+    let app = handle.state::<App>();
+    let newborn = app.newborn.lock().unwrap().clone().ok_or(Error::Refused(ErrorCode::NotFound))?;
+    let known = credentials::load(&secret(&app)).await.ok().flatten();
+    let account = match known.filter(|account| account.mascot_id == newborn.mascot_id) {
+        Some(account) => account,
+        None => {
+            let account = Account::new(newborn.mascot_id);
+            credentials::save(&secret(&app), &account).await;
+            account
         }
+    };
+    let new = NewAccount {
+        token: account.token,
+        mascot_id: newborn.mascot_id,
+        name: newborn.person,
+        mascot_name: newborn.name,
+        look: newborn.look,
+        code: code.into(),
     };
     let account = Api::join(&app.server, &new).await?;
     let saved = credentials::save(&app.profile, &account).await;
-    app.cradle.lock().unwrap().take();
-    forget(handle).await;
+    app.leave().await;
     app.begin(handle, &account, saved);
+    if saved {
+        forget(handle).await;
+    }
     Ok(())
 }
 
-/// It has grown out of the cradle.
+/// The server knows it now, or the person begins anew.
 pub async fn forget(handle: &AppHandle) {
+    let app = handle.state::<App>();
+    app.newborn.lock().unwrap().take();
     if let Some(file) = file(handle).filter(|file| file.exists()) {
         let _ = std::fs::remove_file(file);
-        credentials::forget(&secret(&handle.state::<App>())).await;
+        credentials::forget(&secret(&app)).await;
     }
 }
 
-/// Says whether there is a newborn. What has changed is kept, and seen on the desktop and in the window.
-fn change(handle: &AppHandle, change: impl FnOnce(&mut Newborn)) -> bool {
+/// Changes it, and keeps that.
+fn change(handle: &AppHandle, change: impl FnOnce(&mut Newborn)) {
     let app = handle.state::<App>();
     let newborn = {
-        let mut cradle = app.cradle.lock().unwrap();
-        let Some(Cradle { newborn, .. }) = cradle.as_mut() else { return false };
+        let mut newborn = app.newborn.lock().unwrap();
+        let new = || Newborn {
+            mascot_id: Uuid::new_v4(),
+            look: None,
+            name: String::new(),
+            person: String::new(),
+            moved_in: false,
+        };
+        let newborn = newborn.get_or_insert_with(new);
         change(newborn);
         newborn.clone()
     };
@@ -131,39 +163,19 @@ fn change(handle: &AppHandle, change: impl FnOnce(&mut Newborn)) -> bool {
     {
         log::note(&format!("the new mascot was not saved: {error}"));
     }
-    show(handle);
-    true
-}
-
-fn show(handle: &AppHandle) {
-    let app = handle.state::<App>();
-    let scene = app.cradle.lock().unwrap().as_ref().map(|cradle| scene(&cradle.newborn));
-    if let Some(scene) = scene {
-        stage::show_newborn(handle, scene);
-    }
     let _ = handle.emit("snapshot", app.snapshot());
 }
 
-fn scene(newborn: &Newborn) -> Scene {
-    let actor = Actor {
-        mascot_id: newborn.mascot_id,
-        place: Place::Own,
-        name: newborn.name.clone(),
-        look: newborn.look.clone(),
-        nature: Default::default(),
-        owner_name: None,
-        leaves_at: None,
-        bond: Default::default(),
-        fondness: Default::default(),
-        loose: false,
-        pin: None,
-        thinking: false,
-        asleep: !newborn.awake,
-        mood: None,
-        errand: None,
-        says: None,
-        // The cues of a registered mascot begin at 1.
-        cue: newborn.awake.then_some(Cue { id: 0, entrance: Entrance::Born }),
-    };
-    Scene { actors: vec![actor], ..Scene::default() }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One that was made half with the version before, which began with a code.
+    #[test]
+    fn whoever_was_in_the_middle_of_it_can_go_on() {
+        let before =
+            r#"{"mascotId":"00000000-0000-4000-8000-000000000001","code":"x","look":null,"name":"ポポ","awake":true}"#;
+        let newborn: Newborn = serde_json::from_str(before).unwrap();
+        assert_eq!((newborn.name.as_str(), newborn.person(), newborn.has_moved_in()), ("ポポ", "", false));
+    }
 }

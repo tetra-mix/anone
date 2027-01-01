@@ -1,5 +1,5 @@
-//! Makes the pictures of the parts and accessories for the window where the person dresses the mascot, and of those that a new one can start
-//! from (apps/desktop/src/candidates.json). Run it when Ambit has new parts, or when those change:
+//! Makes the pictures of the parts and accessories for the window where the person dresses the mascot or makes a new one.
+//! Run it when Ambit has new parts, or when those change:
 //! `cargo run -p anone-stage --features ambit --example parts`
 
 use ambit::{DEV_CATALOG, Rect, Renderer, Surface};
@@ -8,15 +8,11 @@ use resvg::tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
-const DRAWN: i32 = 480;
-const SIDE: u32 = 144;
+/// The squares below are in a picture of 480.
+const FINER: i32 = 2;
+const DRAWN: i32 = 480 * FINER;
+const SIDE: u32 = 200;
 const DESKTOP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/desktop");
-
-#[derive(serde::Deserialize)]
-struct Candidate {
-    id: String,
-    look: Look,
-}
 
 fn main() {
     let read = |file: &Path| -> Value { serde_json::from_slice(&fs::read(file).unwrap()).unwrap() };
@@ -29,6 +25,7 @@ fn main() {
         renderer.frame(&[(1, Rect { x: 0, y: 0, width: DRAWN, height: DRAWN })], Duration::ZERO).unwrap();
         let size = IntSize::from_wh(DRAWN as u32, DRAWN as u32).unwrap();
         let drawn = Pixmap::from_vec(renderer.read().unwrap(), size).unwrap();
+        let [x, y, wide] = [x, y, wide].map(|length| length * FINER as f32);
         let scale = SIDE as f32 / wide;
         let mut picture = Pixmap::new(SIDE, SIDE).unwrap();
         let place = Transform::from_translate(wide / 2.0 - x, wide / 2.0 - y).post_scale(scale, scale);
@@ -36,19 +33,9 @@ fn main() {
         picture.draw_pixmap(0, 0, drawn.as_ref(), &paint, place, None);
         picture.save_png(file).unwrap();
     };
-    let folder = |name: &str| {
-        let folder = format!("{DESKTOP}/public/{name}");
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
-        folder
-    };
-
-    let candidates = fs::read(format!("{DESKTOP}/src/candidates.json")).unwrap();
-    let to = folder("candidates");
-    for Candidate { id, look } in serde_json::from_slice::<Vec<Candidate>>(&candidates).unwrap() {
-        save(&look, (240.0, 240.0, 440.0), format!("{to}/{id}.png"));
-    }
-    let to = folder("parts");
+    let to = format!("{DESKTOP}/public/parts");
+    let _ = fs::remove_dir_all(&to);
+    fs::create_dir_all(&to).unwrap();
 
     for file in read(catalog)["parts"].as_object().unwrap().values() {
         let part = read(&catalog.with_file_name(file.as_str().unwrap()));
@@ -67,7 +54,12 @@ fn main() {
             materials: Default::default(),
             accessories: Default::default(),
         };
-        let square = if slot == "hair" { (240.0, 240.0, 400.0) } else { (240.0, 300.0, 230.0) };
+        let square = match slot {
+            "hair" => (240.0, 240.0, 400.0),
+            // So small that it needs to be seen from near.
+            "mouth" => (240.0, 322.0, 130.0),
+            _ => (240.0, 300.0, 230.0),
+        };
         save(&look, square, format!("{to}/{id}.png"));
     }
 

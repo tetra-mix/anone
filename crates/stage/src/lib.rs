@@ -26,6 +26,8 @@ mod marks;
 mod overlay;
 mod speech;
 mod stage;
+#[cfg(feature = "ambit")]
+mod theater;
 mod theme;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod trip;
@@ -38,6 +40,8 @@ pub use anone_behavior::Heard;
 pub use input::{Event, Target};
 pub use overlay::{Words, box_of, drawing};
 pub use stage::{Heed, Options, Stage, Wishes};
+#[cfg(feature = "ambit")]
+pub use theater::{Act, Picture, Theater};
 pub use trip::Roams;
 pub use window::Window;
 
