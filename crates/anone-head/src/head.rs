@@ -441,6 +441,9 @@ async fn settle_in<H: Home>(all: &All<H>) {
     let now = unix_now();
     all.home.memory(|store| {
         store.tidy(now)?;
+        for worn in state.me.look.iter().flat_map(|look| look.accessories.values()) {
+            store.keep_thing(&worn.asset)?;
+        }
         // What is older than all memories goes, and with that what it likes. It is still the same then.
         if !store.entries()?.iter().any(|entry| entry.event.who == Who::Myself) {
             for event in tastes_of(state.me.mascot_id, now) {
@@ -478,6 +481,9 @@ fn greet_friends<H: Home>(all: &All<H>, state: &State, now: i64) {
 fn end<H: Home>(all: &All<H>, wants: &mut Wants, doing: Doing, how: End) {
     let now = unix_now();
     all.home.memory(|store| store.end_goal(doing.goal, how, now));
+    if (doing.kind, how) == (GoalKind::Explore, End::Done) && all.home.memory(|store| store.finds(now)) == Some(true) {
+        all.home.changed();
+    }
     let Some(peer) = doing.peer else { return };
     if how == End::Done {
         wants.refused.remove(&peer);
@@ -501,6 +507,9 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
     let is_out = meetings.iter().any(|meeting| meeting.side == Side::Head);
     if wants.doing.is_some() || is_out {
         return;
+    }
+    if all.home.memory(|store| store.takes_to(now)) == Some(true) {
+        all.home.changed();
     }
     let Some(memories) = all.home.memory(|store| store.entries()) else { return };
     wants.done.retain(|(_, _, at)| now - at < DAY_MS);
@@ -532,7 +541,8 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
         energy: mood.energy,
         // The less company it has had, the more it wants some.
         sociability: 100 - mood.company.min(100),
-        curiosity: mood.curiosity,
+        // It has a feeling that there is something out there. So whoever has no friends yet gets something in the first days, too.
+        curiosity: if all.home.memory(|store| store.could_find(now)) == Some(true) { 100 } else { mood.curiosity },
         is_busy: wants.is_busy,
         visits_today: visits_today as u32,
         can_observe: all.home.can_observe(),

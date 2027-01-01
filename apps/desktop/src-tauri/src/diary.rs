@@ -14,7 +14,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
-use crate::{App, head, log, stage};
+use crate::{App, gift, head, log, stage};
 
 const TICK: Duration = Duration::from_secs(60);
 const LONGEST: usize = 60;
@@ -106,6 +106,7 @@ pub fn start(handle: &AppHandle) {
             if let Ok(Some(_)) = with(&handle, |store| store.pass(ms * i64::from(head::haste()))) {
                 changed(&handle);
             }
+            gift::update(&handle);
         }
     });
 }

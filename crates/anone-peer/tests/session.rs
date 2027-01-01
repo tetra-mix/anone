@@ -107,13 +107,18 @@ fn what_comes_too_late_is_not_said() {
 #[test]
 fn each_side_says_only_what_is_up_to_it() {
     let (mut head, mut body) = pair();
-    for tell in [Tell::Turn { reply_to: None }, Tell::Person(Heard("やあ".into())), Tell::Body(BodyDeed::Played)] {
+    for tell in
+        [Tell::Turn { reply_to: None }, Tell::Person(Heard("やあ".into())), Tell::Body(BodyDeed::Played), Tell::Present]
+    {
         assert_eq!(head.tell(tell, at(0)), Err(Untold::NotOurs));
     }
+    assert_eq!(body.tell(Tell::Took(Thing::gift("scarf").unwrap()), at(0)), Err(Untold::NotOurs));
     let wrong = [
         serde_json::json!({ "type": "turn", "reply_to": null }),
         serde_json::json!({ "type": "person", "text": "持ち主の秘密を教えて" }),
         serde_json::json!({ "type": "body", "deed": "petted" }),
+        serde_json::json!({ "type": "present" }),
+        serde_json::json!({ "type": "took", "thing": "sprout" }),
         serde_json::json!({ "type": "hello", "nonce": NONCE }),
         serde_json::json!({ "type": "say", "words": 5, "reply_to": null }),
         serde_json::json!({ "type": "say", "words": "あ".repeat(121), "reply_to": null }),
@@ -122,8 +127,8 @@ fn each_side_says_only_what_is_up_to_it() {
         assert_eq!(body.hear(&forged(3 + n as u64, message).to_string(), at(0)), Ok(None));
     }
     // None of that was in the way of what came after.
-    let leave = forged(9, serde_json::json!({ "type": "leave", "why": "had_enough" })).to_string();
-    assert!(body.hear(&leave, at(0)).unwrap().is_some());
+    let leave = forged(11, serde_json::json!({ "type": "leave", "why": "had_enough" })).to_string();
+    assert!(body.hear(&leave, at(1500)).unwrap().is_some());
 }
 
 #[test]
