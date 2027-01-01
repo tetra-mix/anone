@@ -1,6 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "node ../../scripts/models.mjs && pnpm build"
+  },
   "bundle": {
-    "resources": { "../../../vendor/ambit/3Dmodels/": "3Dmodels/" }
+    "resources": { "../../../vendor/models/": "3Dmodels/" }
   }
 }
