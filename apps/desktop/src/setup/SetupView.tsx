@@ -46,7 +46,8 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
   const [goes, setGoes] = useState(false)
   const [still] = useState(() => matchMedia(STILL).matches)
   const [director] = useState(() => new Director(scene, newborn?.look ?? (scene === 'greet' ? null : FIRST), performance.now() / 1000, still))
-  const offers = useHost<Offer[]>('offers', host.offers)
+  // The one that finds memories is offered in the settings, not here.
+  const offers = useHost<Offer[]>('offers', host.offers)?.filter((offer) => !offer.reads)
   const offer = offers?.find((offer) => offer.getting !== null) ?? offers?.find((offer) => offer.inUse) ?? offers?.[0]
   const pane = useRef<HTMLDivElement>(null)
   const parts = wardrobe ? partsOf(wardrobe) : []

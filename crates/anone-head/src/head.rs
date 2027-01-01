@@ -7,8 +7,8 @@ use anone_core::{
     types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, State, Turn, TurnStatus},
 };
 use anone_mind::{
-    Draft, End, Error, Event, Feeling, Goal, GoalKind, Kind, Peer, Refusal, Released, Situation, Source, Store, Who,
-    candidates, choose, is_sensitive,
+    Draft, End, Error, Event, EventId, Feeling, Goal, GoalKind, Kind, Meaning, Peer, Refusal, Released, Situation,
+    Source, Store, Who, candidates, choose, is_sensitive, meaning,
     model::{Model, Stop},
     resume,
     wire::Heard,
@@ -18,7 +18,7 @@ use anone_voice::{Manner, Scene, Ways, answer, say, set_phrase};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     sync::mpsc,
@@ -33,6 +33,13 @@ const DAY_MS: i64 = 24 * HOUR_MS;
 const ERRAND_MS: i64 = HOUR_MS / 2;
 /// How long a line stays in mind so that it is not said again.
 const MOST_LAST: usize = 8;
+/// To find out what something means, also when the model has to start first. With the two seconds for the words it still has to fit
+/// into a turn on a visit.
+const UNDERSTANDS: Duration = Duration::from_millis(600);
+const LONGEST_CUE: usize = 200;
+/// What it reads of its memory before it answers, and in a quiet moment.
+const MOST_READS: usize = 8;
+const MOST_QUIET_READS: usize = 500;
 
 /// What the head needs of the app around it.
 pub trait Home: Send + Sync + 'static {
@@ -48,6 +55,10 @@ pub trait Home: Send + Sync + 'static {
     fn manner(&self) -> Manner;
     /// The diary has something new.
     fn changed(&self);
+    /// The name of the model that can tell what a text means, and the model. See [`anone_mind::meaning`].
+    fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
+        None
+    }
     /// Whether there is a window that it may look at, and could get curious about.
     fn can_observe(&self) -> bool {
         false
@@ -122,7 +133,7 @@ impl Head {
     /// Must be called within a Tokio runtime. The engine has to be one with its own head.
     pub fn start(engine: Arc<Engine>, home: impl Home, voice: Voice, pace: Pace) -> Self {
         let (input, inputs) = mpsc::unbounded_channel();
-        let all = Arc::new(All { engine, home, voice, pace, asked: Mutex::default() });
+        let all = Arc::new(All { engine, home, voice, pace, reads: Default::default(), asked: Mutex::default() });
         let task = tokio::spawn(run(all, inputs)).abort_handle();
         Self { input, task }
     }
@@ -161,6 +172,8 @@ pub(crate) struct All<H> {
     pub home: H,
     voice: Voice,
     pub pace: Pace,
+    /// Only one goes through the memory at a time.
+    reads: tokio::sync::Mutex<()>,
     /// What the person here has asked a guest, whose head is elsewhere. By what the line calls it.
     pub asked: Mutex<HashMap<Uuid, Turn>>,
 }
@@ -180,6 +193,43 @@ impl<H: Home> All<H> {
         }
     }
 
+    /// What `text` means, if there is a model for that and it is quick enough.
+    async fn meaning(&self, text: &str) -> Option<Meaning> {
+        if text.trim().is_empty() {
+            return None;
+        }
+        let until = Instant::now() + UNDERSTANDS;
+        // What has just happened may be what it is about.
+        self.reads(MOST_READS, UNDERSTANDS / 2).await;
+        let (_, mut model) = self.home.reader()?;
+        // What matters comes early, and a long text takes the model a lot of memory.
+        let text: String = text.chars().take(LONGEST_CUE).collect();
+        let rest = until.saturating_duration_since(Instant::now());
+        spawn_blocking(move || meaning(&mut *model, &text, rest, &Stop::default()).ok()).await.ok()?
+    }
+
+    /// Goes through at most so much of the memory that it has not read yet. If it does not get far, it goes on the next time.
+    async fn reads(&self, most: usize, within: Duration) {
+        let Ok(_alone) = self.reads.try_lock() else { return };
+        let Some((name, mut model)) = self.home.reader() else { return };
+        let Some(unread) = self.home.memory(|store| store.unread(name, most)).filter(|all| !all.is_empty()) else {
+            return;
+        };
+        let read = spawn_blocking(move || {
+            let until = Instant::now() + within;
+            let mut read: Vec<(EventId, String, Meaning)> = Vec::new();
+            for (id, fact) in unread {
+                let rest = until.saturating_duration_since(Instant::now());
+                let Ok(meaning) = meaning(&mut *model, &fact, rest, &Stop::default()) else { break };
+                read.push((id, fact, meaning));
+            }
+            read
+        });
+        let Ok(read) = read.await else { return };
+        self.home
+            .memory(|store| read.iter().try_for_each(|(id, fact, meaning)| store.has_read(*id, fact, name, meaning)));
+    }
+
     pub fn partner(&self, meeting: &Meeting) -> Option<Partner> {
         let state = self.state()?;
         let friend = state.friends.iter().find(|friend| friend.mascot_id == meeting.mascot)?;
@@ -195,7 +245,10 @@ impl<H: Home> All<H> {
     pub async fn line(&self, talk: &mut Talk, heard: Option<&str>, visit: Uuid) -> Option<Released> {
         // From before anything is looked up, so that whatever is taken back from now on counts.
         let now = unix_now();
-        let (epoch, next) = self.home.memory(|store| Ok((store.epoch()?, talk.next(store, heard, now)?)))?;
+        let cue = self.home.memory(|store| talk.cue(store, heard))?;
+        let meaning = self.meaning(&cue).await;
+        let (epoch, next) =
+            self.home.memory(|store| Ok((store.epoch()?, talk.next(store, heard, meaning.as_ref(), now)?)))?;
         let next = next?;
         let (to, last, mut model) = (talk.with.mascot_name.clone(), talk.last.clone(), (self.voice)());
         let manner = self.home.manner();
@@ -240,7 +293,8 @@ impl<H: Home> All<H> {
         let mut turn = new_turn(mascot, &text);
         self.engine.show_turn(turn.clone()).await;
         let (now, owner) = (turn.at, state.me.name.clone());
-        let knows = self.home.memory(|store| for_owner(store, &text, now)).unwrap_or_default();
+        let meaning = self.meaning(&text).await;
+        let knows = self.home.memory(|store| for_owner(store, &text, meaning.as_ref(), now)).unwrap_or_default();
         let mut model = (self.voice)();
         let (words, manner) = (text.clone(), self.home.manner());
         let said = spawn_blocking(move || {
@@ -364,7 +418,13 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                     }
                 }
             },
-            _ = thinks.tick() => think(&all, &mut wants).await,
+            _ = thinks.tick() => {
+                if !wants.is_busy {
+                    let all = all.clone();
+                    tokio::spawn(async move { all.reads(MOST_QUIET_READS, Duration::from_secs(60)).await });
+                }
+                think(&all, &mut wants).await;
+            }
         }
     }
 }

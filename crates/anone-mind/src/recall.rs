@@ -2,6 +2,7 @@
 
 use crate::{
     event::{EventId, Feeling, Kind, Source, Who},
+    meaning::Meaning,
     store::{Entry, Error, Note, Store},
     words::pairs,
 };
@@ -24,6 +25,8 @@ pub enum Method {
     M3,
     /// All of that.
     M4,
+    /// The same, and it also finds what is said in other words, if a model has read both. Without one it is `M4`.
+    M5,
 }
 
 /// What a mascot has before it when something comes to its mind.
@@ -36,7 +39,18 @@ pub struct Cue {
     pub person: Option<Uuid>,
     /// What was just said, or what it is looking at.
     pub words: String,
+    /// What those words mean, if there is a model that can tell.
+    pub meaning: Option<Meaning>,
 }
+
+/// Two texts that have nothing to do with each other are about this much alike to the model, and two that say the same thing are
+/// close to `SAME`. Both only hold for Ruri v3 70m: another model needs other numbers, from `anone-eval`.
+const OTHER: f32 = 0.80;
+const SAME: f32 = 0.88;
+/// From here on it is sure enough to speak of it when it is asked. It would rather know nothing than tell something else.
+const SURE: f32 = 0.85;
+/// How much it counts to mean the same.
+const MEANS: f32 = 1.5;
 
 pub fn recall(store: &Store, method: Method, cue: &Cue, most: usize) -> Result<Vec<Entry>, Error> {
     let entries = store.entries()?;
@@ -45,16 +59,29 @@ pub fn recall(store: &Store, method: Method, cue: &Cue, most: usize) -> Result<V
         return Ok(entries.iter().filter(with).take(most).cloned().collect());
     }
     let words = pairs(&cue.words);
-    let mut scores: Vec<f32> = entries.iter().map(|entry| score(entry, cue, &words)).collect();
-    if matches!(method, Method::M3 | Method::M4) {
+    let alike = match &cue.meaning {
+        Some(meaning) if method == Method::M5 => store.alike(meaning)?,
+        _ => HashMap::new(),
+    };
+    let means =
+        |entry: &Entry| alike.get(&entry.id).map_or(0.0, |alike| ((alike - OTHER) / (SAME - OTHER)).clamp(0.0, 1.0));
+    let mut scores: Vec<f32> = entries.iter().map(|entry| score(entry, cue, &words) + MEANS * means(entry)).collect();
+    if matches!(method, Method::M3 | Method::M4 | Method::M5) {
         settle(&entries, &store.notes()?, &mut scores);
     }
-    if matches!(method, Method::M2 | Method::M4) {
+    if matches!(method, Method::M2 | Method::M4 | Method::M5) {
         lead_on(&entries, &mut scores);
     }
     let mut order: Vec<usize> = (0..entries.len()).filter(|i| scores[*i] > 0.0).collect();
     order.sort_by(|a, b| scores[*b].total_cmp(&scores[*a]));
     Ok(order.into_iter().take(most).map(|i| entries[i].clone()).collect())
+}
+
+/// What has to do with `meaning` beyond doubt, the closest first. Empty as long as no model has read anything.
+pub fn surely_about(store: &Store, meaning: &Meaning) -> Result<Vec<EventId>, Error> {
+    let mut sure: Vec<(EventId, f32)> = store.alike(meaning)?.into_iter().filter(|(_, alike)| *alike >= SURE).collect();
+    sure.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.0.cmp(&a.0)));
+    Ok(sure.into_iter().map(|(id, _)| id).collect())
 }
 
 fn score(entry: &Entry, cue: &Cue, words: &[[char; 2]]) -> f32 {

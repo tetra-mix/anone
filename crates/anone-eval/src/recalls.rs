@@ -1,8 +1,14 @@
 //! Does the right thing come to its mind? What is right follows from the facts of the made-up days, and from nobody's taste.
 
 use crate::{dice::Dice, report::Row};
-use anone_mind::{Cue, Event, EventId, Feeling, Kind, Method, Source, Store, Who, recall};
-use std::time::Instant;
+use anone_mind::{
+    Cue, Event, EventId, Feeling, Kind, Meaning, Method, Source, Store, Who, meaning, model::Stop, recall, surely_about,
+};
+use anone_voice::Line;
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 const DAY: i64 = 24 * 3_600_000;
@@ -24,9 +30,11 @@ pub enum Group {
     OneLeadsToAnother,
     /// Two things of the same kind are both true, and someone asks for the older one. To take the newer one for the last word is wrong here.
     BothAreTrue,
+    /// As `OtherWords`, with fifty different things, each asked for in a way of its own. They are in `data`.
+    Meant,
 }
 
-pub const GROUPS: [Group; 6] =
+const GROUPS: [Group; 6] =
     [Group::Named, Group::WhoseIsIt, Group::Changed, Group::OtherWords, Group::OneLeadsToAnother, Group::BothAreTrue];
 
 pub struct Case {
@@ -49,6 +57,28 @@ pub enum Way {
     With(Method),
     /// Knows what is right. If it does not get everything, the cases are broken.
     Knows,
+}
+
+const READER: &str = "reader";
+
+/// Reads every text only once.
+pub struct Reader {
+    pub model: Line,
+    pub known: HashMap<String, Meaning>,
+}
+
+impl Reader {
+    pub fn read(&mut self, store: &mut Store) {
+        for (id, fact) in store.unread(READER, 1 << 20).expect("it is in memory") {
+            store.has_read(id, &fact, READER, self.of(&fact)).expect("it is in memory");
+        }
+    }
+
+    pub fn of(&mut self, text: &str) -> &Meaning {
+        self.known.entry(text.into()).or_insert_with(|| {
+            meaning(&mut self.model, text, Duration::from_secs(60), &Stop::default()).expect("the model runs")
+        })
+    }
 }
 
 struct World {
@@ -121,7 +151,65 @@ pub fn cases(is_holdout: bool, per_group: usize, seed: u64) -> Vec<Case> {
             all.push(case);
         }
     }
+    all.extend(meant(is_holdout, seed));
     all
+}
+
+/// What there is to remember, and what is said later about it in quite different words.
+fn meant(is_holdout: bool, seed: u64) -> Vec<Case> {
+    let lines = if is_holdout {
+        include_str!("../data/meanings-holdout.tsv")
+    } else {
+        include_str!("../data/meanings-tune.tsv")
+    };
+    let lines: Vec<Vec<&str>> = lines.lines().map(|line| line.split('\t').collect()).collect();
+    let make = |(n, asked): (usize, &Vec<&str>)| {
+        // The others are what it has to be told from.
+        let mut dice = Dice::new(seed, (Group::Meant as u64) << 32 | n as u64);
+        let mut store = Store::in_memory().expect("it is in memory");
+        let mut right = vec![];
+        for i in dice.shuffled(lines.len()) {
+            let [fact, topics, _] = lines[i][..] else { panic!("there are three columns") };
+            let days = 1 + dice.up_to(60) as i64;
+            let topics: Vec<&str> = topics.split('|').collect();
+            let event = event(days, Kind::Talked, Who::Owner, None, fact.into(), &topics);
+            let id = store.remember(&event, fact, None).expect("it is in memory");
+            right.extend((i == n).then_some(id));
+        }
+        while store.dream(NOW).expect("it is in memory") {}
+        // Its person asks at home.
+        let cue = Cue { now: NOW, words: asked[2].into(), ..Cue::default() };
+        Case { id: format!("Meant-{n}"), group: Group::Meant, store, cue, right, wrong: vec![] }
+    };
+    lines.iter().enumerate().map(make).collect()
+}
+
+/// Lets a model read all that there is in the cases.
+pub fn read(cases: &mut [Case], reader: &mut Reader) {
+    for case in cases {
+        reader.read(&mut case.store);
+        case.cue.meaning = Some(reader.of(&case.cue.words).clone());
+    }
+}
+
+/// Whether it knows what it is asked for when it has to be sure, and stays silent when it knows nothing of it: of fifty and of twenty
+/// questions, how many.
+pub fn sure(is_holdout: bool, seed: u64, reader: &mut Reader) -> (usize, usize, usize) {
+    let mut cases = meant(is_holdout, seed);
+    read(&mut cases, reader);
+    let about = |case: &Case, meaning: &Meaning| surely_about(&case.store, meaning).expect("it is in memory");
+    let (mut right, mut wrong) = (0, 0);
+    for case in &cases {
+        match about(case, case.cue.meaning.as_ref().expect("it was read")).first() {
+            Some(id) if *id == case.right[0] => right += 1,
+            Some(_) => wrong += 1,
+            None => {}
+        }
+    }
+    let nothing =
+        if is_holdout { include_str!("../data/nothing-holdout.tsv") } else { include_str!("../data/nothing-tune.tsv") };
+    let silent = nothing.lines().filter(|words| about(&cases[0], reader.of(words)).is_empty()).count();
+    (right, wrong, silent)
 }
 
 fn make(group: Group, words: &Words, noise: usize, dice: &mut Dice) -> Case {
@@ -145,7 +233,7 @@ fn make(group: Group, words: &Words, noise: usize, dice: &mut Dice) -> Case {
         )
     };
     let days = 2 + dice.up_to(12) as i64;
-    let mut cue = Cue { now: NOW, peer: Some(friend.0), person: Some(friend.1), words: String::new() };
+    let mut cue = Cue { now: NOW, peer: Some(friend.0), person: Some(friend.1), ..Cue::default() };
     let (mut right, mut wrong) = (Vec::new(), Vec::new());
     match group {
         Group::Named => {
@@ -183,6 +271,7 @@ fn make(group: Group, words: &Words, noise: usize, dice: &mut Dice) -> Case {
             wrong.push(event(days, Kind::Seen, Who::Owner, None, fact(&newer), &[work.0, &newer]));
             cue.words = ask(work.1, dice);
         }
+        Group::Meant => unreachable!("`meant` makes those"),
     }
     let mut events: Vec<(Event, u8)> =
         right.into_iter().map(|e| (e, 1)).chain(wrong.into_iter().map(|e| (e, 2))).collect();
@@ -263,7 +352,7 @@ fn score(case: &mut Case, way: Way, dice: &mut Dice) -> f64 {
 }
 
 pub fn rows(cases: &mut [Case], seed: u64) -> Vec<Row> {
-    let methods = [Method::M0, Method::M1, Method::M2, Method::M3, Method::M4].map(Way::With);
+    let methods = [Method::M0, Method::M1, Method::M2, Method::M3, Method::M4, Method::M5].map(Way::With);
     let mut rows = Vec::new();
     for way in [Way::Nothing, Way::Chance].into_iter().chain(methods).chain([Way::Knows]) {
         let mut dice = Dice::new(seed, 7);

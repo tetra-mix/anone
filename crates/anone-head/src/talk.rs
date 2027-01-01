@@ -2,7 +2,8 @@
 
 use crate::tastes::{kind_in, kinds, own, things_in};
 use anone_mind::{
-    Atom, Cue, Entry, Error, Event, EventId, Feeling, Kind, Listener, Method, Source, Store, Who, keeps_secret, recall,
+    Atom, Cue, Entry, Error, Event, EventId, Feeling, Kind, Listener, Meaning, Method, Source, Store, Who,
+    keeps_secret, recall, surely_about,
 };
 use anone_voice::Say;
 use std::collections::HashSet;
@@ -91,12 +92,26 @@ impl Talk {
         (self.lines, self.has_reacted, self.has_asked, self.waits_for) = (0, false, false, None);
     }
 
-    /// None: it has nothing more to say, which is fine.
-    pub fn next(&mut self, store: &Store, heard: Option<&str>, now: i64) -> Result<Option<Next>, Error> {
+    /// What it has in mind before it speaks, for a model to tell what that means.
+    pub fn cue(&self, store: &Store, heard: Option<&str>) -> Result<String, Error> {
+        match heard.filter(|words| says_something(words) || is_question(words)) {
+            Some(words) => Ok(words.into()),
+            None => self.likes(store),
+        }
+    }
+
+    /// `meaning`: that of its `cue`. None: it has nothing more to say, which is fine.
+    pub fn next(
+        &mut self,
+        store: &Store,
+        heard: Option<&str>,
+        meaning: Option<&Meaning>,
+        now: i64,
+    ) -> Result<Option<Next>, Error> {
         if self.lines >= MOST_LINES {
             return Ok(None);
         }
-        let next = self.think(store, heard, now)?;
+        let next = self.think(store, heard, meaning, now)?;
         self.lines += usize::from(next.is_some());
         match &next {
             Some(Next::Tell(atom)) => drop(self.told.insert(atom.event())),
@@ -110,14 +125,26 @@ impl Talk {
         Ok(next)
     }
 
-    fn think(&mut self, store: &Store, heard: Option<&str>, now: i64) -> Result<Option<Next>, Error> {
+    fn think(
+        &mut self,
+        store: &Store,
+        heard: Option<&str>,
+        meaning: Option<&Meaning>,
+        now: i64,
+    ) -> Result<Option<Next>, Error> {
         if heard.is_none_or(is_greeting) && !self.has_greeted {
             self.has_greeted = true;
             return Ok(Some(Next::Greet));
         }
+        // It may look like a mere nod, and still be about something that it knows.
+        if let Some(words) = heard.filter(|words| !says_something(words))
+            && let Some(Next::Tell(atom)) = self.answer(store, words, meaning)?
+        {
+            return Ok(Some(Next::Tell(atom)));
+        }
         // To a mere "oh, really?" there is nothing to say. It goes on with its own things.
         if let Some(words) = heard.filter(|words| says_something(words)) {
-            if let Some(answer) = self.answer(store, words)? {
+            if let Some(answer) = self.answer(store, words, meaning)? {
                 return Ok(Some(answer));
             }
             // To nod along to everything would be all that it ever does.
@@ -126,36 +153,55 @@ impl Talk {
                 return Ok(Some(Next::React { words: words.into(), feeling: feeling_of(words) }));
             }
         }
-        if let Some(atom) = self.news(store, heard, now)? {
+        if let Some(atom) = self.news(store, heard, meaning, now)? {
             return Ok(Some(Next::Tell(atom)));
         }
         if self.has_asked { Ok(None) } else { self.wonders(store) }
     }
 
     /// To a question. None if it is none.
-    fn answer(&self, store: &Store, words: &str) -> Result<Option<Next>, Error> {
-        if !words.trim_end().ends_with(['？', '?']) {
+    fn answer(&self, store: &Store, words: &str, meaning: Option<&Meaning>) -> Result<Option<Next>, Error> {
+        if !is_question(words) {
             return Ok(None);
         }
-        let Some(kind) = kind_in(words) else { return Ok(Some(Next::DontKnow)) };
+        let to = Listener::Friend(self.with.person);
+        let Some(kind) = kind_in(words) else {
+            // Most of what comes to its mind is not for them.
+            for id in knows_about(store, words, meaning)? {
+                if let Some(atom) = store.atoms(to, &[id])?.pop() {
+                    return Ok(Some(Next::Tell(atom)));
+                }
+            }
+            return Ok(Some(Next::DontKnow));
+        };
         let is_it =
             |entry: &&Entry| entry.event.who == Who::Myself && entry.event.topics.first().is_some_and(|t| t == kind);
         let Some(id) = store.entries()?.iter().find(is_it).map(|entry| entry.id) else {
             return Ok(Some(Next::DontKnow));
         };
-        let atom = store.atoms(Listener::Friend(self.with.person), &[id])?.pop();
+        let atom = store.atoms(to, &[id])?.pop();
         Ok(Some(atom.map_or(Next::DontKnow, Next::Tell)))
     }
 
-    /// The best of what has happened that they have not heard yet.
-    fn news(&self, store: &Store, heard: Option<&str>, now: i64) -> Result<Option<Atom>, Error> {
+    /// What they like, as far as it knows. That is what it thinks of when it sees them.
+    fn likes(&self, store: &Store) -> Result<String, Error> {
         let all = store.entries()?;
-        let theirs = |entry: &&Entry| entry.event.who == Who::Mascot(self.with.mascot);
-        // What they like is what it thinks of when it sees them.
-        let likes = all.iter().filter(theirs).flat_map(|entry| entry.event.topics.iter().skip(1).cloned());
-        let words = likes.chain(heard.map(Into::into)).collect::<Vec<_>>().join(" ");
-        let cue = Cue { now, peer: Some(self.with.mascot), person: Some(self.with.person), words };
-        for entry in recall(store, Method::M4, &cue, MOST_IDEAS)? {
+        let theirs = all.iter().filter(|entry| entry.event.who == Who::Mascot(self.with.mascot));
+        Ok(theirs.flat_map(|entry| entry.event.topics.iter().skip(1).cloned()).collect::<Vec<_>>().join(" "))
+    }
+
+    /// The best of what has happened that they have not heard yet.
+    fn news(
+        &self,
+        store: &Store,
+        heard: Option<&str>,
+        meaning: Option<&Meaning>,
+        now: i64,
+    ) -> Result<Option<Atom>, Error> {
+        let words = format!("{} {}", self.likes(store)?, heard.unwrap_or_default());
+        let (peer, person) = (Some(self.with.mascot), Some(self.with.person));
+        let cue = Cue { now, peer, person, words, meaning: meaning.cloned() };
+        for entry in recall(store, Method::M5, &cue, MOST_IDEAS)? {
             let is_taste =
                 entry.event.who == Who::Myself && entry.event.topics.first().is_some_and(|t| kinds().any(|k| k == t));
             let is_old = now - entry.event.at > 7 * DAY_MS;
@@ -196,7 +242,7 @@ impl Talk {
             (format!("{name}が、{kind}は{thing}だと言っていた"), vec![kind.to_string(), thing.to_string()])
         } else {
             // Of a blue picture, the picture.
-            let (_, thing) = all.last().filter(|_| !words.trim_end().ends_with(['？', '?']))?;
+            let (_, thing) = all.last().filter(|_| !is_question(words))?;
             let topics = all.iter().rev().take(3).map(|(_, thing)| thing.to_string());
             (format!("{name}と{thing}の話をした"), ["話したこと".to_string()].into_iter().chain(topics).collect())
         };
@@ -217,6 +263,10 @@ impl Talk {
 
 fn is_greeting(words: &str) -> bool {
     ["こんにちは", "やっほー", "あそぼ", "やあ", "おじゃまします"].iter().any(|hello| words.contains(hello))
+}
+
+fn is_question(words: &str) -> bool {
+    words.trim_end().ends_with(['？', '?'])
 }
 
 /// More than a nod.
@@ -261,7 +311,7 @@ pub fn tastes_of(mascot: Uuid, now: i64) -> Vec<Event> {
 
 /// What its person has told it, as far as it has words for that. None if they want it to stay between them.
 pub fn told_by_owner(owner: &str, words: &str, now: i64) -> Option<Event> {
-    if keeps_secret(words) || words.trim_end().ends_with(['？', '?']) {
+    if keeps_secret(words) || is_question(words) {
         return None;
     }
     let (kind, thing) = things_in(words).into_iter().next()?;
@@ -285,31 +335,44 @@ pub fn told_by_owner(owner: &str, words: &str, now: i64) -> Option<Event> {
     })
 }
 
-/// What it knows that has to do with what its person says. It would rather know nothing than tell something else.
-pub fn for_owner(store: &Store, words: &str, now: i64) -> Result<Vec<Atom>, Error> {
+/// Whether someone whom the words name is the one that it is about.
+fn is_named(entry: &Entry, words: &str) -> bool {
+    let name = entry.event.fact.split(['が', 'と', 'は', 'の', 'に']).next();
+    name.is_some_and(|name| !name.is_empty() && words.contains(name) && !name.starts_with("好き"))
+}
+
+/// What surely has to do with a question, although it may be in other words. What is about someone else than the question is not it.
+fn knows_about(store: &Store, words: &str, meaning: Option<&Meaning>) -> Result<Vec<EventId>, Error> {
+    let Some(meaning) = meaning else { return Ok(vec![]) };
+    let all = store.entries()?;
+    let named: Vec<EventId> = all.iter().filter(|entry| is_named(entry, words)).map(|entry| entry.id).collect();
+    let mut sure = surely_about(store, meaning)?;
+    sure.retain(|id| named.is_empty() || named.contains(id));
+    Ok(sure)
+}
+
+/// What it knows that has to do with what its person says. `meaning`: that of the words. It would rather know nothing than tell
+/// something else.
+pub fn for_owner(store: &Store, words: &str, meaning: Option<&Meaning>, now: i64) -> Result<Vec<Atom>, Error> {
     let asks_for_day = ["なにして", "何して", "どうだった", "きょう", "今日", "なにがあった", "何があった"];
     let asks_for_day = asks_for_day.iter().any(|ask| words.contains(ask));
     let things = things_in(words);
     let kind = kind_in(words);
+    let cue = Cue { now, words: words.into(), meaning: meaning.cloned(), ..Cue::default() };
     // Whose favorite it is depends on who is named. Otherwise it speaks of itself.
-    let cue = Cue { now, words: words.into(), ..Cue::default() };
-    let is_named = |entry: &Entry| {
-        entry
-            .event
-            .fact
-            .split(['が', 'と', 'は'])
-            .next()
-            .is_some_and(|name| words.contains(name) && !name.starts_with("好き"))
-    };
     let fits = |entry: &Entry| {
         let Event { topics, who, .. } = &entry.event;
         let is_kind = kind.is_some_and(|kind| topics.first().is_some_and(|t| t == kind));
         let is_thing = topics.iter().skip(1).any(|topic| things.iter().any(|(_, thing)| thing == topic));
-        (is_kind && (is_named(entry) || *who == Who::Myself)) || (kind.is_none() && is_thing)
+        (is_kind && (is_named(entry, words) || *who == Who::Myself)) || (kind.is_none() && is_thing)
     };
-    let mut found: Vec<Entry> = recall(store, Method::M4, &cue, MOST_IDEAS)?.into_iter().filter(fits).collect();
-    found.sort_by_key(|entry| !is_named(entry));
+    let mut found: Vec<Entry> = recall(store, Method::M5, &cue, MOST_IDEAS)?.into_iter().filter(fits).collect();
+    found.sort_by_key(|entry| !is_named(entry, words));
     let mut ids: Vec<EventId> = found.iter().map(|entry| entry.id).collect();
+    // For a favorite there is a word of its own, and whoever asks for one wants no other.
+    if ids.is_empty() && kind.is_none() {
+        ids = knows_about(store, words, meaning)?;
+    }
     if ids.is_empty() && asks_for_day {
         let is_taste = |entry: &Entry| entry.event.topics.first().is_some_and(|t| kinds().any(|kind| kind == t));
         let today = store.entries()?.into_iter().filter(|entry| now - entry.event.at < DAY_MS && !is_taste(entry));
@@ -344,20 +407,20 @@ mod tests {
     #[test]
     fn it_answers_what_it_is_asked_and_not_what_it_does_not_know() {
         let (store, mut talk) = (store(), talk());
-        let next = talk.next(&store, Some("ねえ、好きな色ってある？"), NOW).unwrap();
+        let next = talk.next(&store, Some("ねえ、好きな色ってある？"), None, NOW).unwrap();
         let Some(Next::Tell(atom)) = next else { panic!("{next:?}") };
         assert!(atom.text().starts_with("好きな色は"));
-        let next = talk.next(&store, Some("レンはきのうどこに行ってたの？"), NOW).unwrap();
+        let next = talk.next(&store, Some("レンはきのうどこに行ってたの？"), None, NOW).unwrap();
         assert!(matches!(next, Some(Next::DontKnow)), "{next:?}");
     }
 
     #[test]
     fn it_greets_back_and_does_not_answer_a_nod() {
         let (store, mut talk) = (store(), talk());
-        assert!(matches!(talk.next(&store, Some("ポポ、こんにちは"), NOW).unwrap(), Some(Next::Greet)));
-        assert!(matches!(talk.next(&store, Some("えっ、そうなの？"), NOW).unwrap(), Some(Next::Ask(_))));
-        assert!(matches!(talk.next(&store, Some("ピアノを弾いたの"), NOW).unwrap(), Some(Next::React { .. })));
-        assert!(talk.next(&store, None, NOW).unwrap().is_none(), "it has said enough");
+        assert!(matches!(talk.next(&store, Some("ポポ、こんにちは"), None, NOW).unwrap(), Some(Next::Greet)));
+        assert!(matches!(talk.next(&store, Some("えっ、そうなの？"), None, NOW).unwrap(), Some(Next::Ask(_))));
+        assert!(matches!(talk.next(&store, Some("ピアノを弾いたの"), None, NOW).unwrap(), Some(Next::React { .. })));
+        assert!(talk.next(&store, None, None, NOW).unwrap().is_none(), "it has said enough");
     }
 
     #[test]
@@ -392,10 +455,66 @@ mod tests {
         let event = told_by_owner("レン", "ねこが好きなんだ", NOW).unwrap();
         assert_eq!(event.fact, "レンが、ねこが好きだと言っていた");
         store.remember(&event, &event.fact, None).unwrap();
-        let knows = |words| for_owner(&store, words, NOW).unwrap().first().map(|atom| atom.text().to_string());
+        let knows = |words| for_owner(&store, words, None, NOW).unwrap().first().map(|atom| atom.text().to_string());
         assert_eq!(knows("レンの好きな動物は？").as_deref(), Some("レンが、ねこが好きだと言っていた"));
         assert!(knows("好きな色は？").unwrap().starts_with("好きな色は"));
         assert_eq!(knows("宿題おわった？"), None);
         assert!(told_by_owner("レン", "猫が好きなのは内緒", NOW).is_none());
+    }
+
+    fn place(x: f32, y: f32) -> Meaning {
+        Meaning::new(&[x, y]).unwrap()
+    }
+
+    /// Everything that is unread means the same.
+    fn read(store: &mut Store, meaning: &Meaning) {
+        for (id, fact) in store.unread("a", 99).unwrap() {
+            store.has_read(id, &fact, "a", meaning).unwrap();
+        }
+    }
+
+    #[test]
+    fn it_understands_other_words_and_keeps_what_is_not_for_them() {
+        let mut store = store();
+        read(&mut store, &place(0.0, 1.0));
+        let owners =
+            |fact: &str| Event { fact: fact.into(), ..told_by_owner("レン", "絵を描いた", NOW).unwrap() };
+        let bike = owners("レンが、自転車で転んだと言っていた");
+        store.remember(&bike, &bike.fact, None).unwrap();
+        read(&mut store, &place(1.0, 0.0));
+        let meant = place(1.0, 0.05);
+
+        let knows = |words, meaning| for_owner(&store, words, meaning, NOW).unwrap();
+        assert_eq!(knows("二輪車のけが、なおった？", Some(&meant))[0].text(), bike.fact);
+        assert!(knows("二輪車のけが、なおった？", None).is_empty());
+        assert!(knows("いま何時？", Some(&place(-1.0, 0.1))).is_empty());
+
+        // It is still held back.
+        let heard = Some("二輪車でけがをした人、だれかいる？");
+        let next = talk().next(&store, heard, Some(&meant), NOW).unwrap();
+        assert!(matches!(next, Some(Next::DontKnow)), "{next:?}");
+        store.pass(HOLD_MS).unwrap();
+        let next = talk().next(&store, heard, Some(&meant), NOW).unwrap();
+        assert!(matches!(&next, Some(Next::Tell(atom)) if atom.text() == bike.fact), "{next:?}");
+        let next = talk().next(&store, Some("けが、平気？"), Some(&meant), NOW).unwrap();
+        assert!(matches!(next, Some(Next::Tell(_))), "{next:?}");
+    }
+
+    #[test]
+    fn it_does_not_take_one_for_another() {
+        let mut store = store();
+        let hears = |name: &str, n| Event {
+            who: Who::Mascot(Uuid::from_u128(n)),
+            fact: format!("{name}が、泳げないと言っていた"),
+            ..told_by_owner("レン", "海が好き", NOW).unwrap()
+        };
+        for (name, n) in [("モコ", 3), ("ポポ", 1)] {
+            let event = hears(name, n);
+            store.remember(&event, &event.fact, None).unwrap();
+        }
+        read(&mut store, &place(1.0, 0.0));
+        let meant = place(1.0, 0.0);
+        let atoms = for_owner(&store, "モコって水は平気？", Some(&meant), NOW).unwrap();
+        assert!(!atoms.is_empty() && atoms.iter().all(|atom| atom.text().starts_with("モコ")), "{atoms:?}");
     }
 }

@@ -16,7 +16,9 @@
 `crates/anone-eval`。本番と同じ `anone-mind` と `anone-voice` を、画面と通信だけ外して動かす。
 
 ```sh
-cargo run --release -p anone-eval -- recall                       # 記憶。モデルは要らない
+cargo run --release -p anone-eval -- recall                       # 記憶。M5 まで測るには --features llama と --model ruri.gguf
+cargo run --release -p anone-eval --features llama -- locomo locomo10.json --model ruri.gguf            # 公開のもの
+cargo run --release -p anone-eval --features llama -- longmemeval longmemeval_s_cleaned.json --model ruri.gguf
 cargo run --release -p anone-eval -- goals [--model a.gguf]       # 目標
 cargo run --release -p anone-eval --features llama -- voices --model a.gguf --out results/a
 cargo run --release -p anone-eval --features llama -- judge --model judge.gguf results/a/scores.jsonl results/b/scores.jsonl
@@ -65,12 +67,12 @@ cargo run --release -p anone-eval --features llama -- judge --model judge.gguf r
 
 全部の組み合わせは試さない。前の段で決めたものを固定して進む。
 
-1. 記憶 M0〜M4（モデルなし。思い出す、取り違えない）
+1. 記憶 M0〜M5（M4 まではモデルなし。思い出す、取り違えない）
 2. 目標 G0、G1、G2（モデルごと）。G0 に決めたので、G1 と G2 のコードは消した
 3. ことば: モデル × 例文の有無 × 検査の有無
 4. 勝ったものを合わせて、`holdout` と、数日を通した暮らし
 
-公開のベンチマーク（LongMemEval、LoCoMo）は英語で、長い質問応答を測る。記憶の検索だけを、二番目の手がかりとして使う。anone の体験の点としては扱わない。
+公開のベンチマーク（LongMemEval、LoCoMo）は英語で、長い質問応答を測る。記憶の検索だけを、二番目の手がかりとして使う。anone の体験の点としては扱わない。ファイルは配布元から取り、リポジトリには入れない（LoCoMo は非商用の条件）。
 
 ## 7. 結果
 

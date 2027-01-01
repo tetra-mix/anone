@@ -105,7 +105,7 @@ export interface DiaryLine {
   told: string[]
 }
 
-/** A language model that can find the words of the mascots, on this PC. See words.rs. */
+/** A model that runs on this PC, and finds the words of the mascots or what they remember. See words.rs. */
 export interface Offer {
   id: string
   name: string
@@ -115,6 +115,8 @@ export interface Offer {
   termsPage: string
   bytes: number
   needsMb: number
+  /** It is for remembering, and not for words. */
+  reads: boolean
   inUse: boolean
   /** The bytes that are here, while it is coming. */
   getting: number | null
@@ -152,7 +154,7 @@ export const host = {
   stopOffer: () => invoke<void>('stop_offer'),
   manners: () => invoke<Manner[]>('manners'),
   setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
-  removeOffer: () => invoke<void>('remove_offer'),
+  removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),

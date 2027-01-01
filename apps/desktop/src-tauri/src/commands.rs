@@ -167,7 +167,7 @@ fn write(handle: &AppHandle, action: impl FnOnce(&mut Store) -> Result<(), anone
     done?.ok_or_else(|| "UNAUTHORIZED".into())
 }
 
-/// The models that can find the words.
+/// The models that there are to get.
 #[tauri::command]
 async fn offers(handle: AppHandle) -> Vec<words::Shown> {
     words::offers(&handle)
@@ -184,8 +184,8 @@ async fn stop_offer(handle: AppHandle) {
 }
 
 #[tauri::command]
-async fn remove_offer(handle: AppHandle) -> Answer {
-    if words::remove(&handle).await { Ok(()) } else { Err("INTERNAL".into()) }
+async fn remove_offer(handle: AppHandle, id: String) -> Answer {
+    if words::remove(&handle, &id).await { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 /// The ways to talk that there are to choose from.

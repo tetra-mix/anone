@@ -247,6 +247,12 @@ fn main() {
     {
         anone_voice::serve(model.as_ref());
     }
+    #[cfg(feature = "llama")]
+    if let [_, flag, model] = &std::env::args_os().collect::<Vec<_>>()[..]
+        && flag == anone_voice::READER_FLAG
+    {
+        anone_voice::serve_reader(model.as_ref());
+    }
     let app = App {
         server: std::env::var("ANONE_SERVER_URL").unwrap_or_else(|_| SERVER.into()),
         profile: std::env::var("ANONE_PROFILE").unwrap_or_else(|_| "default".into()),
