@@ -1,5 +1,5 @@
 //! The head of a mascot: what has happened to it, what it makes of that, and what it would like to do next. Its body, which walks
-//! and nods, is `anone-behavior`. The design is in `docs/design/v2`.
+//! and nods, is `anone-behavior`. The design is in `docs/design`.
 //!
 //! Times are in Unix milliseconds and come from outside, as does chance. So the same days can be lived again in a moment.
 

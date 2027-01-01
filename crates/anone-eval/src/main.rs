@@ -1,4 +1,4 @@
-//! What the numbers mean is in `docs/design/v2/07-evaluation.md`.
+//! What the numbers mean is in `docs/design/07-evaluation.md`.
 
 mod dice;
 mod goals;

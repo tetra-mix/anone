@@ -1,5 +1,5 @@
 //! The line between two PCs during a visit. The body of the mascot is at one of them, and its head at the other. What they may say
-//! to each other is in `anone_mind::wire`, and the design in `docs/design/v2/06-peer.md`.
+//! to each other is in `anone_mind::wire`, and the design in `docs/design/06-peer.md`.
 
 mod keep;
 mod link;

@@ -1,6 +1,6 @@
 //! Tells what a text is about, by what it means: a small model finds the place of the text among all texts, and the nearest of a few
 //! examples says the rest. They are in `topics.tsv`, and their places in `topics.bin`, in the same order (see
-//! `crates/anone-eval/screens/topics.py`). The model writes nothing. How well that goes is in `docs/design/v2/results.md`.
+//! `crates/anone-eval/screens/topics.py`). The model writes nothing. How well that goes is in `docs/experiments.md`.
 
 use anone_mind::{
     Meaning, meaning,
