@@ -1,14 +1,15 @@
 use anone_core::{Place, Scene, View, types::VisitState};
 use anone_stage::Roams;
-use muda::IsMenuItem;
+use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{
-    AppHandle, Manager, Wry,
+    AppHandle, Emitter, Manager, Wry,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
 };
+use uuid::Uuid;
 
-use crate::{App, commands, log, quit, stage, watch, windows};
+use crate::{App, chatter, chatter::Quiet, commands, log, quit, stage, watch, windows};
 
 const HOME: &str = "家を開く";
 const DIARY: &str = "日記を読む";
@@ -19,7 +20,11 @@ const DISMISS: &str = "お客さんを帰してあげる";
 const REST: &str = "今日はおやすみ（誰も来ない）";
 const PUT_AWAY: &str = "画面から隠す";
 const WATCH: &str = "アプリの画面を見る";
-const ROAMS: &str = "動きまわる";
+const ROAMS: &str = "動き";
+const QUIET: &str = "今は静かに";
+const HOW_LONG: [(&str, &str, Quiet); 2] =
+    [("quiet_hour", "1時間", Quiet::Hour), ("quiet_today", "今日だけ", Quiet::Today)];
+const MAY_TALK: &str = "もう話していいよ";
 const HOW_OFTEN: [(&str, &str, Roams); 3] = [
     ("roams_never", "じっとしている", Roams::Never),
     ("roams_sometimes", "ときどき", Roams::Sometimes),
@@ -37,6 +42,8 @@ struct Items {
     put_away: CheckMenuItem<Wry>,
     watch: CheckMenuItem<Wry>,
     roams: Vec<CheckMenuItem<Wry>>,
+    quiet: Vec<CheckMenuItem<Wry>>,
+    may_talk: MenuItem<Wry>,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
@@ -56,6 +63,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .collect::<tauri::Result<Vec<_>>>()?;
     let entries: Vec<_> = roams.iter().map(|item| item as &dyn tauri::menu::IsMenuItem<Wry>).collect();
     let how_often = Submenu::with_items(app, ROAMS, true, &entries)?;
+    let quiet = HOW_LONG
+        .iter()
+        .map(|(id, text, _)| CheckMenuItem::with_id(app, *id, text, true, false, None::<&str>))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let may_talk = MenuItem::with_id(app, "may_talk", MAY_TALK, false, None::<&str>)?;
+    let mut entries: Vec<_> = quiet.iter().map(|item| item as &dyn tauri::menu::IsMenuItem<Wry>).collect();
+    entries.push(&may_talk);
+    let be_quiet = Submenu::with_items(app, QUIET, true, &entries)?;
     let quit_item = MenuItem::with_id(app, "quit", QUIT, true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
@@ -68,6 +83,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &call,
             &dismiss,
             &rest,
+            &be_quiet,
             &how_often,
             &watch,
             &put_away,
@@ -76,7 +92,24 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
 
-    app.on_menu_event(|app, event| match event.id().as_ref() {
+    app.on_menu_event(|app, event| choose(app, event.id().as_ref()));
+    let tray = TrayIconBuilder::with_id("anone").tooltip("anone").menu(&menu);
+    let tray = match app.default_window_icon() {
+        Some(icon) => tray.icon(icon.clone()),
+        None => tray,
+    };
+    // Some Linux desktops have no tray. The mascot has the same menu.
+    if let Err(error) = tray.build(app) {
+        log::note(&format!("there is no tray: {error}"));
+    }
+    app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, watch, roams, quiet, may_talk });
+    check_quiet(app);
+    Ok(())
+}
+
+/// What is chosen in the tray, and in the menu beside a mascot.
+pub fn choose(app: &AppHandle, id: &str) {
+    match id {
         "home" => {
             let _ = windows::open_home(app);
         }
@@ -104,25 +137,18 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 let _ = windows::open_home(app);
             }
         }
+        "may_talk" => chatter::hush(app, None),
         "quit" => quit(app),
         id => {
             if let Some((_, _, roams)) = HOW_OFTEN.iter().find(|(known, _, _)| *known == id) {
                 stage::set_roams(app, *roams);
                 check_roams(app);
             }
+            if let Some((_, _, quiet)) = HOW_LONG.iter().find(|(known, _, _)| *known == id) {
+                chatter::hush(app, Some(*quiet));
+            }
         }
-    });
-    let tray = TrayIconBuilder::with_id("anone").tooltip("anone").menu(&menu);
-    let tray = match app.default_window_icon() {
-        Some(icon) => tray.icon(icon.clone()),
-        None => tray,
-    };
-    // Some Linux desktops have no tray. The mascot has the same menu.
-    if let Err(error) = tray.build(app) {
-        log::note(&format!("there is no tray: {error}"));
     }
-    app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, watch, roams });
-    Ok(())
 }
 
 /// Whether no mascot comes today.
@@ -142,10 +168,23 @@ pub fn check_roams(app: &AppHandle) {
     for (item, (_, _, roams)) in app.state::<Items>().roams.iter().zip(HOW_OFTEN) {
         let _ = item.set_checked(roams == chosen);
     }
+    tell(app);
+}
+
+/// Checks for how long it is quiet in the tray, if it is.
+pub fn check_quiet(app: &AppHandle) {
+    let chosen = chatter::quiet(app).map(|(quiet, _)| quiet);
+    let items = app.state::<Items>();
+    for (item, (_, _, quiet)) in items.quiet.iter().zip(HOW_LONG) {
+        let _ = item.set_checked(chosen == Some(quiet));
+    }
+    let _ = items.may_talk.set_enabled(chosen.is_some());
+    tell(app);
 }
 
 pub fn check_watch(app: &AppHandle, on: bool) {
     let _ = app.state::<Items>().watch.set_checked(on);
+    tell(app);
 }
 
 fn talk(app: &AppHandle, place: Place) {
@@ -154,32 +193,30 @@ fn talk(app: &AppHandle, place: Place) {
     }
 }
 
-/// Opens the menu of the mascots at the pointer, and returns when it is closed. Call it on the main thread.
-pub fn show(app: &AppHandle) {
-    let items = app.state::<Items>();
-    let item = |id: &str, text: &str, enabled: bool| muda::MenuItem::with_id(id, text, enabled, None);
-    let chosen = stage::roams(app);
-    let roams = HOW_OFTEN.map(|(id, text, roams)| muda::CheckMenuItem::with_id(id, text, true, roams == chosen, None));
-    let how_often = muda::Submenu::new(ROAMS, true);
-    for item in &roams {
-        let _ = how_often.append(item);
+/// What the menu beside a mascot cannot tell from the snapshot. See MenuView.tsx.
+#[derive(Clone, Serialize)]
+pub struct Shown {
+    /// None: it is the menu of the cushion.
+    mascot: Option<Uuid>,
+    roams: Roams,
+    /// None: there is no way to look at windows here.
+    watches: Option<bool>,
+    /// None: it may talk.
+    quiet: Option<Quiet>,
+}
+
+pub fn shown(app: &AppHandle) -> Shown {
+    Shown {
+        mascot: *app.state::<App>().menu_of.lock().unwrap(),
+        roams: stage::roams(app),
+        watches: watch::is_possible(app).then(|| watch::is_on(app)),
+        quiet: chatter::quiet(app).map(|(quiet, _)| quiet),
     }
-    let entries: [&dyn IsMenuItem; 10] = [
-        &item("home", HOME, true),
-        &item("diary", DIARY, true),
-        &item("call", CALL, items.call.is_enabled().unwrap_or(false)),
-        &item("dismiss", DISMISS, items.dismiss.is_enabled().unwrap_or(false)),
-        &muda::CheckMenuItem::with_id("rest", REST, items.rest.is_enabled().unwrap_or(false), rests_now(app), None),
-        &how_often,
-        &muda::CheckMenuItem::with_id("watch", WATCH, true, watch::is_on(app), None),
-        &item("hide", PUT_AWAY, true),
-        &muda::PredefinedMenuItem::separator(),
-        &item("quit", QUIT, true),
-    ];
-    match muda::Menu::with_items(&entries) {
-        Ok(menu) => stage::with_window(|window| window.show_menu(&menu)),
-        Err(error) => log::note(&format!("there is no menu: {error}")),
-    }
+}
+
+/// Keeps the menu beside a mascot in step, if it is open.
+pub fn tell(app: &AppHandle) {
+    let _ = app.emit("menu", shown(app));
 }
 
 /// Keeps the tray in step with who is on the desktop.

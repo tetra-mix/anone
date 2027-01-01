@@ -1,13 +1,15 @@
 import './setup.ts'
-import { useState } from 'react'
+import { type ComponentProps, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryBook } from '../src/DiaryView.tsx'
 import { GiftBubble } from '../src/GiftView.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { FriendCard, House, Invites, Tells, Rejected, RelayOnly, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
-import type { Snapshot, Wardrobe } from '../src/host.ts'
+import { FriendCard, House, Tells, Rejected, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
+import { useInvite } from '../src/friends.tsx'
+import type { Menu, Snapshot, Wardrobe } from '../src/host.ts'
 import { Manners } from '../src/Manners.tsx'
+import { MenuBubble } from '../src/MenuView.tsx'
 import type { Scene } from '../src/setup/director.ts'
 import { Setup } from '../src/setup/SetupView.tsx'
 import { Button, Card, Field, Name, Page, Problem } from '../src/ui.tsx'
@@ -28,11 +30,24 @@ const STEPS: Record<string, { scene: Scene; part?: number }> = {
   '見た目を1つずつ選ぶ（色）': { scene: 'part', part: 0 },
   '見た目を1つずつ選ぶ（絵）': { scene: 'part', part: 1 },
   'これでいい？': { scene: 'ok' },
+  どんなふうに話す: { scene: 'manner' },
+  どれくらい話す: { scene: 'chatter' },
   はじめまして: { scene: 'hello' },
-  紹介: { scene: 'about' },
+  紹介の1つめ: { scene: 'about' },
+  紹介の2つめ: { scene: 'about', part: 1 },
+  紹介の3つめ: { scene: 'about', part: 2 },
+  紹介の4つめ: { scene: 'about', part: 3 },
   名前をつける: { scene: 'name' },
   あなたの名前: { scene: 'person' },
   言語モデル: { scene: 'model' },
+  埋め込みモデル: { scene: 'reader' },
+  友達を追加する: { scene: 'friends' },
+  日記のことを友達に話す: { scene: 'tells' },
+  友達を招待する: { scene: 'invite' },
+  招待コードを入力: { scene: 'enter' },
+  友達のおうち: { scene: 'houses' },
+  見てもいいアプリ: { scene: 'watch' },
+  Macの許可: { scene: 'permit' },
   デスクトップへ: { scene: 'yours' },
 }
 
@@ -40,6 +55,7 @@ const SECTIONS = {
   colors: '色',
   desktop: '机の上',
   birth: 'はじめての日',
+  menu: '右クリックのメニュー',
   write: '話しかける',
   history: '前の話',
   diary: '日記',
@@ -81,9 +97,18 @@ function Gallery() {
         <Grid one>
           {Object.entries(STEPS).map(([title, start]) => (
             <Window key={title} title={title} height={650} width={900}>
-              <Setup snapshot={{ newborn, unreadable: false }} wardrobe={wardrobe as Wardrobe} start={start} />
+              <Setup snapshot={{ ...snapshot, newborn: scene(start.scene) }} wardrobe={wardrobe as Wardrobe} start={start} />
             </Window>
           ))}
+        </Grid>
+      </Section>
+
+      <Section id="menu">
+        <Grid>
+          <Choices wall={wall} title="自分の子" snapshot={{ ...snapshot, state: { ...state, visits: [] } }} mascot={state.me.mascotId} />
+          <Choices wall={wall} title="遊びに来ている友達の子" snapshot={visited} mascot={aki.mascotId} />
+          <Choices wall={wall} title="おでかけ中。座布団を右クリックしたとき" snapshot={snapshot} mascot={null} />
+          <Choices wall={wall} title="まだ友達がいない" snapshot={{ ...snapshot, alone: true, state: { ...state, visits: [], friends: [] } }} mascot={state.me.mascotId} />
         </Grid>
       </Section>
 
@@ -142,13 +167,16 @@ function Gallery() {
       <Section id="home">
         <Grid one>
           <Window title="家。着せ替えもここから" height={650} width={900}>
-            <House snapshot={snapshot} state={{ ...state, visits: [] }} />
+            <Home snapshot={snapshot} state={{ ...state, visits: [] }} />
           </Window>
           <Window title="友達" height={650} width={900}>
-            <House snapshot={snapshot} state={{ ...state, visits: [] }} start="friends" />
+            <Home snapshot={snapshot} state={{ ...state, visits: [] }} start="friends" />
+          </Window>
+          <Window title="友達（行き先を自分で選ぶ）" height={650} width={900}>
+            <Home snapshot={{ ...snapshot, goesByItself: false }} state={{ ...state, visits: [] }} start="friends" />
           </Window>
           <Window title="まだ友達がいない" height={650} width={900}>
-            <House snapshot={{ ...snapshot, alone: true }} state={{ ...state, visits: [], friends: [] }} start="friends" />
+            <Home snapshot={{ ...snapshot, alone: true }} state={{ ...state, visits: [], friends: [] }} start="friends" />
           </Window>
         </Grid>
         <Grid wide>
@@ -201,17 +229,11 @@ function Gallery() {
           <Part title="誰にも来てほしくない日">
             <Rest until={state.serverTime + 3_600_000} />
           </Part>
-          <Part title="友達にIPアドレスを見せない">
-            <RelayOnly on={false} />
-          </Part>
           <Part title="会話を覚えること">
             <Remembers on />
           </Part>
           <Part title="前からの友達について、はじめに一度だけ">
             <Told friends={[aki]} />
-          </Part>
-          <Part title="招待">
-            <Invites />
           </Part>
         </Grid>
       </Section>
@@ -250,6 +272,15 @@ function Gallery() {
       </Section>
     </main>
   )
+}
+
+/** Nobody has a friend before the page where one is made. */
+const scene = (name: Scene) => (name === 'houses' ? { ...newborn, registered: true, friends: [aki] } : newborn)
+
+function Home(props: Pick<ComponentProps<typeof House>, 'snapshot' | 'state' | 'start'>) {
+  const [page, setPage] = useState<ComponentProps<typeof House>['page']>(null)
+  const [isFirst, setFirst] = useState(true)
+  return <House {...props} page={page} setPage={setPage} invites={useInvite()} later={{ isFirst, close: () => setFirst(false) }} />
 }
 
 interface ChooseProps<T extends string> {
@@ -332,6 +363,16 @@ const Writing = ({ title, wall, snapshot, mascotId, side }: WritingProps) => (
   <Part title={title}>
     <div className="rounded-xl p-6 outline outline-ink/12" style={{ background: WALLS[wall] }}>
       <Bubble snapshot={snapshot} mascotId={mascotId} tail={{ side, at: 130 }} />
+    </div>
+  </Part>
+)
+
+const Choices = ({ title, wall, snapshot, mascot }: { title: string; wall: Wall; snapshot: Snapshot; mascot: Menu['mascot'] }) => (
+  <Part title={title}>
+    <div className="rounded-xl p-6 outline outline-ink/12" style={{ background: WALLS[wall] }}>
+      <div className="w-[300px]">
+        <MenuBubble snapshot={snapshot} menu={{ mascot, roams: 'sometimes', watches: true, quiet: null }} tail={{ side: 'right', at: 0 }} />
+      </div>
     </div>
   </Part>
 )

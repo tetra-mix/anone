@@ -30,6 +30,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .setup-up,
+  .setup-line,
+  .setup-mark,
+  .setup-kept,
   .setup-tiles > * {
     animation: none;
   }
@@ -55,6 +58,7 @@
   line-height: 1.4;
   width: max-content;
   max-width: 340px;
+  white-space: pre-line;
   text-wrap: balance;
   overflow-wrap: anywhere;
   transform-origin: 50% 100%;
@@ -75,35 +79,47 @@
   height: 15px;
   border-radius: 50%;
 }
-.setup-dock {
-  position: absolute;
-  top: 962px;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  width: max-content;
-  height: 104px;
-  padding: 0 20px;
-  border-radius: 30px;
-  background: rgb(255 255 255 / 0.52);
+/* The page of a diary that is being written, with the marker over what friends do not hear of. */
+.setup-page {
+  background: linear-gradient(#e9eef1 1px, transparent 1px) 0 0 / 18px 18px, linear-gradient(90deg, #e9eef1 1px, transparent 1px) 0 0 / 18px 18px, #fdfdfb;
   box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.7),
-    0 12px 34px rgb(16 44 66 / 0.16);
-  transform: translateX(-50%);
+    0 0 0 1px rgb(20 40 60 / 0.1),
+    0 10px 26px rgb(16 44 66 / 0.14);
 }
-.setup-dock svg,
-.setup-dock img {
-  flex: none;
-  width: 78px;
-  height: 78px;
-  border-radius: 19px;
+.setup-line {
+  animation: setup-write 0.6s steps(14) backwards;
 }
-.setup-dock em {
-  flex: none;
-  width: 2px;
-  height: 66px;
-  background: rgb(40 70 90 / 0.2);
+.setup-page p:nth-child(1) .setup-line {
+  animation-delay: 0.7s;
+}
+.setup-page p:nth-child(2) .setup-line {
+  animation-delay: 1.3s;
+}
+.setup-page p:nth-child(3) .setup-line {
+  animation-delay: 1.9s;
+}
+.setup-mark {
+  --mark: color-mix(in srgb, var(--color-cross) 30%, transparent);
+  margin: 0 -4px;
+  padding: 2px 4px;
+  background: linear-gradient(transparent 18%, var(--mark) 18%, var(--mark) 84%, transparent 84%) no-repeat 0 0 / 100% 100%;
+  animation: setup-mark 0.5s cubic-bezier(0.4, 0, 0.3, 1) 2.7s backwards;
+}
+.setup-kept {
+  animation: setup-up 0.3s 3.1s backwards;
+}
+@keyframes setup-write {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes setup-mark {
+  from {
+    background-size: 0 100%;
+  }
 }
 .setup-progress {
   appearance: none;

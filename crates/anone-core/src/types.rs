@@ -556,8 +556,9 @@ pub struct NewAccount {
     pub name: String,
     pub mascot_name: String,
     pub look: Option<Look>,
-    /// A friend's invite or the operator's code.
-    pub code: String,
+    /// A friend's invite or the operator's code. None: they begin alone, to invite others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]

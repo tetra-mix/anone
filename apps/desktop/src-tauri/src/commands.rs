@@ -1,17 +1,22 @@
 use anone_core::{Actor, Engine, Error, types::*};
+use anone_head::Chattiness;
 use anone_mind::{EventId, Store};
 use anone_voice::Manner;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke};
+use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::{
-    App, Snapshot, diary,
+    App, Snapshot, chatter, diary,
     diary::Diary,
-    gift, manner, menu, network, newborn, stage,
+    gift, log, manner, menu, network, newborn, outings, stage,
     wardrobe::{Found, Wardrobe},
     watch, windows, words,
 };
+
+/// From when it has moved in until it goes to see its first friend, if it is sent there.
+const FIRST_OUTING: Duration = Duration::from_secs(20);
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -49,12 +54,17 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         is_sharing_explained,
         offers,
         get_offer,
+        open_terms,
         stop_offer,
         remove_offer,
         manners,
         set_manner,
         has_explained_sharing,
+        set_chattiness,
         set_relay_only,
+        set_goes_by_itself,
+        visit,
+        ask_to_read,
         watching,
         set_watching,
         allow_app,
@@ -70,6 +80,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         has_seen_thing,
         chat_with,
         close_window,
+        menu,
+        choose,
         dress_newborn,
         call_newborn,
         introduce,
@@ -137,8 +149,8 @@ pub fn set_rest(handle: &AppHandle, on: bool) {
 }
 
 #[tauri::command]
-fn snapshot(app: State<App>) -> Snapshot {
-    app.snapshot()
+fn snapshot(handle: AppHandle, app: State<App>) -> Snapshot {
+    app.snapshot(&handle)
 }
 
 /// Asks the system once more who has signed in here.
@@ -190,6 +202,11 @@ async fn get_offer(handle: AppHandle, id: String) -> Answer {
 }
 
 #[tauri::command]
+async fn open_terms(id: String) -> Answer {
+    if words::open_terms(&id) { Ok(()) } else { Err("INTERNAL".into()) }
+}
+
+#[tauri::command]
 async fn stop_offer(handle: AppHandle) {
     words::stop(&handle);
 }
@@ -208,6 +225,12 @@ async fn manners(handle: AppHandle) -> Vec<manner::Shown> {
 #[tauri::command]
 async fn set_manner(handle: AppHandle, manner: Manner) -> Answer {
     if manner::choose(&handle, manner) { Ok(()) } else { Err("INTERNAL".into()) }
+}
+
+/// The person chooses this once, with the rest of what it is like.
+#[tauri::command]
+async fn set_chattiness(handle: AppHandle, chattiness: Chattiness) -> Answer {
+    if chatter::choose(&handle, chattiness) { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 /// Which windows it may look at.
@@ -239,18 +262,48 @@ async fn is_sharing_explained(handle: AppHandle) -> Answer<bool> {
 }
 
 #[tauri::command]
-async fn has_explained_sharing(handle: AppHandle) -> Answer {
+async fn has_explained_sharing(handle: AppHandle, app: State<'_, App>) -> Answer {
+    if app.engine().is_none() {
+        newborn::has_explained(&handle);
+        return Ok(());
+    }
     write(&handle, Store::has_explained)
 }
 
 /// Whether friends are only ever reached by way of a relay, and do not learn the address of this PC.
 #[tauri::command]
 async fn set_relay_only(handle: AppHandle, app: State<'_, App>, on: bool) -> Answer {
-    let engine = engine(&app)?;
     network::save(&handle, on)?;
-    engine.api().use_relay_only(on);
-    let _ = handle.emit("snapshot", app.snapshot());
+    if let Some(engine) = app.engine() {
+        engine.api().use_relay_only(on);
+    }
+    let _ = handle.emit("snapshot", app.snapshot(&handle));
     Ok(())
+}
+
+/// Whether the own mascot visits friends when it feels like it.
+#[tauri::command]
+async fn set_goes_by_itself(handle: AppHandle, app: State<'_, App>, on: bool) -> Answer {
+    outings::save(&handle, on)?;
+    let _ = handle.emit("snapshot", app.snapshot(&handle));
+    Ok(())
+}
+
+/// The person sends it to a friend. One that has not moved in yet goes after that.
+#[tauri::command]
+async fn visit(handle: AppHandle, app: State<'_, App>, friend: Uuid) -> Answer {
+    if app.engine().is_none() {
+        newborn::send_to(&handle, friend);
+        return Ok(());
+    }
+    let went = app.with_head(|head, _| head.go(friend)).ok_or("UNAVAILABLE")?;
+    went.await.map_err(|_| "INTERNAL")?.map_err(code)
+}
+
+/// Lets macOS ask for what it takes to read what is in windows, and opens the place where the person allows it.
+#[tauri::command]
+async fn ask_to_read() {
+    watch::ask_to_read();
 }
 
 #[tauri::command]
@@ -308,6 +361,18 @@ fn chat_with(app: State<App>) -> Option<Uuid> {
     *app.chat_with.lock().unwrap()
 }
 
+/// What the menu beside a mascot shows.
+#[tauri::command]
+fn menu(handle: AppHandle) -> menu::Shown {
+    menu::shown(&handle)
+}
+
+/// The person has chosen something in the menu beside a mascot.
+#[tauri::command]
+async fn choose(handle: AppHandle, id: String) {
+    menu::choose(&handle, &id);
+}
+
 #[tauri::command]
 fn close_window(window: WebviewWindow) -> Answer {
     window.close().map_err(|e| e.to_string())
@@ -346,15 +411,35 @@ async fn move_in(handle: AppHandle, app: State<'_, App>) -> Answer {
     }
     let newborn = newborn::moves_in(&handle).ok_or("INVALID")?;
     windows::let_out(&handle).await;
-    app.begin_alone(&handle, &newborn);
+    newborn::begin(&handle, &newborn).await;
+    if newborn.is_explained() {
+        let _ = write(&handle, Store::has_explained);
+    }
     stage::greet(&handle, newborn.mascot(), format!("{}、よろしく", newborn.person()));
+    if let Some(friend) = newborn.goes_to() {
+        tauri::async_runtime::spawn(async move {
+            // Its person is to see it here first.
+            sleep(FIRST_OUTING).await;
+            let went = handle.state::<App>().with_head(|head, _| head.go(friend));
+            if let Some(went) = went
+                && let Ok(Err(why)) = went.await
+            {
+                log::note(&format!("it did not go to see the friend: {why}"));
+            }
+        });
+    }
     Ok(())
 }
 
-/// Registers whoever has lived alone so far, with the code of a friend.
+/// Makes friends with whoever gave the code. Whoever is not registered yet is so from then on.
 #[tauri::command]
-async fn join(handle: AppHandle, code: String) -> Answer {
-    newborn::join(&handle, code.trim()).await.map_err(self::code)
+async fn join(handle: AppHandle, app: State<'_, App>, code: String) -> Answer {
+    let code = code.trim();
+    let joined = match app.engine() {
+        None => newborn::befriend(&handle, code).await,
+        Some(_) => newborn::join(&handle, Some(code)).await,
+    };
+    joined.map_err(self::code)
 }
 
 /// One picture of those who act in the window where a mascot is made. See theater.rs.
@@ -377,7 +462,14 @@ async fn sign_out(handle: AppHandle, app: State<'_, App>) -> Answer {
 }
 
 #[tauri::command]
-async fn create_invite(app: State<'_, App>) -> Answer<Invite> {
+async fn create_invite(handle: AppHandle, app: State<'_, App>) -> Answer<Invite> {
+    if app.engine().is_none() {
+        return newborn::invite(&handle).await.map_err(code);
+    }
+    // The server has to know who invites.
+    if app.is_alone_here() {
+        newborn::join(&handle, None).await.map_err(code)?;
+    }
     change(&app, async |api| api.create_invite().await).await
 }
 

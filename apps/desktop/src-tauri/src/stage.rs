@@ -5,7 +5,8 @@ use anone_core::{
     Actor, Place, Says, Scene,
     types::{Deed, Errand},
 };
-use anone_stage::{Event, Frame, Heard, Heed, Look as LookAt, Options, Roams, Stage, Target, Wishes, Without};
+use anone_head::Person;
+use anone_stage::{Event, Frame, Heard, Heed, Look as LookAt, Moment, Options, Roams, Stage, Target, Wishes, Without};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -21,7 +22,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{App, log, menu, watch, windows};
+use crate::{App, chatter, log, menu, watch, windows};
 
 thread_local! {
     /// Only on the main thread.
@@ -41,6 +42,7 @@ pub struct Shared {
     comes_from: Mutex<Option<(f64, f64)>>,
     changed: Notify,
     around: Mutex<Option<Around>>,
+    moment: Mutex<Option<Moment>>,
 }
 
 /// Whoever is here is in the window of the home as long as that is open, and not on the desktop.
@@ -140,6 +142,30 @@ pub fn is_seen(app: &AppHandle) -> bool {
     let shared = app.state::<Shared>();
     let is_away = shared.wishes.lock().unwrap().put_away || is_indoors(app);
     !is_away && shared.scene.lock().unwrap().actors.iter().any(|actor| actor.place == Place::Own)
+}
+
+/// Shows what has changed elsewhere.
+pub fn refresh(app: &AppHandle) {
+    app.state::<Shared>().changed.notify_one();
+}
+
+/// Whether the person is not to be disturbed right now: they have asked for that, something fills the screen, or they are in a call.
+pub fn is_quiet(app: &AppHandle) -> bool {
+    let moment = *app.state::<Shared>().moment.lock().unwrap();
+    chatter::quiet(app).is_some() || moment.is_some_and(|moment| moment.is_quiet)
+}
+
+/// What the head may know of the person, to find a moment to talk. None: nobody can tell.
+pub fn person(app: &AppHandle) -> Option<Person> {
+    let moment = (*app.state::<Shared>().moment.lock().unwrap())?;
+    Some(Person {
+        idle: moment.idle,
+        is_busy: moment.is_busy,
+        is_quiet: is_quiet(app),
+        sees: moment.is_seen && is_seen(app),
+        is_writing: app.state::<Shared>().wishes.lock().unwrap().writing,
+        sleeps: moment.sleeps,
+    })
 }
 
 /// Something that the own mascot says to the person of its own accord.
@@ -317,14 +343,6 @@ pub fn around(app: &AppHandle) -> Option<Around> {
     *app.state::<Shared>().around.lock().unwrap()
 }
 
-/// Runs `with` with the window of the mascots. Call it on the main thread. A menu may run its loop in there.
-pub fn with_window(with: impl FnOnce(&anone_stage::Window)) {
-    let window = STAGE.with_borrow(|stage| stage.as_ref().map(Stage::window));
-    if let Some(window) = window {
-        with(&window);
-    }
-}
-
 /// Call it on the main thread.
 pub fn create(app: &AppHandle) -> Result<(), String> {
     let (tell, mut told) = mpsc::unbounded_channel();
@@ -363,9 +381,12 @@ fn on_event(app: &AppHandle, event: Event) {
             Ok(())
         }
         Event::Click(Target::Mascot(_)) => Ok(()),
-        Event::Menu => {
-            let handle = app.clone();
-            app.run_on_main_thread(move || menu::show(&handle))
+        Event::Menu(target) => {
+            let mascot = match target {
+                Target::Mascot(mascot) => Some(mascot),
+                Target::Cushion => None,
+            };
+            windows::open_menu(app, mascot)
         }
         Event::Changed => {
             app.state::<Shared>().changed.notify_one();
@@ -404,7 +425,20 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let shared = app.state::<Shared>();
         let mut scene = shared.scene.lock().unwrap().clone();
         add_head(&shared, &mut scene);
+        let has_changed = {
+            let mut wishes = shared.wishes.lock().unwrap();
+            let is_asked = chatter::quiet(app).is_some();
+            std::mem::replace(&mut wishes.quiet, is_asked) != is_asked
+        };
+        if has_changed {
+            // The time may be over.
+            menu::check_quiet(app);
+        }
         let wishes = *shared.wishes.lock().unwrap();
+        if is_quiet(app) {
+            // They go on with their talk, and nobody has to read it.
+            scene.actors.iter_mut().for_each(|actor| drop(actor.says.take_if(|says| says.aside)));
+        }
         let closes = keep_indoors(app, &shared, stage, &mut scene);
         for heard in shared.heard.lock().unwrap().drain(..) {
             stage.hear(heard);
@@ -415,6 +449,7 @@ fn tick(app: &AppHandle) -> Option<Duration> {
             stage.comes_from(feet);
         }
         let pause = stage.tick(&scene, wishes);
+        *shared.moment.lock().unwrap() = stage.moment();
         if !scene.actors.is_empty() {
             windows::close_setup(app);
         }
@@ -429,6 +464,7 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let before = std::mem::replace(&mut *shared.around.lock().unwrap(), around);
         if before.map(|around| around.window) != around.map(|around| around.window) {
             windows::place_bubble(app);
+            windows::place_menu(app);
             windows::place_gift(app);
         }
         windows::hide_gift(app);
@@ -438,7 +474,7 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let has_given_up = stage.has_given_up();
         if app.state::<App>().drawn_simply.swap(has_given_up, Ordering::Relaxed) != has_given_up {
             log::note(if has_given_up { "the mascots are simple drawings now" } else { "the mascots are drawn again" });
-            let _ = app.emit("snapshot", app.state::<App>().snapshot());
+            let _ = app.emit("snapshot", app.state::<App>().snapshot(app));
         }
         let mut deeds = stage.deeds();
         let told = stage.told();

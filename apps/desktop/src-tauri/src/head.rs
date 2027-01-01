@@ -2,7 +2,7 @@
 //! words.
 
 use anone_core::{Engine, Says, types::Errand};
-use anone_head::{Head, Home, Pace};
+use anone_head::{Asked, Chattiness, Head, Home, Pace, Person};
 use anone_mind::{BOOK, Error, MAGNIFIER, Store, model::Model};
 use anone_stage::Without;
 use anone_voice::Manner;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use crate::{diary, log, manner, stage, watch, words};
+use crate::{chatter, chatter::Quiet, diary, log, manner, outings, stage, watch, words};
 
 struct Here(AppHandle);
 
@@ -44,8 +44,29 @@ impl Home for Here {
         diary::changed(&self.0);
     }
 
+    fn chattiness(&self) -> Chattiness {
+        chatter::chattiness(&self.0)
+    }
+
+    fn person(&self) -> Option<Person> {
+        stage::person(&self.0)
+    }
+
+    fn asked_for(&self, asked: Asked) {
+        let quiet = match asked {
+            Asked::Quiet => Some(Quiet::Hour),
+            Asked::QuietToday => Some(Quiet::Today),
+            Asked::Talk => None,
+        };
+        chatter::hush(&self.0, quiet);
+    }
+
     fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
         words::meanings(&self.0)
+    }
+
+    fn goes_by_itself(&self) -> bool {
+        outings::by_itself(&self.0)
     }
 
     fn can_observe(&self) -> bool {
@@ -65,7 +86,7 @@ pub fn haste() -> u32 {
 
 fn pace() -> Pace {
     let pace = Pace::default();
-    Pace { thinks: pace.thinks / haste(), pauses: pace.pauses / haste(), ..pace }
+    Pace { thinks: pace.thinks / haste(), pauses: pace.pauses / haste(), haste: haste(), ..pace }
 }
 
 /// What it has come by to play with is there from now on.

@@ -162,7 +162,7 @@ fn filled(lines: &[&str], with: &str) -> Vec<String> {
 }
 
 /// The fact as it is seen from where the two are: nobody gets told their own name.
-fn fact_for(atom: &Atom, scene: &Scene) -> (String, bool) {
+pub(crate) fn fact_for(atom: &Atom, scene: &Scene) -> (String, bool) {
     let fact = atom.text().trim_end_matches('。');
     if let Some(rest) = fact.strip_prefix(scene.to) {
         if let Some(rest) = rest.strip_prefix(['が', 'は']) {
@@ -177,8 +177,6 @@ fn fact_for(atom: &Atom, scene: &Scene) -> (String, bool) {
 
 fn tell(atom: &Atom, scene: &Scene) -> String {
     let (fact, is_shared) = fact_for(atom, scene);
-    // Not ぬ: what ends like that is a dog.
-    let is_verb = fact.ends_with(['た', 'だ', 'る', 'い', 'う', 'く', 'ぐ', 'す', 'つ', 'ぶ', 'む']);
     let felt = match atom.feeling() {
         Feeling::Glad => Some("うれしい"),
         Feeling::Fun => Some("たのしい"),
@@ -187,7 +185,12 @@ fn tell(atom: &Atom, scene: &Scene) -> String {
         Feeling::Sorry => Some("しょんぼり"),
         Feeling::Calm => None,
     };
-    scene.manner.tell(&spoken(&fact), is_verb, is_shared, felt, MOST)
+    scene.manner.tell(&spoken(&fact), is_verb(&fact), is_shared, felt, MOST)
+}
+
+/// Not with ぬ: what ends like that is a dog.
+pub(crate) fn is_verb(fact: &str) -> bool {
+    fact.ends_with(['た', 'だ', 'る', 'い', 'う', 'く', 'ぐ', 'す', 'つ', 'ぶ', 'む'])
 }
 
 /// Who did it, as the fact says: what comes before the first が, は or も.

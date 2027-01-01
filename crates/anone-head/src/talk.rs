@@ -268,7 +268,7 @@ fn is_greeting(words: &str) -> bool {
     ["こんにちは", "やっほー", "あそぼ", "やあ", "おじゃまします"].iter().any(|hello| words.contains(hello))
 }
 
-fn is_question(words: &str) -> bool {
+pub fn is_question(words: &str) -> bool {
     words.trim_end().ends_with(['？', '?'])
 }
 
@@ -312,19 +312,123 @@ pub fn tastes_of(mascot: Uuid, now: i64) -> Vec<Event> {
     own(mascot).into_iter().map(event).collect()
 }
 
-/// What its person has told it, as far as it has words for that. None if they want it to stay between them.
-pub fn told_by_owner(owner: &str, words: &str, now: i64) -> Option<Event> {
+/// What its person has told it, as far as it has words for that. None if they want it to stay between them. `asked`: what it has just
+/// asked them for. Then a short answer is one, also in words that it does not know.
+pub fn told_by_owner(owner: &str, words: &str, asked: Option<&str>, now: i64) -> Option<Event> {
     if keeps_secret(words) || is_question(words) {
         return None;
     }
-    let (kind, thing) = things_in(words).into_iter().next()?;
+    let all = things_in(words);
+    let of_it = all.iter().find(|(kind, _)| asked == Some(kind)).map(|(_, thing)| thing.to_string());
+    let denies = ["好きじゃ", "好きでは", "ない", "きらい", "嫌い"].iter().any(|no| words.contains(no));
+    let answer = asked.filter(|_| !denies).and_then(|kind| Some((kind, of_it.or_else(|| short_answer(words))?)));
+    if let Some((kind, thing)) = answer {
+        return Some(from_owner(format!("{owner}が、{kind}は{thing}だと言っていた"), kind, &thing, now));
+    }
+    let (kind, thing) = all.into_iter().next()?;
     let likes = words.contains("好き") && !words.contains("好きじゃ") && !words.contains("好きでは");
     let (fact, kind) = if likes {
         (format!("{owner}が、{thing}が好きだと言っていた"), kind)
     } else {
         (format!("{owner}と{thing}の話をした"), "話したこと")
     };
-    Some(Event {
+    Some(from_owner(fact, kind, thing, now))
+}
+
+/// The one thing that an answer names, without what one says around it. None if it is not that simple.
+fn short_answer(words: &str) -> Option<String> {
+    const LONGEST: usize = 10;
+    const BEFORE: &[&str] = &[
+        "えっと",
+        "えーと",
+        "うーんと",
+        "うーん",
+        "うん",
+        "んー",
+        "やっぱり",
+        "そうだな",
+        "ぼくは",
+        "私は",
+        "わたしは",
+        "僕は",
+        "俺は",
+    ];
+    const AFTER: &[&str] = &[
+        "だよ",
+        "だね",
+        "だな",
+        "かなあ",
+        "かな",
+        "かも",
+        "です",
+        "ですね",
+        "が好き",
+        "も好き",
+        "好き",
+        "やな",
+        "やで",
+        "だ",
+        "よ",
+        "ね",
+    ];
+    const NONE: &[&str] = &[
+        "ある",
+        "あるよ",
+        "まあ",
+        "はい",
+        "いいえ",
+        "ううん",
+        "べつに",
+        "別に",
+        "ひみつ",
+        "いろいろ",
+        "全部",
+        "ぜんぶ",
+        "なんでも",
+        "たくさん",
+        "そう",
+        "そうそう",
+        "なるほど",
+        "そっか",
+        "たしかに",
+        "もちろん",
+        "ふつう",
+        "普通",
+        "ふーん",
+        "へえ",
+        "おう",
+        "ああ",
+        "ごめん",
+        "忙しい",
+        "了解",
+        "おはよう",
+        "ありがとう",
+        "ほんと",
+        "ほんとう",
+    ];
+    let is_around = |c: char| !c.is_alphanumeric();
+    let mut rest = words.trim_matches(is_around);
+    while let Some(next) = BEFORE.iter().find_map(|word| rest.strip_prefix(word)) {
+        rest = next.trim_start_matches(is_around);
+    }
+    while let Some(next) = AFTER.iter().find_map(|word| rest.strip_suffix(word)) {
+        rest = next.trim_end_matches(is_around);
+    }
+    let is_one = !rest.is_empty()
+        && rest.chars().count() <= LONGEST
+        && rest.chars().all(|c| c.is_alphanumeric() || "ー・".contains(c));
+    // What ends like this is half a sentence, or a feeling.
+    let is_name = !rest.ends_with(['た', 'る', 'い', 'て', 'は', 'が', 'を', 'に', 'で', 'と', 'の', 'も'])
+        || rest.chars().any(|c| ('一'..='鿿').contains(&c))
+            && !rest.ends_with(['た', 'る', 'て', 'は', 'が', 'を', 'に', 'で']);
+    let is_unsure = ["どう", "わから", "分から", "わかん", "しら", "知ら", "思いつか", "まよ", "迷"]
+        .iter()
+        .any(|word| rest.starts_with(word));
+    (is_one && is_name && !is_unsure && !NONE.contains(&rest)).then(|| rest.into())
+}
+
+fn from_owner(fact: String, kind: &str, thing: &str, now: i64) -> Event {
+    Event {
         at: now,
         kind: Kind::Talked,
         source: Source::Owner,
@@ -335,7 +439,7 @@ pub fn told_by_owner(owner: &str, words: &str, now: i64) -> Option<Event> {
         peer: None,
         visit: None,
         from: vec![],
-    })
+    }
 }
 
 /// Whether someone whom the words name is the one that it is about.
@@ -454,14 +558,41 @@ mod tests {
     #[test]
     fn its_person_gets_what_fits_or_nothing() {
         let mut store = store();
-        let event = told_by_owner("レン", "ねこが好きなんだ", NOW).unwrap();
+        let event = told_by_owner("レン", "ねこが好きなんだ", None, NOW).unwrap();
         assert_eq!(event.fact, "レンが、ねこが好きだと言っていた");
         store.remember(&event, &event.fact, None).unwrap();
         let knows = |words| for_owner(&store, words, None, NOW).unwrap().first().map(|atom| atom.text().to_string());
         assert_eq!(knows("レンの好きな動物は？").as_deref(), Some("レンが、ねこが好きだと言っていた"));
         assert!(knows("好きな色は？").unwrap().starts_with("好きな色は"));
         assert_eq!(knows("宿題おわった？"), None);
-        assert!(told_by_owner("レン", "猫が好きなのは内緒", NOW).is_none());
+        assert!(told_by_owner("レン", "猫が好きなのは内緒", None, NOW).is_none());
+    }
+
+    #[test]
+    fn an_answer_is_kept_in_words_that_it_does_not_know() {
+        let told = |words| told_by_owner("レン", words, Some("好きな色"), NOW).map(|event| event.fact);
+        let brown = Some("レンが、好きな色は茶色だと言っていた".to_string());
+        for words in ["茶色", "うーん、茶色かな", "茶色が好きだよ！"] {
+            assert_eq!(told(words), brown, "{words}");
+        }
+        assert_eq!(told("青かなあ").as_deref(), Some("レンが、好きな色は青だと言っていた"));
+        for words in [
+            "うん",
+            "とくにないよ",
+            "ひみつ",
+            "あるよ",
+            "なんで？",
+            "きょうは疲れた",
+            "いま忙しいからあとで考えるね",
+            "うん、そうだね",
+            "どうだろうね",
+            "ほんとだ",
+            "わからないなあ",
+            "迷うなあ",
+            "へえ",
+        ] {
+            assert_eq!(told(words), None, "{words}");
+        }
     }
 
     fn place(x: f32, y: f32) -> Meaning {
@@ -480,7 +611,7 @@ mod tests {
         let mut store = store();
         read(&mut store, &place(0.0, 1.0));
         let owners =
-            |fact: &str| Event { fact: fact.into(), ..told_by_owner("レン", "絵を描いた", NOW).unwrap() };
+            |fact: &str| Event { fact: fact.into(), ..told_by_owner("レン", "絵を描いた", None, NOW).unwrap() };
         let bike = owners("レンが、自転車で転んだと言っていた");
         store.remember(&bike, &bike.fact, None).unwrap();
         read(&mut store, &place(1.0, 0.0));
@@ -508,7 +639,7 @@ mod tests {
         let hears = |name: &str, n| Event {
             who: Who::Mascot(Uuid::from_u128(n)),
             fact: format!("{name}が、泳げないと言っていた"),
-            ..told_by_owner("レン", "海が好き", NOW).unwrap()
+            ..told_by_owner("レン", "海が好き", None, NOW).unwrap()
         };
         for (name, n) in [("モコ", 3), ("ポポ", 1)] {
             let event = hears(name, n);

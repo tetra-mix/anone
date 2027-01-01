@@ -122,6 +122,10 @@ impl Artist {
         self.director.line().filter(|_| !self.has_given_up())
     }
 
+    pub fn sleeps(&self, place: Place) -> bool {
+        self.director.dozes(place)
+    }
+
     /// Whether the person holds someone.
     pub fn is_held(&self) -> bool {
         self.director.is_held()

@@ -3,7 +3,7 @@
 
 use anone_core::{
     Api, Error,
-    types::{Account, ErrorCode, Look, Me, NewAccount},
+    types::{Account, ErrorCode, Friend, Invite, Look, Me, NewAccount},
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -26,6 +26,21 @@ pub struct Newborn {
     /// It has come out of the window, and lives on the desktop.
     #[serde(default)]
     moved_in: bool,
+    /// The server knows it. Its account waits where the system keeps secrets, until it has moved in.
+    #[serde(default)]
+    registered: bool,
+    /// The same account, for when that place cannot be written to. It is never in the file.
+    #[serde(skip)]
+    account: Option<Account>,
+    /// Those whom it has got to know before it moves in.
+    #[serde(default)]
+    friends: Vec<Friend>,
+    /// The person has read what friends are told.
+    #[serde(default)]
+    explained: bool,
+    /// The friend that it goes to see first.
+    #[serde(default)]
+    sent_to: Option<Uuid>,
 }
 
 impl Newborn {
@@ -39,6 +54,14 @@ impl Newborn {
 
     pub fn person(&self) -> &str {
         &self.person
+    }
+
+    pub fn is_explained(&self) -> bool {
+        self.explained
+    }
+
+    pub fn goes_to(&self) -> Option<Uuid> {
+        self.sent_to
     }
 
     /// The person, as the rest of the app knows one.
@@ -100,17 +123,26 @@ pub fn moves_in(handle: &AppHandle) -> Option<Newborn> {
     app.newborn.lock().unwrap().clone().filter(|_| is_ready)
 }
 
-/// Registers both of them with a code, which also makes them friends of whoever gave it. The same again is the same account,
-/// so nothing is lost when the answer does not come.
-pub async fn join(handle: &AppHandle, code: &str) -> Result<(), Error> {
+/// The account that waits for it, if there is one.
+async fn account(app: &App, newborn: &Newborn) -> Option<Account> {
+    let kept = match &newborn.account {
+        Some(account) => Some(account.clone()),
+        None => credentials::load(&secret(app)).await.ok().flatten(),
+    };
+    kept.filter(|account| account.mascot_id == newborn.mascot_id)
+}
+
+/// Registers both of them, which makes them friends of whoever gave the code. Without one they begin alone, to invite others. The
+/// same again is the same account, so nothing is lost when the answer does not come.
+async fn register(handle: &AppHandle, code: Option<&str>) -> Result<Account, Error> {
     let app = handle.state::<App>();
     let newborn = app.newborn.lock().unwrap().clone().ok_or(Error::Refused(ErrorCode::NotFound))?;
-    let known = credentials::load(&secret(&app)).await.ok().flatten();
-    let account = match known.filter(|account| account.mascot_id == newborn.mascot_id) {
+    let account = match account(&app, &newborn).await {
         Some(account) => account,
         None => {
             let account = Account::new(newborn.mascot_id);
             credentials::save(&secret(&app), &account).await;
+            change(handle, |newborn| newborn.account = Some(account.clone()));
             account
         }
     };
@@ -120,16 +152,77 @@ pub async fn join(handle: &AppHandle, code: &str) -> Result<(), Error> {
         name: newborn.person,
         mascot_name: newborn.name,
         look: newborn.look,
-        code: code.into(),
+        code: code.map(Into::into),
     };
-    let account = Api::join(&app.server, &new).await?;
-    let saved = credentials::save(&app.profile, &account).await;
-    app.leave().await;
-    app.begin(handle, &account, saved);
+    Api::join(&app.server, &new).await
+}
+
+/// Registers whoever lives here alone so far, and lets them go on with the server.
+pub async fn join(handle: &AppHandle, code: Option<&str>) -> Result<(), Error> {
+    let account = register(handle, code).await?;
+    handle.state::<App>().leave().await;
+    begin_as(handle, &account).await;
+    Ok(())
+}
+
+async fn begin_as(handle: &AppHandle, account: &Account) {
+    let app = handle.state::<App>();
+    let saved = credentials::save(&app.profile, account).await;
+    app.begin(handle, account, saved);
     if saved {
         forget(handle).await;
     }
+}
+
+/// It has moved in, now or before. The server may know it already.
+pub async fn begin(handle: &AppHandle, newborn: &Newborn) {
+    let app = handle.state::<App>();
+    let account = if newborn.registered { account(&app, newborn).await } else { None };
+    match account {
+        Some(account) => begin_as(handle, &account).await,
+        None => app.begin_alone(handle, newborn),
+    }
+}
+
+/// The server, for whoever is still being made. They are registered by now, or else this does it, with the code if there is one.
+async fn server(handle: &AppHandle, code: Option<&str>) -> Result<Api, Error> {
+    let app = handle.state::<App>();
+    let api = |account: &Account| Api::new(&app.server, &account.token).with_own_head();
+    let registered = app.newborn.lock().unwrap().clone().filter(|new| new.registered);
+    if let Some(newborn) = registered
+        && let Some(account) = self::account(&app, &newborn).await
+    {
+        let api = api(&account);
+        if let Some(code) = code {
+            api.redeem_invite(code).await?;
+        }
+        return Ok(api);
+    }
+    let account = register(handle, code).await?;
+    change(handle, |newborn| newborn.registered = true);
+    Ok(api(&account))
+}
+
+/// Makes friends with whoever gave the code, before it has moved in.
+pub async fn befriend(handle: &AppHandle, code: &str) -> Result<(), Error> {
+    let friends = server(handle, Some(code)).await?.state().await?.friends;
+    change(handle, |newborn| newborn.friends = friends);
     Ok(())
+}
+
+/// A code for a friend, before it has moved in.
+pub async fn invite(handle: &AppHandle) -> Result<Invite, Error> {
+    server(handle, None).await?.create_invite().await
+}
+
+/// The person has read what friends are told.
+pub fn has_explained(handle: &AppHandle) {
+    change(handle, |newborn| newborn.explained = true);
+}
+
+/// It goes to see that friend as soon as it has moved in.
+pub fn send_to(handle: &AppHandle, friend: Uuid) {
+    change(handle, |newborn| newborn.sent_to = Some(friend));
 }
 
 /// The server knows it now, or the person begins anew.
@@ -153,6 +246,11 @@ fn change(handle: &AppHandle, change: impl FnOnce(&mut Newborn)) {
             name: String::new(),
             person: String::new(),
             moved_in: false,
+            registered: false,
+            account: None,
+            friends: vec![],
+            explained: false,
+            sent_to: None,
         };
         let newborn = newborn.get_or_insert_with(new);
         change(newborn);
@@ -163,7 +261,7 @@ fn change(handle: &AppHandle, change: impl FnOnce(&mut Newborn)) {
     {
         log::note(&format!("the new mascot was not saved: {error}"));
     }
-    let _ = handle.emit("snapshot", app.snapshot());
+    let _ = handle.emit("snapshot", app.snapshot(handle));
 }
 
 #[cfg(test)]

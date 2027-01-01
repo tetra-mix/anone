@@ -6,6 +6,9 @@ use uuid::Uuid;
 /// How long the last of an answer stays after it can have been read.
 const LINGERS: Duration = Duration::from_secs(4);
 
+/// The same for what it asks the person. They may just be looking at something else, and it waits for an answer.
+const WAITS: Duration = Duration::from_secs(15);
+
 /// Enough to read it without a hurry.
 pub fn reading(text: &str) -> Duration {
     Duration::from_millis(1400 + 110 * text.chars().count() as u64)
@@ -60,7 +63,7 @@ impl Speech {
         if !last && shown >= enough {
             self.at += 1;
             self.since = Some(now);
-        } else if last && self.done && shown >= enough + LINGERS {
+        } else if last && self.done && shown >= enough + if !aside && text.ends_with('？') { WAITS } else { LINGERS } {
             self.read = true;
             return None;
         }
@@ -115,10 +118,14 @@ mod tests {
         assert!(seen(64, 1, "うん、聞いてるよ。", true).is_some());
         assert!(seen(70, 1, "うん、聞いてるよ。", true).is_none());
 
+        assert!(seen(71, 3, "なにしてるの？", true).is_some());
+        assert!(seen(81, 3, "なにしてるの？", true).is_some(), "it waits for an answer");
+        assert!(seen(95, 3, "なにしてるの？", true).is_none());
+
         let long: String = (0..30).map(|n| format!("{n}つめのはなし。")).collect();
-        let first = seen(80, 2, &long, true).unwrap();
+        let first = seen(100, 4, &long, true).unwrap();
         assert!(long.starts_with(&first.replace('\n', "")));
-        let second = seen(100, 2, &long, true).unwrap();
+        let second = seen(120, 4, &long, true).unwrap();
         assert_ne!(first, second);
         assert!(long[first.replace('\n', "").len()..].starts_with(&second.replace('\n', "")), "nothing is left out");
     }

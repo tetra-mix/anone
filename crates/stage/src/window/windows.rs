@@ -2,7 +2,6 @@
 //! kind, so it has one of its own right behind, which all clicks go through.
 
 use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
-use muda::{ContextMenu, Menu};
 use std::{cell::Cell, rc::Rc, sync::Once, time::Instant};
 use windows::{
     Win32::{
@@ -200,11 +199,6 @@ impl Window {
     pub fn follow_pointer(&self) -> bool {
         false
     }
-
-    pub fn show_menu(&self, menu: &Menu) {
-        // SAFETY: the window is ours, and `self` keeps it.
-        unsafe { menu.show_context_menu_for_hwnd(self.0.overlay.0 as isize, None) };
-    }
 }
 
 #[cfg(feature = "ambit")]
@@ -274,6 +268,14 @@ impl Window {
             unsafe { (GetLastInputInfo(&mut last), windows::Win32::System::SystemInformation::GetTickCount()) };
         // Both start again from 0 after 49 days.
         known.as_bool().then(|| Duration::from_millis(now.wrapping_sub(last.dwTime).into()))
+    }
+
+    /// Whether an app fills the screen, as a film, a game or slides do. The system knows, and holds back its own notes then.
+    pub fn is_filled(&self) -> bool {
+        use windows::Win32::UI::Shell::*;
+        // SAFETY: it only asks.
+        let state = unsafe { SHQueryUserNotificationState() };
+        state.is_ok_and(|state| [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state))
     }
 
     pub fn reduced_motion(&self) -> bool {

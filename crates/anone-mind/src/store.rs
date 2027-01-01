@@ -321,6 +321,25 @@ impl Store {
         Ok(())
     }
 
+    /// When it last said that to its person by itself. `what` only names it, and holds nothing that anyone has said.
+    pub fn last_said(&self, what: &str) -> Result<Option<i64>, Error> {
+        let name = format!("said:{what}");
+        Ok(if self.has(&name)? { Some(self.get(&name)? as i64) } else { None })
+    }
+
+    pub fn has_said(&mut self, what: &str, at: i64) -> Result<(), Error> {
+        self.set(&format!("said:{what}"), at.max(0) as u64)
+    }
+
+    /// How much it likes to talk with its person by now, from 0 to 100. It begins in the middle.
+    pub fn talks_gladly(&self) -> Result<u8, Error> {
+        Ok(if self.has("talks_gladly")? { self.get("talks_gladly")?.min(100) as u8 } else { 50 })
+    }
+
+    pub fn set_talks_gladly(&mut self, much: u8) -> Result<(), Error> {
+        self.set("talks_gladly", much.min(100).into())
+    }
+
     /// What it has told whom. Call it once the other side has shown it.
     pub fn has_told(&mut self, message: Uuid, events: &[EventId], friend: Uuid, at: i64) -> Result<(), Error> {
         for (i, event) in events.iter().enumerate() {
@@ -409,6 +428,7 @@ impl Store {
         for id in old {
             forget(&tx, EventId(id))?;
         }
+        tx.execute("delete from settings where name like 'said:%' and value < ?", [now - KEEP_MS])?;
         tx.commit()?;
         Ok(())
     }

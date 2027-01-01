@@ -1,4 +1,4 @@
-import type { Look, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
+import type { Friend, Look, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
@@ -18,6 +18,8 @@ export interface Snapshot {
   ownHead: boolean
   /** Friends do not learn the address of this PC. */
   relayOnly: boolean
+  /** The own mascot visits friends when it feels like it. */
+  goesByItself: boolean
   /** The mascot that is being made. */
   newborn: Newborn | null
   online: boolean
@@ -36,6 +38,14 @@ export interface Newborn {
   name: string
   /** What its person is called. Empty until they have said so. */
   person: string
+  /** The server knows it, and its name stays. */
+  registered: boolean
+  /** Those whom it has got to know before it moves in. */
+  friends: Friend[]
+  /** The person has read what friends are told. */
+  explained: boolean
+  /** The friend that it goes to see first. */
+  sentTo: string | null
 }
 
 /** What one of them does in one picture. Lengths are in the measure of the window. See crates/stage/src/theater.rs. */
@@ -135,18 +145,21 @@ export interface Offer {
   id: string
   name: string
   madeBy: string
-  page: string
   terms: string
   termsPage: string
   bytes: number
-  needsMb: number
   /** To find the words, to tell what a text means, or what is on a picture. */
   job: 'words' | 'meanings' | 'pictures'
   inUse: boolean
   /** The bytes that are here, while it is coming. */
   getting: number | null
+  /** It comes after another one. */
+  waits: boolean
   failed: 'DISK' | 'OFFLINE' | 'GONE' | null
 }
+
+/** How much the own mascot talks by itself. That is chosen once, as a part of what it is like. See chatter.rs. */
+export type Chattiness = 'chatty' | 'usual' | 'quiet'
 
 /** A way for the own mascot to talk. See manner.rs. */
 export interface Manner {
@@ -155,6 +168,22 @@ export interface Manner {
   sample: string
   chosen: boolean
 }
+
+/** What is in the menu beside a mascot, next to the snapshot. See menu.rs. */
+export interface Menu {
+  /** null: it is the menu of the cushion. */
+  mascot: string | null
+  roams: 'never' | 'sometimes' | 'often'
+  /** null: there is no way to look at windows here. */
+  watches: boolean | null
+  /** null: it may talk. */
+  quiet: 'hour' | 'today' | null
+}
+
+/** What menu.rs knows to do. */
+export type Choice =
+  | 'talk_to_own' | 'talk_to_guest' | 'home' | 'diary' | 'call' | 'dismiss' | 'rest' | 'watch' | 'hide' | 'quit'
+  | `roams_${Menu['roams']}` | 'quiet_hour' | 'quiet_today' | 'may_talk'
 
 /** Which windows the own mascot may look at. See watch.rs. */
 export interface Watching {
@@ -178,13 +207,18 @@ export const host = {
   readDiary: () => invoke<Diary | null>('read_diary'),
   offers: () => invoke<Offer[]>('offers'),
   getOffer: (id: string) => invoke<void>('get_offer', { id }),
+  openTerms: (id: string) => invoke<void>('open_terms', { id }),
   stopOffer: () => invoke<void>('stop_offer'),
   removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   manners: () => invoke<Manner[]>('manners'),
   setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
-  /** Nobody has said yet whether friends may be told. */
+  setChattiness: (chattiness: Chattiness) => invoke<void>('set_chattiness', { chattiness }),
   isSharingExplained: () => invoke<boolean>('is_sharing_explained'),
   hasExplainedSharing: () => invoke<void>('has_explained_sharing'),
+  setGoesByItself: (on: boolean) => invoke<void>('set_goes_by_itself', { on }),
+  /** Sends the mascot to a friend. Before it has moved in, it goes right after that. */
+  visit: (friend: string) => invoke<void>('visit', { friend }),
+  askToRead: () => invoke<void>('ask_to_read'),
   setRelayOnly: (on: boolean) => invoke<void>('set_relay_only', { on }),
   watching: () => invoke<Watching>('watching'),
   setWatching: (on: boolean) => invoke<void>('set_watching', { on }),
@@ -203,6 +237,8 @@ export const host = {
   takeTry: () => invoke<string | null>('take_try'),
   hasSeenThing: (id: string) => invoke<void>('has_seen_thing', { id }),
   chatWith: () => invoke<string | null>('chat_with'),
+  menu: () => invoke<Menu>('menu'),
+  choose: (id: Choice) => invoke<void>('choose', { id }),
   close: () => invoke<void>('close_window'),
   dressNewborn: (look: Look) => invoke<void>('dress_newborn', { look }),
   callNewborn: (name: string) => invoke<void>('call_newborn', { name }),
@@ -210,7 +246,7 @@ export const host = {
   /** The place and the size of a picture, as four numbers, and then its pixels. */
   perform: (play: Play) => invoke<ArrayBuffer>('perform', { play }),
   moveIn: () => invoke<void>('move_in'),
-  /** Registers whoever has lived here alone, with the code of a friend. */
+  /** Makes friends with whoever gave the code. Whoever is not registered yet is so from then on. */
   join: (code: string) => invoke<void>('join', { code }),
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),

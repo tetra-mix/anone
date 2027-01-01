@@ -192,7 +192,11 @@ fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot
         let said = result.ok().flatten().and_then(|found| write_down(app, found));
         over(app, how);
         if let Some(fact) = said {
-            stage::says(app, format!("{fact}。日記につけておくね"));
+            // Otherwise it is in the diary all the same.
+            if !stage::is_quiet(app) {
+                stage::says(app, format!("{fact}。日記につけておくね"));
+                app.state::<App>().with_head(|head, _| head.spoke());
+            }
         }
     }
 }
@@ -232,7 +236,11 @@ fn over(app: &AppHandle, how: Looked) {
 
 /// Whether there is a window that it could look at now, with someone there to see that it does.
 pub fn is_curious(app: &AppHandle) -> bool {
-    may_read() && stage::is_seen(app) && app.state::<Watch>().lock().observer.is_curious(Instant::now()).is_some()
+    // To say that it looks is to talk as well.
+    may_read()
+        && stage::is_seen(app)
+        && !stage::is_quiet(app)
+        && app.state::<Watch>().lock().observer.is_curious(Instant::now()).is_some()
 }
 
 /// Sets out to that window.
@@ -292,6 +300,11 @@ pub fn is_on(app: &AppHandle) -> bool {
     app.state::<Watch>().permits.is_on()
 }
 
+/// Whether there is a way to look at windows on this system.
+pub fn is_possible(app: &AppHandle) -> bool {
+    app.state::<Watch>().lock().ask.is_some()
+}
+
 pub fn set_on(app: &AppHandle, on: bool) {
     app.state::<Watch>().permits.set_on(on);
     if !on {
@@ -307,7 +320,8 @@ pub fn allow(app: &AppHandle, program: Program, allowed: bool) -> Result<(), Ref
         watch.permits.allow(&program)?;
         watch.lock().names.insert(program.id, program.name);
         // Not before there is a reason for it.
-        if !may_read() {
+        // While the mascot is made, a page of its own explains it first.
+        if !may_read() && app.state::<App>().engine().is_some() {
             system::ask_to_read();
         }
     } else {
@@ -317,6 +331,17 @@ pub fn allow(app: &AppHandle, program: Program, allowed: bool) -> Result<(), Ref
     }
     changed(app);
     Ok(())
+}
+
+/// Shows the person where to allow it.
+pub fn ask_to_read() {
+    // Only with that the app is in the list at all.
+    system::ask_to_read();
+    #[cfg(target_os = "macos")]
+    let _ = tauri_plugin_opener::open_url(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+        None::<&str>,
+    );
 }
 
 /// The person lets it also read what they have typed in an app that they allow, or takes that back.

@@ -3,7 +3,6 @@
 
 use crate::{Event, Frame, SIZE, WINDOW, input::Input, overlay::Overlay};
 use gtk::{cairo, gdk, glib, prelude::*};
-use muda::{ContextMenu, Menu};
 use std::{cell::RefCell, rc::Rc, time::Instant};
 #[cfg(feature = "ambit")]
 use {
@@ -158,10 +157,6 @@ impl Window {
     pub fn follow_pointer(&self) -> bool {
         false
     }
-
-    pub fn show_menu(&self, menu: &Menu) {
-        menu.show_context_menu_for_gtk_window(&self.0.window, None);
-    }
 }
 
 #[cfg(feature = "ambit")]
@@ -223,6 +218,25 @@ impl Window {
             let info = connection.screensaver_query_info(root).ok()?.reply().ok()?;
             Some(Duration::from_millis(info.ms_since_user_input.into()))
         })
+    }
+
+    /// Whether the front window of another app fills the screen that this one is on, as a film or slides do.
+    pub fn is_filled(&self) -> bool {
+        let Some(window) = self.0.window.window() else { return false };
+        let Some(screen) = self.0.window.display().monitor_at_window(&window).map(|monitor| monitor.geometry()) else {
+            return false;
+        };
+        let has = |connection: &RustConnection, front: u32| {
+            use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+            let atom = |name: &str| Some(connection.intern_atom(false, name.as_bytes()).ok()?.reply().ok()?.atom);
+            let (state, full) = (atom("_NET_WM_STATE")?, atom("_NET_WM_STATE_FULLSCREEN")?);
+            let states = connection.get_property(false, front, state, AtomEnum::ATOM, 0, 64).ok()?.reply().ok()?;
+            Some(states.value32()?.any(|state| state == full))
+        };
+        let middle = |from: i32, length: i32| f64::from(from) + f64::from(length) / 2.0;
+        let middle = (middle(screen.x(), screen.width()), middle(screen.y(), screen.height()));
+        let front = self.others().into_iter().find(|ledge| ledge.frame.has(middle));
+        front.and_then(|front| on_x11(|connection, _| has(connection, front.id as u32))).unwrap_or(false)
     }
 
     pub fn reduced_motion(&self) -> bool {

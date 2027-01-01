@@ -55,7 +55,8 @@ pub fn answer(handle: &AppHandle, id: &str, tries: bool) -> Result<(), anone_min
     Ok(())
 }
 
-/// Whether the mascot is on the desktop, and the person does not write to it just there.
+/// Whether the mascot is on the desktop, the person may be disturbed, and nothing else is beside it just now.
 pub fn has_room(handle: &AppHandle) -> bool {
-    stage::is_seen(handle) && handle.get_webview_window("bubble").is_none()
+    let is_free = |label| handle.get_webview_window(label).is_none();
+    stage::is_seen(handle) && !stage::is_quiet(handle) && ["bubble", "menu"].into_iter().all(is_free)
 }
