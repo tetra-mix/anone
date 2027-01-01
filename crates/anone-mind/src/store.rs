@@ -60,6 +60,10 @@ const SHAPES: &[&str] = &["
         and event not in (select id from events where source = 'heard');
     update settings set name = 'explained' where name = 'shares' and value = 1;
     delete from settings where name = 'shares';",
+    // What it has come to wear since the first day, see things.rs. It keeps that, also when it does not remember how it came by it.
+    "create table things (
+        id text primary key, at integer not null, event integer references events(id) on delete set null, shown integer not null
+    ) without rowid;",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -385,12 +389,15 @@ impl Store {
         Ok(())
     }
 
-    /// Lets go of what is long past.
+    /// Lets go of what is long past, but not of how it came by what it wears.
     pub fn tidy(&mut self, now: i64) -> Result<(), Error> {
         let tx = self.sql.transaction()?;
         let old: Vec<i64> = tx
             .prepare(
-                "select id from events where at < ? or id not in (select id from events order by at desc limit ?)",
+                "with recursive kept(id) as (
+                    select event from things where event is not null union select origin from event_from join kept on event = kept.id
+                ) select id from events where (at < ? or id not in (select id from events order by at desc limit ?))
+                    and id not in (select id from kept)",
             )?
             .query_map(params![now - KEEP_MS, MOST_EVENTS], |row| row.get(0))?
             .collect::<Result<_, _>>()?;

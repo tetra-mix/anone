@@ -2,8 +2,8 @@ import type { Accessory, Look, State } from '@anone/contracts'
 import { useState } from 'react'
 import type { Room } from './home/room.ts'
 import { type Wardrobe, host, useAction } from './host.ts'
-import type { Part, Paints } from './setup/looks.ts'
-import { Big, Foot, Heading, Middle, Soft, Strong, Up } from './setup/pieces.tsx'
+import { type Part, type Paints, noteOf } from './setup/looks.ts'
+import { Big, Foot, Heading, Middle, Note, Soft, Strong, Up } from './setup/pieces.tsx'
 import { Problem, Tabs } from './ui.tsx'
 
 /** What the look says about every slot, also when it is the first one. A later app may have other first parts. */
@@ -103,6 +103,7 @@ export function partsOf(wardrobe: Wardrobe): Part[] {
         id,
         name,
         ask: id === 'eyewear' ? `${name}は？` : `${name}には？`,
+        note: noteOf(wardrobe, id),
         choices: [
           { id: 'none', name: 'なし', has: (look) => !look.accessories?.[id], put: put(null) },
           // The same one again has its own color back.
@@ -186,6 +187,7 @@ export function Dressing({ wardrobe, me, room, wear, isLast, setLast, done }: Dr
       <div key={part.id} className="absolute top-28 bottom-24 left-104 w-112 overflow-y-auto px-2 pt-3 pb-4">
         <Up>
           <Heading size={36}>{part.ask}</Heading>
+          {part.note && <Note>{part.note(look)}</Note>}
         </Up>
         {part.paints?.map((paints) => (
           // It keeps its place while there is nothing to color, so that what is below does not jump.

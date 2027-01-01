@@ -11,6 +11,7 @@ mod policy;
 mod recall;
 pub mod sight;
 mod store;
+mod things;
 pub mod wire;
 mod words;
 
@@ -20,4 +21,5 @@ pub use meaning::{Meaning, meaning};
 pub use policy::{Atom, Draft, Epoch, HOLD_MS, Listener, Refusal, Released, Share, Together};
 pub use recall::{Cue, Method, recall, surely_about};
 pub use store::{Entry, Error, Note, Store};
+pub use things::{THINGS, Thing, Way};
 pub use words::{adds_nothing, is_sensitive, keeps_secret, one_line};

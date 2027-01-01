@@ -193,6 +193,12 @@ async fn it_goes_to_tell_a_friend_what_it_has_seen() {
         assert_eq!(store.told(painted.id).unwrap().iter().map(|(who, _)| *who).collect::<Vec<_>>(), [ren.user_id]);
     }
     assert!(there.facts().iter().any(|fact| fact == "ミモが遊びに来た"));
+    assert!(here.facts().iter().any(|fact| fact == "ポポにマフラーをもらった"));
+    assert!(there.facts().iter().any(|fact| fact == "ミモにマフラーをあげた"));
+    assert!(here.store.lock().unwrap().things().unwrap().contains_key("scarf"));
+    let tells =
+        |pc: &Pc| pc.lines.lock().unwrap().iter().any(|(who, line)| *who == aki.mascot_id && line.contains("マフラー"));
+    here.until("glad of it at home", tells).await;
     assert!(there.facts().iter().any(|fact| fact.starts_with("ミモと") && fact.contains("の話をした")));
     let store = there.store.lock().unwrap();
     for entry in store.entries().unwrap().iter().filter(|entry| entry.event.source == Source::Heard) {

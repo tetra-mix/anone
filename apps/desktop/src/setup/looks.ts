@@ -1,5 +1,5 @@
 import type { Look } from '@anone/contracts'
-import type { Wardrobe } from '../host.ts'
+import type { Wardrobe, WearSlot } from '../host.ts'
 
 interface Face {
   skin: string
@@ -52,6 +52,10 @@ export interface Part {
   choices: Choice[]
   /** The colors of what is chosen. */
   paints?: Paints[]
+  /** A word on what is chosen. */
+  note?: (look: Look) => string | undefined
+  /** It is left to chance, and then most have none. */
+  isSeldom?: boolean
 }
 
 export interface Paints {
@@ -80,6 +84,13 @@ const SHOWN = {
   eyes: 'oval oval-lash big round upturned droopy sleepy sparkle',
   mouth: 'tiny smile small-open cat fang flat grin pout',
   cheeks: 'round oval lines freckles star',
+}
+
+/** How the mascot came by what it wears there, or that there is more to come. */
+export const noteOf = (wardrobe: Wardrobe, id: WearSlot['id']) => (look: Look) => {
+  const slot = wardrobe.wear.slots.find((slot) => slot.id === id)
+  const from = slot?.assets.find((asset) => asset.id === look.accessories?.[id]?.asset)?.from
+  return from ?? (slot?.hasMore ? 'ほかのものは、暮らすうちに増えていきます。' : undefined)
 }
 
 /** The parts in the order in which they are chosen. What this Ambit does not have is left out. */
@@ -113,19 +124,19 @@ export function partsOf(wardrobe: Wardrobe): Part[] {
       })),
     ]
   }
-  const glasses = (): Choice[] => {
-    const assets = wardrobe.wear.slots.find((slot) => slot.id === 'eyewear')?.assets ?? []
-    const bare = (look: Look) => Object.fromEntries(Object.entries(look.accessories ?? {}).filter(([slot]) => slot !== 'eyewear'))
+  const wear = (slot: string): Choice[] => {
+    const assets = wardrobe.wear.slots.find(({ id }) => id === slot)?.assets ?? []
+    const bare = (look: Look) => Object.fromEntries(Object.entries(look.accessories ?? {}).filter(([id]) => id !== slot))
     return [
-      { id: 'none', name: 'なし', has: (look) => !look.accessories?.eyewear, put: (look) => ({ ...look, accessories: bare(look) }) },
+      { id: 'none', name: 'なし', has: (look) => !look.accessories?.[slot], put: (look) => ({ ...look, accessories: bare(look) }) },
       ...assets.map(({ id, name }) => ({
         id,
         name,
         picture: id,
-        has: (look: Look) => look.accessories?.eyewear?.asset === id,
+        has: (look: Look) => look.accessories?.[slot]?.asset === id,
         put: (look: Look) => ({
           ...look,
-          accessories: { ...bare(look), eyewear: { asset: id, ...(id.startsWith('star') ? {} : { materials: DARK }) } },
+          accessories: { ...bare(look), [slot]: { asset: id, ...(slot === 'eyewear' && !id.startsWith('star') ? { materials: DARK } : {}) } },
         }),
       })),
     ]
@@ -137,9 +148,14 @@ export function partsOf(wardrobe: Wardrobe): Part[] {
     { id: 'eyes', name: '目', ask: '目は？', choices: slot('eyes') },
     { id: 'mouth', name: '口', ask: '口は？', choices: slot('mouth') },
     { id: 'cheeks', name: 'ほお', ask: 'ほおは？', choices: slot('cheeks', true) },
-    { id: 'glasses', name: 'めがね', ask: 'めがねは？', choices: glasses() },
+    { id: 'glasses', name: 'めがね', ask: 'めがねは？', choices: wear('eyewear') },
+    { id: 'headwear', name: '帽子', ask: '帽子は？', choices: wear('headwear'), note: noteOf(wardrobe, 'headwear'), isSeldom: true },
+    { id: 'neckwear', name: '首', ask: '首には？', choices: wear('neckwear'), note: noteOf(wardrobe, 'neckwear'), isSeldom: true },
   ]
 }
 
 export const surprise = (parts: Part[], look: Look): Look =>
-  parts.reduce((look, { choices }) => choices[Math.floor(Math.random() * choices.length)]?.put(look) ?? look, look)
+  parts.reduce((look, { choices, isSeldom }) => {
+    const at = isSeldom && Math.random() > 0.25 ? 0 : Math.floor(Math.random() * choices.length)
+    return choices[at]?.put(look) ?? look
+  }, look)

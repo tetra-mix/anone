@@ -5,17 +5,20 @@
     {
       "id": "headwear",
       "name": "頭",
-      "assets": ["beanie", "beret", "cap", "straw-hat", "santa-hat", "party-hat", "crown", "flower-crown", "ribbon", "cat-ears", "sprout", "soft-headphones"]
+      "assets": ["beanie", "beret", "cap", "straw-hat", "santa-hat", "party-hat", "crown", "flower-crown", "ribbon", "cat-ears", "sprout", "soft-headphones"],
+      "later": ["santa-hat", "party-hat", "crown", "flower-crown", "sprout", "soft-headphones"]
     },
     {
       "id": "eyewear",
       "name": "めがね",
-      "assets": ["round-glasses", "square-glasses", "soft-sunglasses", "star-glasses"]
+      "assets": ["round-glasses", "square-glasses", "soft-sunglasses", "star-glasses"],
+      "later": []
     },
     {
       "id": "neckwear",
       "name": "首",
-      "assets": ["scarf", "bow-tie", "bell"]
+      "assets": ["scarf", "bow-tie", "bell"],
+      "later": ["scarf"]
     }
   ]
 }

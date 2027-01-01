@@ -195,8 +195,11 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
                       {canDress && (
                         <Button
                           big
-                          onClick={() => {
-                            setLook(complete(wardrobe, me.look))
+                          onClick={async () => {
+                            // It may have got something since this window was opened.
+                            const now = (await host.wardrobe().catch(() => null)) ?? wardrobe
+                            setWardrobe(now)
+                            setLook(complete(now, me.look))
                             setDressing('parts')
                           }}
                         >

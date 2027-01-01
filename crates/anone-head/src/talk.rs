@@ -61,6 +61,8 @@ pub struct Talk {
     pub with: Partner,
     /// What either of them has said lately.
     pub last: Vec<String>,
+    /// The guest was told that it may take something home, and has not said what.
+    pub may_take: bool,
     told: HashSet<EventId>,
     asked: HashSet<&'static str>,
     /// What it has just asked for.
@@ -77,6 +79,7 @@ impl Talk {
         Self {
             with,
             last: vec![],
+            may_take: false,
             told: HashSet::new(),
             asked: HashSet::new(),
             waits_for: None,

@@ -3,7 +3,7 @@
 use anone_core::types::CHARACTER;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
-use std::{fs, io, path::Path};
+use std::{collections::HashMap, fs, io, path::Path};
 
 /// For the window where the person chooses. Its lists are in the order of the files.
 #[derive(Serialize)]
@@ -26,17 +26,25 @@ struct Wear {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct WearSlot {
     id: String,
     name: String,
     assets: Vec<Asset>,
+    /// There are others, which the mascot has not come by yet.
+    has_more: bool,
 }
 
 #[derive(Serialize)]
 struct Asset {
     id: String,
     name: String,
+    /// How the mascot came by it. None: it was there from the first day, or nobody remembers.
+    from: Option<String>,
 }
+
+/// What the mascot has come by since the first day, and how. See things.rs of anone-mind.
+pub type Things = HashMap<String, Option<String>>;
 
 /// Which of the accessories of Ambit suit these mascots. Some are made for others.
 const WEAR: &str = include_str!("../wear.json");
@@ -52,7 +60,10 @@ struct Chosen {
 struct ChosenSlot {
     id: String,
     name: String,
+    /// In the order in which they are shown.
     assets: Vec<String>,
+    /// Those of them that a mascot comes by while it lives.
+    later: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -154,7 +165,8 @@ fn each<T: DeserializeOwned>(all: Map<String, Value>) -> io::Result<Vec<(String,
 }
 
 impl Wardrobe {
-    pub fn read(catalog: &Path) -> io::Result<Self> {
+    /// `things`: what it has of what comes later. None: this mascot comes by nothing, so all of it is there.
+    pub fn read(catalog: &Path, things: Option<&Things>) -> io::Result<Self> {
         let folder = catalog.parent().unwrap_or(catalog);
         let Catalog { characters, accessories, parts } = read(catalog)?;
         let file = characters
@@ -188,12 +200,16 @@ impl Wardrobe {
         let accessories =
             accessories.iter().map(|file| read::<Accessory>(&folder.join(file))).collect::<io::Result<Vec<_>>>()?;
         let Chosen { material, swatches, slots: chosen } = serde_json::from_str(WEAR)?;
-        let wear = chosen.into_iter().map(|ChosenSlot { id, name, assets }| {
+        let wear = chosen.into_iter().map(|ChosenSlot { id, name, assets, later }| {
             // One that this Ambit does not have is left out.
             let known = |asset: &String| accessories.iter().find(|a| a.id == *asset && a.slot.as_ref() == Some(&id));
-            let assets =
-                assets.iter().filter_map(known).map(|a| Asset { id: a.id.clone(), name: a.name.clone() }).collect();
-            WearSlot { id, name, assets }
+            let all: Vec<_> = assets.iter().filter_map(known).collect();
+            let has =
+                |a: &&&Accessory| !later.contains(&a.id) || things.is_none_or(|things| things.contains_key(&a.id));
+            let from = |id: &str| things.and_then(|things| things.get(id)?.clone());
+            let asset = |a: &&Accessory| Asset { id: a.id.clone(), name: a.name.clone(), from: from(&a.id) };
+            let assets: Vec<_> = all.iter().filter(has).map(asset).collect();
+            WearSlot { id, name, has_more: assets.len() < all.len(), assets }
         });
         let wear = Wear { material, swatches, slots: wear.collect() };
         Ok(Self { character_id, slots: slots.collect(), colors: colors.collect(), faces: faces.collect(), wear })
@@ -206,7 +222,7 @@ mod tests {
 
     #[test]
     fn reads_what_there_is() {
-        let wardrobe = Wardrobe::read(Path::new(ambit::DEV_CATALOG)).unwrap();
+        let wardrobe = Wardrobe::read(Path::new(ambit::DEV_CATALOG), None).unwrap();
         assert_eq!(wardrobe.character_id, "human-v1");
         assert_eq!(wardrobe.slots[0].id, "hair", "in the order of the file");
         let picture = |id: &str| {
@@ -226,5 +242,36 @@ mod tests {
             }
         }
         assert!(!wardrobe.colors.is_empty() && !wardrobe.faces.is_empty());
+    }
+
+    #[test]
+    fn what_comes_later_is_what_it_can_come_by() {
+        let all = Wardrobe::read(Path::new(ambit::DEV_CATALOG), None).unwrap();
+        let name =
+            |id: &str| all.wear.slots.iter().flat_map(|slot| &slot.assets).find(|a| a.id == id).map(|a| &*a.name);
+        let chosen: Chosen = serde_json::from_str(WEAR).unwrap();
+        let mut later: Vec<String> = chosen.slots.into_iter().flat_map(|slot| slot.later).collect();
+        let mut things: Vec<String> = anone_mind::THINGS.iter().map(|thing| thing.id.into()).collect();
+        for thing in anone_mind::THINGS {
+            assert_eq!(name(thing.id), Some(thing.name), "the diary calls it what the wardrobe does");
+        }
+        later.sort();
+        things.sort();
+        assert_eq!(later, things);
+    }
+
+    #[test]
+    fn only_what_it_has_is_there() {
+        let how = "ポポにマフラーをもらった";
+        let things = Things::from([("scarf".into(), Some(how.into()))]);
+        let neck = |things: &Things| {
+            let wardrobe = Wardrobe::read(Path::new(ambit::DEV_CATALOG), Some(things)).unwrap();
+            wardrobe.wear.slots.into_iter().find(|slot| slot.id == "neckwear").unwrap()
+        };
+        let first = neck(&Things::new());
+        assert!(first.has_more && !first.assets.is_empty() && !first.assets.iter().any(|asset| asset.id == "scarf"));
+        let later = neck(&things);
+        let scarf = later.assets.iter().find(|asset| asset.id == "scarf").unwrap();
+        assert_eq!((scarf.from.as_deref(), later.has_more), (Some(how), false));
     }
 }

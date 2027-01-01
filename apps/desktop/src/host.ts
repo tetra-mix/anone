@@ -91,7 +91,16 @@ export interface Wardrobe {
   slots: { id: string; name: string; first: string | null; required: boolean; parts: { id: string; part: string; name: string }[] }[]
   colors: { id: string; name: string; slot: string | null; swatches: string[] }[]
   faces: { name: string; morphs: Record<string, number> }[]
-  wear: { material: string; swatches: string[]; slots: { id: string; name: string; assets: { id: string; name: string }[] }[] }
+  wear: { material: string; swatches: string[]; slots: WearSlot[] }
+}
+
+export interface WearSlot {
+  id: string
+  name: string
+  /** With how the mascot came by it, unless that was there from the first day. */
+  assets: { id: string; name: string; from: string | null }[]
+  /** There are others, which the mascot has not come by yet. */
+  hasMore: boolean
 }
 
 /** What the own mascot remembers. See diary.rs. */

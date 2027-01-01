@@ -50,6 +50,10 @@ pub enum Kind {
     Liked,
     Refused,
     Rested,
+    /// Something to wear.
+    Got,
+    /// The same, to a guest.
+    Gave,
 }
 
 /// Something that has happened. It never changes. What turns out to be wrong is made void, and a new one takes its place.
@@ -106,6 +110,8 @@ names!(Kind {
     Liked = "liked",
     Refused = "refused",
     Rested = "rested",
+    Got = "got",
+    Gave = "gave",
 });
 
 impl Who {
