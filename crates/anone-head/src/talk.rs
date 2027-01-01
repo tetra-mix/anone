@@ -280,9 +280,12 @@ fn says_something(words: &str) -> bool {
 
 /// How what someone says makes it feel. That only goes by a few words, and being curious is never wrong.
 pub fn feeling_of(words: &str) -> Feeling {
+    // To calm down is not to fall.
+    let words = words.replace("落ち着", "");
     let has = |all: &[&str]| all.iter().any(|word| words.contains(word));
-    if has(&["けんか", "しょんぼり", "落ち", "割", "失敗", "ざんねん", "かなし", "悲し", "つかれ", "疲れ"])
-    {
+    let sorry =
+        ["けんか", "しょんぼり", "落ち", "割れ", "割っ", "失敗", "ざんねん", "かなし", "悲し", "つかれ", "疲れ"];
+    if has(&sorry) {
         Feeling::Sorry
     } else if has(&["帰る", "帰ら", "さみし", "ひとり", "留守"]) {
         Feeling::Lonely
@@ -575,6 +578,16 @@ mod tests {
         talk.waits_for = Some("好きな色");
         let event = talk.hears("うーんとね、緑！", visit, NOW).unwrap();
         assert_eq!((event.fact.as_str(), event.source), ("ポポが、好きな色は緑だと言っていた", Source::Heard));
+    }
+
+    #[test]
+    fn only_what_is_sad_makes_it_sorry() {
+        for sad in ["コップを割っちゃった", "花びんが割れたの", "窓から落ちた"] {
+            assert_eq!(feeling_of(sad), Feeling::Sorry, "{sad}");
+        }
+        for fine in ["ここは落ち着くなあ", "この色、割と好き"] {
+            assert_eq!(feeling_of(fine), Feeling::Curious, "{fine}");
+        }
     }
 
     #[test]

@@ -45,8 +45,12 @@ notes(id, text, topic, who, at)            -- 同じ人の同じことについ�
 note_from(note, event)
 goals(id, kind, peer, state, not_before, expires_at, ended_at)
 goal_from(goal, event)
-receipts(message, event, peer, at, revision)
+receipts(message, event, peer, at)
+settings(name, value)                      -- 版、ポイント、最後に言った時刻など、数だけ
+meanings(event, model, place)              -- 下の「意味で探す」
 things(id, at, event, news)                -- 暮らしの中で手に入れたもの
+orders(id, arrives)                        -- 買って、まだ届いていないもの
+spares(id)                                 -- 友達にあげるために持っているもの
 ```
 
 - まとめや興味は必ず `note_from` を持つ。元が一つでも消えるか無効になれば、そのまとめも消す。同じ transaction で行う。

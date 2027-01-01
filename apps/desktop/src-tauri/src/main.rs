@@ -233,7 +233,10 @@ impl App {
         if has_own_head {
             // It looks for its memory by who has signed in.
             let head = head::start(handle, engine);
-            self.session.lock().unwrap().as_mut().expect("it has just begun").head = Some(head);
+            // They may have signed out again meanwhile.
+            if let Some(session) = self.session.lock().unwrap().as_mut() {
+                session.head = Some(head);
+            }
         }
 
         let handle = handle.clone();

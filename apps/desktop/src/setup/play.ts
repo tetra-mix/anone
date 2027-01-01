@@ -6,7 +6,7 @@ import { along, clamp, during, leap } from './motion.ts'
 
 /** How large that picture is in the window. */
 export const SCALE = 900 / 1920
-export const GROUND = 950
+const GROUND = 950
 /** The top of the window that it works and looks at, see `.setup-film`. */
 const LEDGE = 290
 

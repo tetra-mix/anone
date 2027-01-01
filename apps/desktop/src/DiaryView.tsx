@@ -259,7 +259,7 @@ function shareText({ share, told }: DiaryLine, names: string) {
   return before ?? '友達に話してもいい'
 }
 
-export function Chosen({ line, state }: { line: DiaryLine; state: State | null }) {
+function Chosen({ line, state }: { line: DiaryLine; state: State | null }) {
   const [open, setOpen] = useState<'correct' | 'forget' | null>(null)
   const { busy, error, run } = useAction()
   const peer = state?.friends.find((f) => f.mascotId === line.peer)?.mascotName

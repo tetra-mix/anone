@@ -13,7 +13,7 @@ export const RENEW_MS = 20_000
 /** From the end of the host's lease until the mascot goes home. */
 export const HOST_GRACE_MS = 2 * MINUTE
 /** Called again before that, the mascot has not changed its mind. */
-export const CALL_AGAIN_MS = 10 * MINUTE
+const CALL_AGAIN_MS = 10 * MINUTE
 
 export type Party = 'owner' | 'host'
 
