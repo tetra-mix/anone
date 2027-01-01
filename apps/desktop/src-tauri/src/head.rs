@@ -46,10 +46,6 @@ impl Home for Here {
         words::meanings(&self.0)
     }
 
-    fn is_seen(&self) -> bool {
-        stage::is_seen(&self.0)
-    }
-
     fn goes_by_itself(&self) -> bool {
         outings::by_itself(&self.0)
     }

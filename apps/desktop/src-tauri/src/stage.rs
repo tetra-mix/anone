@@ -424,7 +424,9 @@ fn tick(app: &AppHandle) -> Option<Duration> {
         let before = std::mem::replace(&mut *shared.around.lock().unwrap(), around);
         if before.map(|around| around.window) != around.map(|around| around.window) {
             windows::place_bubble(app);
+            windows::place_gift(app);
         }
+        windows::hide_gift(app);
         if let Some(trouble) = stage.trouble() {
             log::note(&trouble);
         }

@@ -58,6 +58,8 @@ export interface Part {
   isSeldom?: boolean
 }
 
+export const hasNews = (part: Part) => part.choices.some((choice) => choice.isNew)
+
 export interface Paints {
   name: string
   swatches: string[]
@@ -73,6 +75,8 @@ interface Choice {
   color?: string
   /** None is nothing at all. */
   picture?: string
+  /** The mascot has come by it, and nobody has looked at it here yet. */
+  isNew?: boolean
   has: (look: Look) => boolean
   put: (look: Look) => Look
 }

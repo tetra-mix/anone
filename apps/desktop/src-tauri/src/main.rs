@@ -4,6 +4,7 @@ mod chatter;
 mod commands;
 mod credentials;
 mod diary;
+mod gift;
 mod head;
 mod log;
 mod manner;
@@ -53,7 +54,10 @@ pub struct App {
     /// Where the one that the person talks to has its feet in the window of the home.
     pub indoors_at: Mutex<Option<(f64, f64)>>,
     /// In logical pixels, as its content needs it.
-    pub bubble_height: Mutex<f64>,
+    /// How high what is in the windows beside the mascots is.
+    pub heights: Mutex<HashMap<String, f64>>,
+    /// What the person would like to see on their mascot, until the window of the home has taken that.
+    pub tries: Mutex<Option<String>>,
     /// The system did not say whether someone has signed in here before.
     unreadable: AtomicBool,
     /// Ambit cannot draw the mascots, so they are simple drawings.
@@ -274,7 +278,8 @@ fn main() {
         drafts: Mutex::default(),
         chat_with: Mutex::default(),
         indoors_at: Mutex::default(),
-        bubble_height: Mutex::new(60.0),
+        heights: Mutex::default(),
+        tries: Mutex::default(),
         unreadable: AtomicBool::default(),
         drawn_simply: AtomicBool::default(),
         lock: Mutex::default(),

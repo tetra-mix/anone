@@ -70,7 +70,12 @@ export const Toggle = ({ on, ...props }: Omit<ComponentProps<'button'>, 'childre
   </button>
 )
 
-export const Tabs = <T extends string>({ name, all, now, choose }: { name: string; all: { id: T; name: string }[]; now: T; choose: (id: T) => void }) => (
+/** There is something new behind it. */
+export const Dot = () => (
+  <span role="img" aria-label="新しいものがあります" className="ml-1.5 inline-block size-2 rounded-full bg-cross align-middle" />
+)
+
+export const Tabs = <T extends string>({ name, all, now, choose }: { name: string; all: { id: T; name: string; isNew?: boolean }[]; now: T; choose: (id: T) => void }) => (
   <div role="tablist" aria-label={name} className="flex flex-wrap justify-center gap-1">
     {all.map((tab) => (
       <button
@@ -82,6 +87,7 @@ export const Tabs = <T extends string>({ name, all, now, choose }: { name: strin
         onClick={() => choose(tab.id)}
       >
         {tab.name}
+        {tab.isNew && <Dot />}
       </button>
     ))}
   </div>

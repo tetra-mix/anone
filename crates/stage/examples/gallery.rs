@@ -25,7 +25,10 @@ fn main() {
     fs::create_dir_all(FOLDER).unwrap();
     let write = |name: &str, content: String| fs::write(format!("{FOLDER}/{name}"), content + "\n").unwrap();
     write("desktop.json", serde_json::to_string_pretty(&drawings()).unwrap());
-    let things = wardrobe::Things::from([("scarf".into(), Some("ポポにマフラーをもらった".into()))]);
+    let things = wardrobe::Things::from([(
+        "scarf".into(),
+        wardrobe::Found { from: Some("ポポにマフラーをもらった".into()), is_new: true },
+    )]);
     let wardrobe = wardrobe::Wardrobe::read(Path::new(DEV_CATALOG), Some(&things)).unwrap();
     write("wardrobe.json", serde_json::to_string_pretty(&wardrobe).unwrap());
     heads();

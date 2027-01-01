@@ -3,6 +3,7 @@ import { type ComponentProps, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryBook } from '../src/DiaryView.tsx'
+import { GiftBubble } from '../src/GiftView.tsx'
 import { History } from '../src/HistoryView.tsx'
 import { FriendCard, House, Tells, Rejected, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
 import { useInvite } from '../src/friends.tsx'
@@ -17,7 +18,7 @@ import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, going, newborn, snapshot, state, offers, pictures, reader, visited, watching } from './sample.ts'
+import { aki, coming, diary, gift, going, newborn, snapshot, state, offers, pictures, reader, visited, watching } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -104,6 +105,11 @@ function Gallery() {
         <Grid>
           <Writing wall={wall} title="はじめて来た友達の子" snapshot={visited} mascotId={aki.mascotId} side="left" />
           <Writing wall={wall} title="自分の子" snapshot={snapshot} mascotId={state.me.mascotId} side="right" />
+          <Part title="なにか手に入れた">
+            <div className="max-w-90 rounded-xl p-6 outline outline-ink/12" style={{ background: WALLS[wall] }}>
+              <GiftBubble gift={gift} tail={{ side: 'above', at: 130 }} />
+            </div>
+          </Part>
           <Writing wall={wall} title="つながらないとき" snapshot={{ ...visited, online: false }} mascotId={aki.mascotId} side="above" />
         </Grid>
       </Section>

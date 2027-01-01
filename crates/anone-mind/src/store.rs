@@ -54,16 +54,17 @@ const SHAPES: &[&str] = &["
     "create table permits (app text primary key) without rowid;",
     // What each fact means, as far as the model on this PC has read it.
     "create table meanings (event integer primary key references events(id) on delete cascade, model text not null, place blob not null);",
+    // What it has come to wear since the first day, see things.rs. `news`: 2 until its person has been told, 1 until they have
+    // looked at it in the wardrobe, and then 0. It keeps that, also when it does not remember how it came by it.
+    "create table things (
+        id text primary key, at integer not null, event integer references events(id) on delete set null, news integer not null
+    ) without rowid;",
     // Friends used to be told only once the person had switched that on. For whoever had not, all that is there is crossed out.
     "update diary set share = 'blocked', left_ms = 0 where share <> 'private'
         and not exists (select 1 from settings where name = 'shares' and value = 1)
         and event not in (select id from events where source = 'heard');
     update settings set name = 'explained' where name = 'shares' and value = 1;
     delete from settings where name = 'shares';",
-    // What it has come to wear since the first day, see things.rs. It keeps that, also when it does not remember how it came by it.
-    "create table things (
-        id text primary key, at integer not null, event integer references events(id) on delete set null, shown integer not null
-    ) without rowid;",
 ];
 
 #[derive(Debug, thiserror::Error)]

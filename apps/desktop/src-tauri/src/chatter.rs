@@ -1,5 +1,7 @@
 //! How much the own mascot talks by itself, and until when its person wants it to be quiet. That is kept on this PC only.
 
+#![allow(dead_code)] // The head does not ask for all of this yet.
+
 use anone_head::Chattiness;
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, PoisonError};

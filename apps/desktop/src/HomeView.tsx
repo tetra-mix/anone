@@ -1,16 +1,18 @@
 import type { Friend, Look, ReceiveMode, State, Visit } from '@anone/contracts'
+import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
-import { Dressing, complete } from './Dressing.tsx'
+import { Dressing, trying } from './Dressing.tsx'
 import { ADDS, CODES, HOUSES, TELLS, useInvite } from './friends.tsx'
 import { Friends, type FriendsPage, LOWER } from './home/Friends.tsx'
+import { News } from './GiftView.tsx'
 import { Hills } from './home/Hills.tsx'
 import { Later, useOnce } from './home/Later.tsx'
 import { type Cast, type Place, Room } from './home/room.ts'
-import { type Inside, type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
+import { type Gift, type Inside, type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
 import { Manners } from './Manners.tsx'
 import { Theater } from './setup/Theater.tsx'
 import './setup/setup.css'
-import { Button, Card, Field, Guests, Link, Name, Page, Problem, Row, Rows, Tabs, Toggle, whoAnswers } from './ui.tsx'
+import { Button, Card, Dot, Field, Guests, Link, Name, Page, Problem, Row, Rows, Tabs, Toggle, whoAnswers } from './ui.tsx'
 import { WatchView } from './WatchView.tsx'
 
 export function HomeView() {
@@ -106,8 +108,33 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
   const offers = useHost<Offer[]>('offers', host.offers)
   const inside = useInside()
   const [isExplained, setExplained] = useState(true)
-  useEffect(() => void host.wardrobe().then(setWardrobe), [])
+  const gift = useHost<Gift | null>('gift', host.gift)
+  const [tries, setTries] = useState<string | null>(null)
+  // It may have got something since this window was opened.
+  useEffect(() => {
+    if (!dressing) void host.wardrobe().then(setWardrobe)
+  }, [gift?.id, dressing])
   useEffect(() => void host.isSharingExplained().then(setExplained, () => {}), [])
+
+  const dress = async (thing: string | null) => {
+    const now = (await host.wardrobe().catch(() => null)) ?? wardrobe
+    if (!now) return
+    setWardrobe(now)
+    setTries(thing)
+    setLook(trying(now, me.look, thing))
+    setDressing('parts')
+  }
+  // The person has said so beside the mascot, before or while this window is open. It may still be on its way in here.
+  const isHere = snapshot.here.includes(me.mascotId)
+  const latest = useRef(dress)
+  latest.current = dress
+  useEffect(() => {
+    if (!isHere) return
+    const take = () => void host.takeTry().then((thing) => (thing ? latest.current(thing) : undefined))
+    const listening = listen('tries', take)
+    void listening.then(take)
+    return () => void listening.then((stop) => stop())
+  }, [isHere])
 
   const own = inside.find((one) => one.place === 'own')
   const guest = inside.find((one) => one.place === 'guest')
@@ -203,6 +230,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
             wardrobe={wardrobe}
             me={me}
             room={room}
+            tries={tries}
             wear={setLook}
             isLast={dressing === 'last'}
             setLast={(isLast) => setDressing(isLast ? 'last' : 'parts')}
@@ -235,20 +263,17 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
                         日記を読む
                       </Button>
                       {canDress && (
-                        <Button
-                          big
-                          onClick={async () => {
-                            // It may have got something since this window was opened.
-                            const now = (await host.wardrobe().catch(() => null)) ?? wardrobe
-                            setWardrobe(now)
-                            setLook(complete(now, me.look))
-                            setDressing('parts')
-                          }}
-                        >
+                        <Button big onClick={() => dress(null)}>
                           着せ替える
+                          {wardrobe.wear.slots.some(({ assets }) => assets.some((asset) => asset.isNew)) && <Dot />}
                         </Button>
                       )}
                     </div>
+                    {gift && canDress && (
+                      <Card>
+                        <News key={gift.id} gift={gift} />
+                      </Card>
+                    )}
                     {later.isFirst && <Later state={state} offers={offers} close={later.close} settings={() => go('settings')} friends={() => go('friends')} />}
                     {/* There is nobody to tell before. */}
                     {!isExplained && friends > 0 && <Tells name={me.mascotName} done={() => setExplained(true)} />}
