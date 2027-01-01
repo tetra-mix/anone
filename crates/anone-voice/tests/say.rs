@@ -77,7 +77,7 @@ fn only_words_that_pass_are_used() {
     ]);
     let line = say(&Say::Tell(&atom), &scene, &mut model, &ways, &stop);
     assert_eq!((line.text.as_str(), line.is_set), ("レンがね、青い絵を描いてたの", false));
-    assert_eq!(line.faults, [Fault::Adds, Fault::WrongOne]);
+    assert_eq!(line.refused.iter().map(|(fault, _)| *fault).collect::<Vec<_>>(), [Fault::Adds, Fault::WrongOne]);
     assert_eq!(model.asked.len(), 3);
 
     let mut model = ScriptedModel::new(&["ポポが絵を描いてたよ"]);
