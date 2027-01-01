@@ -127,6 +127,8 @@ async fn change_to(handle: &AppHandle, update: &Update) -> Result<(), &'static s
     app.let_another_in();
     if let Err(error) = update.install(bytes) {
         log::note(&format!("the newer version was not installed: {error}"));
+        // So that no second one starts beside this one.
+        app.is_alone(handle);
         app.open(handle).await;
         return Err("DISK");
     }

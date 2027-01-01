@@ -186,7 +186,8 @@ pub fn get(handle: &AppHandle, id: &str) -> bool {
         };
         {
             let mut now = inner(&app);
-            now.getting = None;
+            // It may have been stopped just now, and another one is coming already.
+            now.getting.take_if(|getting| getting.id == offer.id);
             now.failed = why.map(|why| (offer.id, why)).or(now.failed);
         }
         changed(&app);

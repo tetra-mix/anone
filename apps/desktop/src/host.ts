@@ -6,7 +6,6 @@ import { useEffect, useState } from 'react'
 /** What GNOME needs for the mascot: not there yet, or there from the next time that the person signs in. */
 export type Extension = 'missing' | 'waits'
 
-// The shape that only the app's own Rust side sends. See anone-core's `View`.
 /** See update.rs. */
 export interface Update {
   version: string
@@ -17,6 +16,7 @@ export interface Update {
   getting: number | null
 }
 
+/** See main.rs, and for what comes from the server, `View` of anone-core. */
 export interface Snapshot {
   signedIn: boolean
   /** Whether the system keeps the sign-in after the app is closed. */
@@ -212,7 +212,6 @@ export interface Watching {
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   readAgain: () => invoke<void>('read_again'),
-  openHome: () => invoke<void>('open_home'),
   openHistory: () => invoke<void>('open_history'),
   openDiary: () => invoke<void>('open_diary'),
   readDiary: () => invoke<Diary | null>('read_diary'),

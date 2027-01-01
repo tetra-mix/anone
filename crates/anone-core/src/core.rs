@@ -39,6 +39,17 @@ pub enum Job {
     Told { visit: Uuid, kind: TaleKind },
 }
 
+impl Job {
+    /// What it is known by while it runs or waits for another try. There is always more to hear of a mascot, and that makes no other
+    /// job of it.
+    fn key(self) -> Self {
+        match self {
+            Self::Lived { mascot, epoch, .. } => Self::Lived { mascot, epoch, news: News::default() },
+            job => job,
+        }
+    }
+}
+
 /// What the server hears of a mascot: all of what has happened since the lease began, and how it feels now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct News {
@@ -123,6 +134,7 @@ pub struct Core {
     /// Read the state again whatever its revision.
     stale: bool,
     leases: HashMap<Uuid, Held>,
+    /// This and the next two go by `Job::key`.
     running: HashSet<Job>,
     retry_at: HashMap<Job, Duration>,
     /// How many times in a row it has failed.
@@ -302,13 +314,6 @@ impl Core {
         let goes_on = |tally: &Tally| leases.get(&tally.mascot).is_some_and(|held| held.epoch == tally.epoch);
         self.tallies.retain(|tally| goes_on(tally) || tally.news != tally.told);
         let due = self.tallies.iter().filter(|tally| tally.news != tally.told && (tally.due <= now || !goes_on(tally)));
-        // One at a time.
-        let is_told = |tally: &Tally| {
-            self.running.iter().any(
-                |job| matches!(job, Job::Lived { mascot, epoch, .. } if (*mascot, *epoch) == (tally.mascot, tally.epoch)),
-            )
-        };
-        let due = due.filter(|tally| !is_told(tally));
         due.map(|tally| Job::Lived { mascot: tally.mascot, epoch: tally.epoch, news: tally.news }).collect()
     }
 
@@ -400,8 +405,11 @@ impl Core {
         wanted.extend(
             self.tales_told.iter().filter(|(_, known)| !**known).map(|(&(visit, kind), _)| Job::Told { visit, kind }),
         );
-        wanted.retain(|job| !self.running.contains(job) && self.retry_at.get(job).is_none_or(|at| *at <= now));
-        self.running.extend(&wanted);
+        wanted.retain(|job| {
+            let key = job.key();
+            !self.running.contains(&key) && self.retry_at.get(&key).is_none_or(|at| *at <= now)
+        });
+        self.running.extend(wanted.iter().map(|job| job.key()));
         // What goes stale from here on needs another look.
         self.stale &= !wanted.contains(&Job::State);
         wanted
@@ -409,10 +417,11 @@ impl Core {
 
     /// `sent` is the time just before the job was sent. A lease counts from there, because the server started counting later.
     pub fn finished(&mut self, job: Job, answer: Result<Answer, Error>, sent: Duration, now: Duration) {
-        self.running.remove(&job);
+        let key = job.key();
+        self.running.remove(&key);
         self.retry_at.retain(|_, at| *at > now);
         if answer.is_ok() {
-            self.failures.remove(&job);
+            self.failures.remove(&key);
         }
         match (job, answer) {
             (Job::State, Ok(Answer::State(state))) => self.new_state(*state),
@@ -473,12 +482,12 @@ impl Core {
                 {
                     self.leases.remove(&mascot);
                 }
-                if matches!(error, Error::Refused(_)) && job != Job::State {
-                    // The mascot is somewhere else than this app thinks.
+                // The mascot is somewhere else than this app thinks. And what was to be read again still is.
+                if matches!(error, Error::Refused(_)) || job == Job::State {
                     self.refresh();
                 }
-                let failures = self.failures.entry(job).or_default();
-                self.retry_at.insert(job, now + (RETRY * 2u32.pow((*failures).min(8))).min(LONGEST_RETRY));
+                let failures = self.failures.entry(key).or_default();
+                self.retry_at.insert(key, now + (RETRY * 2u32.pow((*failures).min(8))).min(LONGEST_RETRY));
                 *failures += 1;
             }
         }
@@ -1063,6 +1072,8 @@ mod tests {
         core.refresh();
         core.finished(Job::State, Ok(Answer::State(Box::new(with(&state(), |_| {})))), at(1), at(1));
         assert_eq!(core.poll(at(1)), [Job::State]);
+        core.finished(Job::State, Err(Error::Offline), at(1), at(1));
+        assert!(core.poll(at(LONGEST_RETRY.as_secs() + 1)).contains(&Job::State), "a read that failed is made up for");
     }
 
     #[test]
@@ -1193,10 +1204,11 @@ mod tests {
         core.lived(mascot, Deed::Stroke, at(3602));
         assert_eq!(told(core.poll(at(3602))), None, "one at a time");
         core.finished(strokes(1), Err(Error::Offline), at(3601), at(3603));
-        assert_eq!(told(core.poll(at(3604))), Some(strokes(2)));
-        core.finished(strokes(2), Ok(Answer::Lived), at(3604), at(3604));
-        core.lived(mascot, Deed::Stroke, at(3605));
-        assert_eq!(told(core.poll(at(3606))), None);
+        assert_eq!(told(core.poll(at(3604))), None, "more to tell is no reason to try again sooner");
+        assert_eq!(told(core.poll(at(3608))), Some(strokes(2)));
+        core.finished(strokes(2), Ok(Answer::Lived), at(3608), at(3608));
+        core.lived(mascot, Deed::Stroke, at(3609));
+        assert_eq!(told(core.poll(at(3610))), None);
         // The lease ends, and with it the hour.
         assert_eq!(told(core.poll(at(3700))), Some(strokes(3)));
         core.finished(strokes(3), Err(Error::Refused(ErrorCode::NotFound)), at(3700), at(3700));

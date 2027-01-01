@@ -6,7 +6,7 @@ use crate::{
 };
 use anone_core::{
     Engine, Error as Refused, Meeting, Says,
-    types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, Pastime, State, Turn, TurnStatus},
+    types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, Pastime, State, Turn, TurnStatus, VisitState},
 };
 use anone_mind::{
     Draft, End, Error, Event, EventId, Feeling, Goal, GoalKind, Kind, Meaning, Peer, Refusal, Released, Situation,
@@ -45,6 +45,8 @@ const GETS_HOME_MS: i64 = 20_000;
 /// After a while it is another talk.
 const IN_MIND_MS: i64 = HOUR_MS / 2;
 const MOST_IN_MIND: usize = MOST_BEFORE;
+/// By then this app knows of a visit that it has asked for.
+const SETS_OUT_MS: i64 = 30_000;
 const LONGEST_CUE: usize = 200;
 /// What it reads of its memory before it answers, and in a quiet moment.
 const MOST_READS: usize = 8;
@@ -332,7 +334,11 @@ impl<H: Home> All<H> {
         for draft in drafts {
             let text = draft.text.clone();
             let now = self.meeting(visit).map(|meeting| meeting.together);
-            match self.home.memory(|store| Ok(store.release(draft, now, true)))? {
+            let is_friend = self
+                .state()
+                .zip(now)
+                .is_some_and(|(state, now)| state.friends.iter().any(|friend| friend.user_id == now.friend));
+            match self.home.memory(|store| Ok(store.release(draft, now, is_friend)))? {
                 Ok(released) => {
                     talk.last.push(text);
                     let from = talk.last.len().saturating_sub(MOST_LAST);
@@ -498,6 +504,8 @@ struct Doing {
     peer: Option<Uuid>,
     /// None for a visit and for a look at a window, which are no errands of the body here.
     errand: Option<Uuid>,
+    /// Where it is going, and since when.
+    visit: Option<(Uuid, i64)>,
     until: i64,
 }
 
@@ -629,7 +637,6 @@ async fn settle_in<H: Home>(all: &All<H>) {
         for worn in state.me.look.iter().flat_map(|look| look.accessories.values()) {
             store.keep_thing(&worn.asset)?;
         }
-        // What is older than all memories goes, and with that what it likes. It is still the same then.
         if !store.entries()?.iter().any(|entry| entry.event.who == Who::Myself) {
             for event in tastes_of(state.me.mascot_id, now) {
                 store.remember_open(&event, &event.fact)?;
@@ -699,6 +706,14 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
         end(all, wants, doing, End::Expired);
         all.home.errand(None);
     }
+    // It has not got there, and is at home again.
+    let is_over = |(id, since): (Uuid, i64)| {
+        let goes_on = state.visits.iter().any(|visit| visit.id == id && visit.state != VisitState::Closed);
+        now - since >= SETS_OUT_MS && !goes_on
+    };
+    if let Some(doing) = wants.doing.take_if(|doing| doing.visit.is_some_and(is_over)) {
+        end(all, wants, doing, End::Failed);
+    }
     // One thing at a time, and while it is out the other PC has its body.
     let meetings = all.engine.meetings().borrow().clone();
     let is_out = meetings.iter().any(|meeting| meeting.side == Side::Head);
@@ -736,8 +751,8 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
         now,
         hour: all.home.hour(),
         energy: mood.energy,
-        // The less company it has had, the more it wants some.
-        sociability: 100 - mood.company.min(100),
+        // How much it would like to have to do with someone. Every talk takes some of that away.
+        sociability: mood.company.min(100),
         // It has a feeling that there is something out there. So whoever has no friends yet gets something in the first days, too.
         curiosity: if all.home.memory(|store| store.could_find(now)) == Some(true) { 100 } else { mood.curiosity },
         is_busy: wants.is_busy,
@@ -797,6 +812,7 @@ async fn set_out<H: Home>(all: &All<H>, wants: &mut Wants, state: &State, id: i6
         kind: goal.kind,
         peer: goal.peer,
         errand: errand.map(|errand| errand.id),
+        visit: None,
         until: goal.expires_at,
     });
     if errand.is_some() {
@@ -814,7 +830,11 @@ async fn set_out<H: Home>(all: &All<H>, wants: &mut Wants, state: &State, id: i6
     let friend = state.friends.iter().find(|friend| Some(friend.mascot_id) == goal.peer);
     let Some(friend) = friend else { return };
     match all.engine.set_out(friend.user_id).await {
-        Ok(_) => {}
+        Ok(visit) => {
+            if let Some(doing) = &mut wants.doing {
+                doing.visit = Some((visit.id, unix_now()));
+            }
+        }
         Err(why) => {
             if let Some(doing) = wants.doing.take() {
                 // Being offline says nothing about the friend, and it can go as soon as that is over.

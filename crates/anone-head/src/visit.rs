@@ -6,7 +6,7 @@ use crate::{
 };
 use anone_core::{
     Heard, Meeting,
-    types::{Deed, TurnStatus},
+    types::{Bond, Deed, TurnStatus},
 };
 use anone_mind::{
     Event, Feeling, Kind, Source, Thing, Who,
@@ -31,6 +31,9 @@ const MOST_TALKS: usize = 3;
 /// The answer also has to get here.
 const WAITS: Duration = TURN.saturating_add(Duration::from_millis(500));
 
+/// How often it looks for questions that nobody answers any more.
+const GIVES_UP: Duration = Duration::from_secs(2);
+
 /// Hangs up when it is dropped.
 struct Running(AbortHandle);
 
@@ -45,6 +48,8 @@ pub struct Visits {
     running: HashMap<Uuid, (Meeting, Running)>,
     /// A visit that goes on after the line was gone for a moment is the same one.
     known: HashSet<Uuid>,
+    /// By visit and mascot: that they get along again has come up.
+    made_up: HashSet<(Uuid, Uuid)>,
 }
 
 impl Visits {
@@ -56,10 +61,8 @@ impl Visits {
                 continue;
             }
             let Some(partner) = all.partner(&meeting) else { continue };
-            let is_new = self.known.insert(visit);
-            if is_new {
-                all.remember(&arrival(&meeting, &partner), None);
-            }
+            // The app may have been started again meanwhile.
+            let is_new = self.known.insert(visit) && remember_once(all, &arrival(&meeting, &partner));
             let heard = all.engine.hears();
             let all = all.clone();
             let task = tokio::spawn(async move {
@@ -73,13 +76,19 @@ impl Visits {
     }
 
     /// Something has happened to a mascot here.
-    pub async fn lived<H: Home>(&self, all: &All<H>, mascot: Uuid, deed: Deed) {
+    pub async fn lived<H: Home>(&mut self, all: &All<H>, mascot: Uuid, deed: Deed) {
         let Some((meeting, _)) = self.running.values().find(|(meeting, _)| meeting.side == Side::Body) else { return };
-        let Some(what) = body_deed(deed) else { return };
-        if mascot == meeting.mascot {
-            let _ = all.engine.tell(meeting.together.visit, Tell::Body(what)).await;
-        } else if let Some(partner) = all.partner(meeting).filter(|_| what != BodyDeed::Petted) {
-            all.remember(&happened(what, &partner, meeting.together.visit), None);
+        let visit = meeting.together.visit;
+        // They had a quarrel the last time, and now they do something together again.
+        let makes_up = matches!(deed, Deed::Play | Deed::Chat)
+            && bond(all, visit) == Some(Bond::MadeUp)
+            && self.made_up.insert((visit, mascot));
+        for what in makes_up.then_some(BodyDeed::MadeUp).into_iter().chain(body_deed(deed)) {
+            if mascot == meeting.mascot {
+                let _ = all.engine.tell(visit, Tell::Body(what)).await;
+            } else if let Some(partner) = all.partner(meeting).filter(|_| what != BodyDeed::Petted) {
+                has_happened(all, what, &partner, visit);
+            }
         }
     }
 }
@@ -91,6 +100,25 @@ fn body_deed(deed: Deed) -> Option<BodyDeed> {
         Deed::Quarrel => Some(BodyDeed::Quarrelled),
         _ => None,
     }
+}
+
+fn bond<H: Home>(all: &All<H>, visit: Uuid) -> Option<Bond> {
+    all.state()?.visits.iter().find(|known| known.id == visit)?.bond
+}
+
+/// Of what can only be once in a visit. False if it knows that already.
+fn remember_once<H: Home>(all: &All<H>, event: &Event) -> bool {
+    let is_it = |known: &Event| known.visit == event.visit && known.kind == event.kind;
+    let knows = all.home.memory(|store| Ok(store.entries()?.iter().any(|entry| is_it(&entry.event)))) == Some(true);
+    if !knows {
+        all.remember(event, None);
+    }
+    !knows
+}
+
+fn has_happened<H: Home>(all: &All<H>, what: BodyDeed, with: &Partner, visit: Uuid) {
+    let event = happened(what, with, visit);
+    if what == BodyDeed::MadeUp { drop(remember_once(all, &event)) } else { all.remember(&event, None) }
 }
 
 fn arrival(meeting: &Meeting, with: &Partner) -> Event {
@@ -186,7 +214,7 @@ async fn guest<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard
                 }
                 // Once is enough for a diary.
                 if deed != BodyDeed::Petted || !std::mem::replace(&mut petted, true) {
-                    all.remember(&happened(deed, &talk.with, visit), None);
+                    has_happened(all, deed, &talk.with, visit);
                 }
                 continue;
             }
@@ -269,7 +297,13 @@ async fn host<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard:
 /// For as long as nobody talks by themselves, the guest still answers the person.
 async fn wait<H: Home>(all: &All<H>, heard: &mut Receiver<Heard>, visit: Uuid, long: Duration, talk: &mut Talk) {
     let until = Instant::now() + long;
-    while let Ok(next) = timeout(until.saturating_duration_since(Instant::now()), next(heard, visit)).await {
+    loop {
+        give_up_on(all).await;
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        let Ok(next) = timeout(left.min(GIVES_UP), next(heard, visit)).await else { continue };
         let Some((id, message)) = next else { return };
         match message {
             Message::Say { words, reply_to } => drop(shows(all, talk, id, &words, reply_to, visit).await),
@@ -283,9 +317,7 @@ async fn wait<H: Home>(all: &All<H>, heard: &mut Receiver<Heard>, visit: Uuid, l
             }
             _ => {}
         }
-        give_up_on(all).await;
     }
-    give_up_on(all).await;
 }
 
 /// The guest says something: to the person who has asked it, or to the mascot here. True for the latter.
