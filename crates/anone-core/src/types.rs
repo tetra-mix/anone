@@ -1,6 +1,6 @@
 //! The same shapes as `packages/contracts`. Both sides are tested with the files in `packages/contracts/fixtures`.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -451,6 +451,11 @@ impl std::fmt::Debug for Signal {
     }
 }
 
+/// Otherwise `null` would be the same as nothing.
+fn told<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Friend {
@@ -458,6 +463,9 @@ pub struct Friend {
     pub name: String,
     pub mascot_id: Uuid,
     pub mascot_name: String,
+    /// None: the server has not said. Some(None) is the look that everyone starts with.
+    #[serde(default, deserialize_with = "told", skip_serializing_if = "Option::is_none")]
+    pub look: Option<Option<Look>>,
     pub receive: Receive,
     /// What the own mascot tells this friend when it is there the next time.
     pub note: Option<String>,

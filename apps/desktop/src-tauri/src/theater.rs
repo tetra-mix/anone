@@ -1,4 +1,4 @@
-//! The mascots in the window where one is made. The page says what each of them does, and gets a picture for that.
+//! The mascots in the window where one is made, and in that of their home. The page says what each of them does, and gets a picture for that.
 
 use anone_stage::{Act, Picture, Theater};
 use serde::Deserialize;
@@ -29,7 +29,7 @@ const LONGEST: f64 = 250.0;
 /// Call it on the main thread. The answer is the place and the size of the picture, as four numbers, and then its pixels.
 pub fn perform(handle: &AppHandle, play: Play) -> Result<Response, String> {
     // The mascot is on the desktop, and it is not in two places.
-    if handle.state::<App>().engine().is_some() {
+    if handle.state::<App>().engine().is_some() && !stage::is_indoors(handle) {
         return Err("CONFLICT".into());
     }
     let step = Duration::from_secs_f64(play.ms.clamp(0.0, LONGEST) / 1000.0);
@@ -43,7 +43,7 @@ pub fn perform(handle: &AppHandle, play: Play) -> Result<Response, String> {
         };
         let drawn = draw();
         drawn.map(|picture| Response::new(packed(&picture))).map_err(|error| {
-            log::note(&format!("the window with the new mascot cannot be drawn: {error}"));
+            log::note(&format!("the mascots in a window of the app cannot be drawn: {error}"));
             *theater = None;
             "UNAVAILABLE".into()
         })

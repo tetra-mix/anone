@@ -229,6 +229,22 @@ impl Stage {
         }
     }
 
+    /// They come down from there, where the feet of the own one are now, and then go back to where they live.
+    pub fn comes_out(&mut self, feet: (f64, f64)) {
+        let home = self.home;
+        self.comes_from(feet);
+        (self.home, self.moved) = (home, None);
+        #[cfg(feature = "ambit")]
+        {
+            self.play.is_out = true;
+            self.climb.comes_home = true;
+        }
+        #[cfg(not(feature = "ambit"))]
+        {
+            self.place = home;
+        }
+    }
+
     /// The place of the window, once the person has moved it.
     pub fn moved(&mut self) -> Option<(f64, f64)> {
         #[cfg(feature = "ambit")]

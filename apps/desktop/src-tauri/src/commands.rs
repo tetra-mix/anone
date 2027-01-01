@@ -1,4 +1,4 @@
-use anone_core::{Engine, Error, types::*};
+use anone_core::{Actor, Engine, Error, types::*};
 use anone_mind::{EventId, Store};
 use anone_voice::Manner;
 use std::sync::Arc;
@@ -77,7 +77,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         rest,
         unfriend,
         wardrobe,
-        try_on,
+        indoors,
+        come_in,
+        talk_indoors,
         set_look,
         act,
         say,
@@ -385,9 +387,26 @@ async fn wardrobe(handle: AppHandle) -> Option<Wardrobe> {
     Wardrobe::read(&stage::catalog(&handle)).ok()
 }
 
+/// Who is in the window of the home.
 #[tauri::command]
-fn try_on(handle: AppHandle, look: Option<Look>) {
-    stage::try_on(&handle, look);
+fn indoors(handle: AppHandle) -> Vec<Actor> {
+    stage::indoors(&handle)
+}
+
+/// The window of the home is there to be seen, or the person has put it away for now.
+#[tauri::command]
+fn come_in(handle: AppHandle, window: WebviewWindow, seen: bool) {
+    if seen {
+        stage::come_in(&handle);
+    } else if window.is_minimized().unwrap_or(false) {
+        stage::go_out(&handle, None, false);
+    }
+}
+
+/// The person turns to a mascot in the window of the home, with its feet there.
+#[tauri::command]
+async fn talk_indoors(handle: AppHandle, mascot: Uuid, feet: (f64, f64)) -> Answer {
+    windows::talk_indoors(&handle, mascot, feet).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

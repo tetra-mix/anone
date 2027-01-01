@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "setup",
-  "description": "On macOS the page goes up to the top of this window, which is where the person takes hold of it.",
-  "windows": ["setup"],
+  "description": "On macOS the page goes up to the top of these windows, which is where the person takes hold of it.",
+  "windows": ["setup", "home"],
   "permissions": ["core:window:allow-start-dragging"]
 }

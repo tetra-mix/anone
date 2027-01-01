@@ -1,3 +1,4 @@
+use anone_stage::Frame;
 use serde::Serialize;
 use std::{sync::Mutex, time::Duration};
 use tauri::{
@@ -27,28 +28,70 @@ pub fn open_home(app: &AppHandle) -> tauri::Result<()> {
     }
     let window = WebviewWindowBuilder::new(app, "home", WebviewUrl::default())
         .title("anoneの家")
-        .inner_size(620.0, 640.0)
-        .min_inner_size(420.0, 420.0)
-        .center()
-        .build()?;
+        .inner_size(SIZE.0, SIZE.1)
+        .resizable(false)
+        .maximizable(false)
+        .center();
+    let window = without_title(window).build()?;
     let handle = app.clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::Destroyed = event {
-            stage::try_on(&handle, None);
+    window.on_window_event(move |event| match event {
+        // Nobody is gone for a moment: the window stays until they are on the desktop.
+        WindowEvent::CloseRequested { api, .. } => {
+            if stage::go_out(&handle, on_desktop(&handle, "home", FEET), true) {
+                api.prevent_close();
+            }
         }
+        WindowEvent::Destroyed => {
+            stage::go_out(&handle, None, false);
+            #[cfg(feature = "ambit")]
+            crate::theater::close();
+        }
+        _ => {}
     });
     window.set_focus()
 }
 
-/// What is in it is laid out for this size, see src/setup.
-const SETUP: (f64, f64) = (900.0, 650.0);
-/// Where the feet of the mascot are in it at the end.
-const FEET: (f64, f64) = (450.0, 296.0);
+pub fn close_home(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("home") {
+        let _ = window.destroy();
+    }
+}
+
+/// What is in the two windows with mascots in them is laid out for this size, see src/setup and src/home.
+const SIZE: (f64, f64) = (900.0, 650.0);
+/// Where the feet of the mascot are at the end of the setup, and in its home.
+const SETUP_FEET: (f64, f64) = (450.0, 296.0);
+const FEET: (f64, f64) = (222.0, 452.0);
+
+/// The page goes up to the top of the window, as in the assistants of the system.
+fn without_title<'a>(
+    window: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    #[cfg(target_os = "macos")]
+    let window = window.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    window
+}
+
+/// Where a point of a window is on the desktop, as the system counts. See `Frame`.
+fn on_desktop(app: &AppHandle, window: &str, (x, y): (f64, f64)) -> Option<(f64, f64)> {
+    let window = app.get_webview_window(window)?;
+    if window.is_minimized().unwrap_or(false) {
+        return None;
+    }
+    let (at, scale) = (window.inner_position().ok()?, window.scale_factor().ok()?);
+    let (pixel, unit) = measure(scale);
+    Some((f64::from(at.x) * pixel + x * unit, f64::from(at.y) * pixel + y * unit))
+}
+
+/// How much of a `Frame` a physical and a logical pixel are.
+fn measure(scale: f64) -> (f64, f64) {
+    if cfg!(target_os = "windows") { (1.0, scale) } else { (1.0 / scale, 1.0) }
+}
 
 fn open_setup(app: &AppHandle) -> tauri::Result<()> {
     // Its home has nobody in it any more.
     if let Some(home) = app.get_webview_window("home") {
-        home.close()?;
+        home.destroy()?;
     }
     if let Some(window) = app.get_webview_window("setup") {
         window.unminimize()?;
@@ -57,14 +100,11 @@ fn open_setup(app: &AppHandle) -> tauri::Result<()> {
     set_in_dock(app, true);
     let window = WebviewWindowBuilder::new(app, "setup", WebviewUrl::default())
         .title("anone")
-        .inner_size(SETUP.0, SETUP.1)
+        .inner_size(SIZE.0, SIZE.1)
         .resizable(false)
         .maximizable(false)
         .center();
-    // The page goes up to the top of the window, as in the assistants of the system.
-    #[cfg(target_os = "macos")]
-    let window = window.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    let window = window.build()?;
+    let window = without_title(window).build()?;
     #[cfg(feature = "ambit")]
     window.on_window_event(|event| {
         if let WindowEvent::Destroyed = event {
@@ -76,13 +116,8 @@ fn open_setup(app: &AppHandle) -> tauri::Result<()> {
 
 /// The mascot goes to the desktop, and comes down from where it was in the window where it was made.
 pub async fn let_out(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("setup")
-        && let (Ok(at), Ok(scale)) = (window.inner_position(), window.scale_factor())
-    {
-        // As the system counts. See `Frame`.
-        let (pixel, unit) = if cfg!(target_os = "windows") { (1.0, scale) } else { (1.0 / scale, 1.0) };
-        let feet = |at: i32, feet: f64| f64::from(at) * pixel + feet * unit;
-        stage::comes_from(app, (feet(at.x, FEET.0), feet(at.y, FEET.1)));
+    if let Some(feet) = on_desktop(app, "setup", SETUP_FEET) {
+        stage::comes_from(app, feet);
     }
     // What it was drawn with is not needed any more.
     #[cfg(feature = "ambit")]
@@ -163,6 +198,36 @@ pub fn open_bubble(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The same in the window of the home, where the page knows who is where.
+pub fn talk_indoors(app: &AppHandle, mascot: Uuid, feet: (f64, f64)) -> tauri::Result<()> {
+    *app.state::<App>().indoors_at.lock().unwrap() = Some(feet);
+    open_bubble(app, mascot)
+}
+
+/// What the bubble opens next to, when that is in the window of the home.
+fn around_indoors(app: &AppHandle) -> Option<(Around, Feet)> {
+    /// The name or the shadow is below the feet.
+    const BELOW: f64 = 30.0;
+    const HALF: f64 = 130.0;
+    const HEIGHT: f64 = 200.0;
+    if !stage::is_indoors(app) {
+        return None;
+    }
+    let (x, y) = app.state::<App>().indoors_at.lock().unwrap().unwrap_or(FEET);
+    let (x, y) = on_desktop(app, "home", (x - HALF, y + BELOW - HEIGHT))?;
+    let monitor = app.get_webview_window("home")?.current_monitor().ok()??;
+    let (pixel, units) = measure(monitor.scale_factor());
+    let free = monitor.work_area();
+    let area = Frame {
+        x: f64::from(free.position.x) * pixel,
+        y: f64::from(free.position.y) * pixel,
+        width: f64::from(free.size.width) * pixel,
+        height: f64::from(free.size.height) * pixel,
+    };
+    let window = Frame { x, y, width: 2.0 * HALF * units, height: HEIGHT * units };
+    Some((Around { window, area, units }, Feet { left: 0.0, right: 2.0 * HALF, center: HALF }))
+}
+
 /// Fits the bubble around what is in it, and shows it.
 pub fn fit_bubble(app: &AppHandle, height: f64) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window("bubble") else { return Ok(()) };
@@ -194,8 +259,9 @@ pub fn place_bubble(app: &AppHandle) {
     let state = app.state::<App>();
     let mascot = *state.chat_with.lock().unwrap();
     let height = *state.bubble_height.lock().unwrap();
-    let (Some(window), Some(around)) = (app.get_webview_window("bubble"), stage::around(app)) else { return };
-    let feet = stage::feet(app, mascot);
+    let Some(window) = app.get_webview_window("bubble") else { return };
+    let place = around_indoors(app).or_else(|| Some((stage::around(app)?, stage::feet(app, mascot))));
+    let Some((around, feet)) = place else { return };
     let ((x, y), side) = beside(around, feet, height);
     let mascot = (around.window.x - x) / around.units + feet.center;
     // As the system counts. See `Frame`.
@@ -279,7 +345,6 @@ pub fn open_history(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anone_stage::Frame;
 
     #[test]
     fn the_bubble_stays_on_the_screen_and_off_the_mascots() {
