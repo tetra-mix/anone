@@ -1,4 +1,5 @@
 use anone_core::{Actor, Engine, Error, types::*};
+use anone_head::Chattiness;
 use anone_mind::{EventId, Store};
 use anone_voice::Manner;
 use std::{sync::Arc, time::Duration};
@@ -7,7 +8,7 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::{
-    App, Snapshot, diary, diary::Diary, log, manner, menu, network, newborn, outings, stage, wardrobe::Wardrobe, watch,
+    App, Snapshot, chatter, diary, diary::Diary, log, manner, menu, network, newborn, outings, stage, wardrobe::Wardrobe, watch,
     windows, words,
 };
 
@@ -56,6 +57,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         manners,
         set_manner,
         has_explained_sharing,
+        set_chattiness,
         set_relay_only,
         set_goes_by_itself,
         visit,
@@ -213,6 +215,12 @@ async fn manners(handle: AppHandle) -> Vec<manner::Shown> {
 #[tauri::command]
 async fn set_manner(handle: AppHandle, manner: Manner) -> Answer {
     if manner::choose(&handle, manner) { Ok(()) } else { Err("INTERNAL".into()) }
+}
+
+/// The person chooses this once, with the rest of what it is like.
+#[tauri::command]
+async fn set_chattiness(handle: AppHandle, chattiness: Chattiness) -> Answer {
+    if chatter::choose(&handle, chattiness) { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 /// Which windows it may look at.

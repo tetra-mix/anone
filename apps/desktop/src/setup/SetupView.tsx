@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Choice } from '../Dressing.tsx'
 import { Terms } from '../HomeView.tsx'
 import { AddFriend, EnterCode, Houses, InviteCode, TellsFriends, useFaces, useInvite } from '../friends.tsx'
-import { type Manner, type Offer, type Snapshot, type Wardrobe, type Watching, FAILED, host, mb, useAction, useHost } from '../host.ts'
+import { type Chattiness, type Manner, type Offer, type Snapshot, type Wardrobe, type Watching, FAILED, host, mb, useAction, useHost } from '../host.ts'
 import { NAMES } from '../Manners.tsx'
 import { Problem, Row, Rows, Tabs, Toggle } from '../ui.tsx'
 import { Director, type Scene } from './director.ts'
@@ -59,6 +59,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
   const reader = offerFor('meanings')
   const { watching, readAgain } = useWatching(scene === 'watch' || scene === 'permit')
   const invites = useInvite()
+  const [chattiness, setChattiness] = useState<Chattiness>('usual')
   /** What the person wanted when they came to read what friends are told. */
   const [wants, setWants] = useState<'invite' | 'enter'>('invite')
   const friends = newborn?.friends ?? []
@@ -215,7 +216,10 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
             </div>
           </Middle>
         )}
-        {scene === 'manner' && <HowItTalks director={director} back={() => go('ok')} done={() => go('hello')} />}
+        {scene === 'manner' && <HowItTalks director={director} back={() => go('ok')} done={() => go('chatter')} />}
+        {scene === 'chatter' && (
+          <HowMuchItTalks director={director} chosen={chattiness} choose={setChattiness} back={() => go('manner')} done={() => go('hello')} />
+        )}
         {scene === 'hello' && (
           <Middle top={358}>
             <Heading size={56}>はじめまして</Heading>
@@ -571,6 +575,63 @@ function HowItTalks({ director, back, done }: { director: Director; back: () => 
       <Foot>
         <Soft onClick={back}>戻る</Soft>
         <Strong onClick={done}>これでいい</Strong>
+      </Foot>
+    </>
+  )
+}
+
+const AMOUNTS: { id: Chattiness; name: string; means: string; says: string }[] = [
+  { id: 'chatty', name: 'おしゃべり', means: 'よく話しかけます。', says: 'ねえねえ、\nきいて、きいて' },
+  { id: 'usual', name: 'ふつう', means: 'ときどき話しかけます。', says: 'ねえ、きいて' },
+  { id: 'quiet', name: 'もの静か', means: 'たまに話しかけます。', says: '……' },
+]
+
+/** It is born like that, and the settings do not have it. */
+function HowMuchItTalks({ director, chosen, choose, back, done }: { director: Director; chosen: Chattiness; choose: (to: Chattiness) => void; back: () => void; done: () => void }) {
+  const { busy, error, run } = useAction()
+  useEffect(() => director.say(AMOUNTS.find(({ id }) => id === chosen)!.says, performance.now() / 1000 + 0.6), [director])
+  return (
+    <>
+      <div className="absolute top-32 left-107.5 w-105">
+        <Up>
+          <h1 id="how-much" className="text-4xl leading-[1.3] font-bold tracking-[-0.01em]">
+            どれくらい話す？
+          </h1>
+        </Up>
+        <div role="radiogroup" aria-labelledby="how-much" className="setup-tiles mt-5 space-y-2.5">
+          {AMOUNTS.map(({ id, name, means, says }) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={id === chosen}
+              className={`h-20 justify-between ${WORDS}`}
+              onClick={() => {
+                choose(id)
+                director.say(says, performance.now() / 1000)
+                if (id !== 'quiet') director.cheer(performance.now() / 1000)
+              }}
+            >
+              <span className="text-lg">{name}</span>
+              <span className={`text-sm font-medium ${id === chosen ? '' : 'text-sub'}`}>{means}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-4 text-sub">この子の性格なので、あとからは変えられません。</p>
+        <div className="mt-2">
+          <Problem text={error} />
+        </div>
+      </div>
+      <Foot>
+        <Soft onClick={back}>戻る</Soft>
+        <Strong
+          disabled={busy}
+          onClick={async () => {
+            if (await run(() => host.setChattiness(chosen))) done()
+          }}
+        >
+          これでいい
+        </Strong>
       </Foot>
     </>
   )

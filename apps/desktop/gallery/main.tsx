@@ -29,6 +29,7 @@ const STEPS: Record<string, { scene: Scene; part?: number }> = {
   '見た目を1つずつ選ぶ（絵）': { scene: 'part', part: 1 },
   'これでいい？': { scene: 'ok' },
   どんなふうに話す: { scene: 'manner' },
+  どれくらい話す: { scene: 'chatter' },
   はじめまして: { scene: 'hello' },
   紹介の1つめ: { scene: 'about' },
   紹介の2つめ: { scene: 'about', part: 1 },

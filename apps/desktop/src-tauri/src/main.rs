@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod chatter;
 mod commands;
 mod credentials;
 mod diary;
@@ -282,6 +283,7 @@ fn main() {
         .manage(app)
         .manage(stage::Shared::default())
         .manage(diary::Memory::default())
+        .manage(chatter::Chatter::default())
         .manage(words::Words::default())
         .manage(watch::Watch::default())
         .invoke_handler(commands::handler())
