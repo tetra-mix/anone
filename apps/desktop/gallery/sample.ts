@@ -154,6 +154,8 @@ export const offers: Offer[] = [
 export const watching: Watching = {
   possible: true,
   mayRead: true,
+  maySee: true,
+  pictures: { ...offer, id: 'pictures', name: '絵を見分けるモデル', bytes: 89_000_000, needsMb: 220 },
   on: true,
   apps: [
     { id: 'jp.co.celsys.CLIPSTUDIOPAINT', name: 'CLIP STUDIO PAINT', allowed: true },

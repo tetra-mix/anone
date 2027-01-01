@@ -123,7 +123,6 @@ const mb = (bytes: number) => `${Math.round(bytes / 1e6)}MB`
 
 /** What finds the words. Without one of them, they are taken from a list. */
 export function Offers({ offers }: { offers: Offer[] }) {
-  const { busy, error, run } = useAction()
   const used = offers.find((offer) => offer.inUse)
   const coming = offers.find((offer) => offer.getting !== null)
   return (
@@ -133,34 +132,48 @@ export function Offers({ offers }: { offers: Offer[] }) {
         話したことは、モデルを作った会社にも届きません。
       </p>
       {offers.map((offer) => (
-        <div key={offer.id} className="space-y-1 border-t border-ink/12 pt-3">
-          <p className="font-medium">{offer.name}</p>
-          <p className="text-xs">
-            {mb(offer.bytes)}を受け取ります。使う間はメモリを約{offer.needsMb}MB使います。
-          </p>
-          <p className="text-xs">作った人: {offer.madeBy}</p>
-          <p className="text-xs">きまり: {offer.terms}</p>
-          <p className="text-xs break-all select-text">{offer.termsPage}</p>
-          {offer.getting !== null ? (
-            <div className="flex items-center gap-3">
-              <progress className="h-2 flex-1 accent-ink" aria-label={`${offer.name}を受け取っています`} max={offer.bytes} value={offer.getting} />
-              <span className="text-xs">{Math.floor((offer.getting / offer.bytes) * 100)}%</span>
-              <Button onClick={() => run(host.stopOffer)}>やめる</Button>
-            </div>
-          ) : offer.inUse ? (
-            <Button disabled={busy} onClick={() => run(host.removeOffer)}>
-              消して、決まった言い方に戻す
-            </Button>
-          ) : (
-            <Button disabled={busy || Boolean(coming)} onClick={() => run(() => host.getOffer(offer.id))}>
-              {used ? 'こちらに替える' : '受け取る'}
-            </Button>
-          )}
-          <Problem text={offer.failed && FAILED[offer.failed]} />
-        </div>
+        <OfferCard
+          key={offer.id}
+          offer={offer}
+          get={used ? 'こちらに替える' : '受け取る'}
+          remove="消して、決まった言い方に戻す"
+          waits={Boolean(coming)}
+        />
       ))}
-      <Problem text={error} />
     </Card>
+  )
+}
+
+/** One model, with all that the person should know before they get it. */
+export function OfferCard({ offer, get, remove, waits = false }: { offer: Offer; get: string; remove: string; waits?: boolean }) {
+  const { busy, error, run } = useAction()
+  return (
+    <div className="space-y-1 border-t border-ink/12 pt-3">
+      <p className="font-medium">{offer.name}</p>
+      <p className="text-xs">
+        {mb(offer.bytes)}を受け取ります。使う間はメモリを約{offer.needsMb}MB使います。
+      </p>
+      <p className="text-xs">作った人: {offer.madeBy}</p>
+      <p className="text-xs">きまり: {offer.terms}</p>
+      <p className="text-xs break-all select-text">{offer.termsPage}</p>
+      {offer.getting !== null ? (
+        <div className="flex items-center gap-3">
+          <progress className="h-2 flex-1 accent-ink" aria-label={`${offer.name}を受け取っています`} max={offer.bytes} value={offer.getting} />
+          <span className="text-xs">{Math.floor((offer.getting / offer.bytes) * 100)}%</span>
+          <Button onClick={() => run(host.stopOffer)}>やめる</Button>
+        </div>
+      ) : offer.inUse ? (
+        <Button disabled={busy} onClick={() => run(() => host.removeOffer(offer.id))}>
+          {remove}
+        </Button>
+      ) : (
+        <Button disabled={busy || waits} onClick={() => run(() => host.getOffer(offer.id))}>
+          {get}
+        </Button>
+      )}
+      <Problem text={offer.failed && FAILED[offer.failed]} />
+      <Problem text={error} />
+    </div>
   )
 }
 

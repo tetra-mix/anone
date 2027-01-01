@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Card, Switch } from './HomeView.tsx'
+import { Card, OfferCard, Switch } from './HomeView.tsx'
 import { type Watching, host, useAction, useHost } from './host.ts'
 import { Button, Problem } from './ui.tsx'
 
@@ -34,7 +34,7 @@ export function StopWatching() {
 }
 
 export function Watch({ name, watching }: { name: string; watching: Watching }) {
-  const { possible, mayRead, on, apps } = watching
+  const { possible, mayRead, maySee, pictures, on, apps } = watching
   if (!possible) return <Card>このPCでは、窓を見られません。</Card>
   return (
     <>
@@ -59,12 +59,17 @@ export function Watch({ name, watching }: { name: string; watching: Watching }) 
             ))}
           </ul>
           <p className="text-sm">
-            見るのは窓の題名です。題名で分からないときは、ことばを考えるモデルが入っていれば、窓の中の文字も読みます。読んだものは残さず、どこにも送りません。
+            まず窓の題名を見ます。題名で分からないときは、下のモデルが入っていれば、その窓だけを一枚、絵として撮ります。猫や海など、写っているものを決まった一覧から選んだら、絵はすぐに捨てます。保存はせず、どこにも送りません。書いてある文は読み取りません。
           </p>
           <p className="text-sm">
-            日記には『「青い海」の絵を描いていた』のような一言をつけます。友達に話してよいことにしていれば、その一言は友達に話すことがあります。日記でいつでも止めたり、消したりできます。
+            日記には『「青い海」の絵を描いていた』『猫の絵を描いていたみたいだった』のような一言をつけます。「みたいだった」とつくものは、絵から当てたもので、友達には話しません。ほかは、友達に話してよいことにしていれば、話すことがあります。日記でいつでも止めたり、消したりできます。
           </p>
           <p className="text-sm">パスワード、銀行、メール、チャットのアプリは、選べません。お客さんがいる間は見ません。</p>
+          {pictures.inUse && !maySee && (
+            <Problem text="まだ絵は撮れません。Macの「システム設定」の「プライバシーとセキュリティ」から「画面収録とシステムオーディオ録音」を開いて、anoneを入れてください。そのあと、anoneを開き直してください。" />
+          )}
+          <h3 className="font-medium">写っているものを見分けるモデル</h3>
+          <OfferCard offer={pictures} get="受け取って、窓の中も見てもらう" remove="消して、題名だけにする" />
         </Card>
       )}
     </>

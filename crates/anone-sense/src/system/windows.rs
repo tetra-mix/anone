@@ -1,8 +1,9 @@
-//! Where windows are comes from the window manager. What is in them comes from UI Automation.
+//! Where windows are comes from the window manager. What they look like comes from there, too.
+//! Whether a password is being typed comes from UI Automation.
 
 use crate::{
     eyes::{App, Clear, Eyes, Frame, Now, Refusal, WindowRef},
-    tree::{Node, Role},
+    picture::Picture,
 };
 use std::{
     collections::HashMap,
@@ -12,7 +13,12 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, FILETIME, HWND, LPARAM, RECT},
         Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+        Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+            DeleteObject, GdiFlush, SelectObject,
+        },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
+        Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
             RemoteDesktop::{
@@ -25,24 +31,19 @@ use windows::{
             },
         },
         UI::{
-            Accessibility::{
-                CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationSelectionItemPattern,
-                IUIAutomationTreeWalker, IUIAutomationValuePattern, UIA_ComboBoxControlTypeId, UIA_EditControlTypeId,
-                UIA_SelectionItemPatternId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
-                UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_ValuePatternId,
-            },
+            Accessibility::{CUIAutomation8, IUIAutomation2},
             WindowsAndMessaging::{
-                EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowTextW,
-                GetWindowThreadProcessId, IsIconic, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_TOOLWINDOW,
+                EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect,
+                GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible,
+                PW_RENDERFULLCONTENT, WINDOW_EX_STYLE, WS_EX_TOOLWINDOW,
             },
         },
     },
-    core::{BOOL, HSTRING, Interface, PWSTR, w},
+    core::{BOOL, HSTRING, PWSTR, w},
 };
 
 /// In milliseconds. An app that hangs is not waited for.
 const PATIENCE: u32 = 1_000;
-const MOST_CHILDREN: usize = 300;
 const MOST_KNOWN: usize = 200;
 
 #[derive(Default)]
@@ -81,16 +82,53 @@ impl Eyes for WindowsEyes {
         Ok((length > 0).then(|| String::from_utf16_lossy(&title[..length as usize])))
     }
 
-    fn content(&mut self, clear: Clear) -> Result<Box<dyn Node>, Refusal> {
-        let root = || {
-            let automation = automation()?;
-            // SAFETY: a window that is gone only makes it fail.
-            unsafe {
-                let element = automation.ElementFromHandle(handle(clear.window()))?;
-                windows::core::Result::Ok(Element { element, walker: automation.ControlViewWalker()? })
-            }
-        };
-        Ok(Box::new(root().map_err(|_| Refusal::Unreadable)?))
+    fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal> {
+        picture(handle(clear.window())).ok_or(Refusal::Unreadable)
+    }
+}
+
+/// Of this window alone, as the system puts it together, even if something lies over it.
+fn picture(window: HWND) -> Option<Picture> {
+    let mut area = RECT::default();
+    // SAFETY: it only asks.
+    unsafe {
+        GetWindowRect(window, &mut area).ok()?;
+        // It would have to be waited for.
+        if IsHungAppWindow(window).as_bool() {
+            return None;
+        }
+    }
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = width;
+    // From top to bottom.
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB.0;
+    let mut bits = std::ptr::null_mut();
+    // SAFETY: the pixels are as many as the header says, they are only used before the bitmap goes, and all goes on every way out.
+    unsafe {
+        let canvas = CreateCompatibleDC(None);
+        let bitmap = CreateDIBSection(Some(canvas), &info, DIB_RGB_COLORS, &mut bits, None, 0);
+        let picture = bitmap.as_ref().ok().filter(|_| !bits.is_null()).and_then(|bitmap| {
+            let before = SelectObject(canvas, (*bitmap).into());
+            let is_there = PrintWindow(window, canvas, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
+            let _ = GdiFlush();
+            SelectObject(canvas, before);
+            let (width, height) = (width as usize, height as usize);
+            let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), width * height * 4);
+            is_there.then(|| Picture::new(width, height, width * 4, pixels, [2, 1, 0])).flatten()
+        });
+        if let Ok(bitmap) = bitmap {
+            let _ = DeleteObject(bitmap.into());
+        }
+        let _ = DeleteDC(canvas);
+        picture
     }
 }
 
@@ -219,71 +257,6 @@ fn automation() -> windows::core::Result<IUIAutomation2> {
     }
 }
 
-struct Element {
-    element: IUIAutomationElement,
-    walker: IUIAutomationTreeWalker,
-}
-
-impl Element {
-    fn pattern<T: Interface>(&self, id: windows::Win32::UI::Accessibility::UIA_PATTERN_ID) -> Option<T> {
-        // SAFETY: an element without it only makes it fail.
-        unsafe { self.element.GetCurrentPatternAs(id) }.ok()
-    }
-
-    /// Something that one types into can also come as a document or a group.
-    fn takes_text(&self) -> bool {
-        let pattern: Option<IUIAutomationValuePattern> = self.pattern(UIA_ValuePatternId);
-        // SAFETY: it only asks.
-        pattern.is_some_and(|value| unsafe { value.CurrentIsReadOnly() }.map_or(true, |is| !is.as_bool()))
-    }
-}
-
-impl Node for Element {
-    #[allow(non_upper_case_globals, reason = "they are named by Windows")]
-    fn role(&self) -> Role {
-        // SAFETY: it only asks.
-        let (kind, is_password) = unsafe { (self.element.CurrentControlType(), self.element.CurrentIsPassword()) };
-        // What does not say what it is could be anything.
-        let (Ok(kind), Ok(is_password)) = (kind, is_password) else { return Role::Field };
-        match kind {
-            _ if is_password.as_bool() => Role::Field,
-            UIA_EditControlTypeId | UIA_ComboBoxControlTypeId | UIA_SpinnerControlTypeId | UIA_SliderControlTypeId => {
-                Role::Field
-            }
-            UIA_TabItemControlTypeId => {
-                let pattern: Option<IUIAutomationSelectionItemPattern> = self.pattern(UIA_SelectionItemPatternId);
-                // SAFETY: it only asks.
-                let is_chosen =
-                    pattern.is_some_and(|tab| unsafe { tab.CurrentIsSelected() }.is_ok_and(|is| is.as_bool()));
-                Role::Tab { is_chosen }
-            }
-            _ if self.takes_text() => Role::Field,
-            UIA_TextControlTypeId => Role::Text,
-            _ => Role::Group,
-        }
-    }
-
-    fn is_hidden(&self) -> bool {
-        // SAFETY: it only asks.
-        unsafe { self.element.CurrentIsOffscreen() }.map_or(true, |is| is.as_bool())
-    }
-
-    fn text(&self) -> Option<String> {
-        // SAFETY: it only asks.
-        unsafe { self.element.CurrentName() }.ok().map(|name| name.to_string())
-    }
-
-    fn children(&self) -> Vec<Box<dyn Node>> {
-        // SAFETY: it only asks.
-        let first = unsafe { self.walker.GetFirstChildElement(&self.element) }.ok();
-        // SAFETY: as above.
-        std::iter::successors(first, |element| unsafe { self.walker.GetNextSiblingElement(element) }.ok())
-            .take(MOST_CHILDREN)
-            .map(|element| Box::new(Self { element, walker: self.walker.clone() }) as Box<dyn Node>)
-            .collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,23 +268,9 @@ Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object Windows.Forms.Form
 $form.Text = '青い海'
 $form.Width = 500; $form.Height = 400; $form.TopMost = $true
-function Put($parent, $kind, $text, $top) {
-  $it = New-Object "Windows.Forms.$kind"
-  $it.Text = $text; $it.Top = $top; $it.Width = 300
-  $parent.Controls.Add($it); $it
-}
-$null = Put $form Label '見える字' 10
-$null = Put $form TextBox '打った字' 40
-(Put $form TextBox '合言葉' 70).UseSystemPasswordChar = $true
-(Put $form Label '隠れた字' 100).Visible = $false
-$tabs = New-Object Windows.Forms.TabControl
-$tabs.Top = 140; $tabs.Width = 400; $tabs.Height = 150
-foreach ($name in '一枚目', '二枚目') {
-  $page = New-Object Windows.Forms.TabPage $name
-  $null = Put $page Label "$($name)の中" 10
-  $tabs.TabPages.Add($page)
-}
-$form.Controls.Add($tabs)
+$red = New-Object Windows.Forms.Panel
+$red.Dock = 'Bottom'; $red.Height = 180; $red.BackColor = [Drawing.Color]::FromArgb(230, 60, 40)
+$form.Controls.Add($red)
 [Windows.Forms.Application]::Run($form)
 "#;
 
@@ -322,6 +281,6 @@ $form.Controls.Add($tabs)
         std::fs::write(&script, format!("\u{feff}{SCRIPT}")).unwrap();
         let mut command = Command::new("powershell");
         command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script);
-        check(WindowsEyes::default(), command, &["見える字", "一枚目の中"]);
+        check(WindowsEyes::default(), command);
     }
 }

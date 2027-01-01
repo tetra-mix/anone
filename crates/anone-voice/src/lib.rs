@@ -19,7 +19,7 @@ pub use say::{Answer, Manner, Say, Scene, Spoken, Ways, answer, rehearse, say, s
 #[cfg(feature = "llama")]
 pub use serve::serve;
 pub use serve::{Engine, serve_with};
-pub use shelf::{FetchError, OFFERS, Offer, Shelf};
+pub use shelf::{FetchError, OFFERS, Offer, PICTURES, Shelf};
 pub use wire::Ask;
 
 /// What the app is started with to be the process of the model. The file of the model comes after it.

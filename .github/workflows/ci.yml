@@ -43,7 +43,7 @@ jobs:
       - run: cargo test --workspace
       # The part of the app that talks to llama.cpp. The voice job runs it.
       - run: cargo clippy -p anone-desktop --all-targets --features llama -- -D warnings
-      # Reads a window that it opens itself, to see that what is typed or hidden stays out.
+      # Takes a picture of a window that it opens itself.
       - if: runner.os != 'Linux'
         run: cargo test -p anone-sense --lib -- --ignored --nocapture
       # The real window on a real screen, with the mouse of the system.

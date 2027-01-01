@@ -69,6 +69,20 @@ pub const OFFERS: &[Offer] = &[
     },
 ];
 
+/// Not for words: it tells what can be seen on a picture, for `anone_sense::Clip`.
+pub const PICTURES: Offer = Offer {
+    id: "clip-vit-b32-vision-q8",
+    name: "CLIP ViT-B/32",
+    made_by: "OpenAI（ONNX への変換: Xenova）",
+    page: "https://huggingface.co/Xenova/clip-vit-base-patch32",
+    terms: "MIT License",
+    terms_page: "https://github.com/openai/CLIP/blob/main/LICENSE",
+    bytes: 89_117_001,
+    needs_mb: 220,
+    sha256: "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299",
+    url: "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx",
+};
+
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {
     #[error("the file could not be written")]
@@ -93,7 +107,8 @@ impl Shelf {
     }
 
     fn file(&self, offer: &Offer) -> PathBuf {
-        self.folder.join(format!("{}.gguf", offer.id))
+        let ending = if offer.url.ends_with(".onnx") { "onnx" } else { "gguf" };
+        self.folder.join(format!("{}.{ending}", offer.id))
     }
 
     /// A download that is not complete, or not checked yet.

@@ -4,6 +4,7 @@ mod dice;
 mod goals;
 mod recalls;
 mod report;
+mod screens;
 mod stats;
 mod voices;
 
@@ -17,6 +18,7 @@ const RECALLS: usize = 60;
 const GOALS: usize = 20;
 
 const USAGE: &str = "anone-eval recall|goals|voices [--holdout] [--model a.gguf] [--out a/directory]
+anone-eval screens --model clip.onnx a/directory
 anone-eval check-judge|judge --model a.gguf [one/scores.jsonl other/scores.jsonl]
   --holdout      only once, when everything is decided
   --model        needs --features llama
@@ -56,6 +58,10 @@ fn main() {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
             let name = name.as_deref().unwrap_or_default();
             (voices::rows(name, is_holdout, &only, &ways, &mut open(path)), name)
+        }
+        "screens" => {
+            let (Some(path), [folder]) = (&model, &files[..]) else { return eprintln!("{USAGE}") };
+            return screens::run(path, folder);
         }
         "check-judge" | "judge" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };

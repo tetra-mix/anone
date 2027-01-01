@@ -1,10 +1,7 @@
-use anone_mind::{
-    HOLD_MS, Share, Store,
-    model::{Model, ScriptedModel},
-};
+use anone_mind::{HOLD_MS, Share, Store, sight::Motif};
 use anone_sense::{
-    App, Found, Observer, Permits, Refusal, Role, Stage,
-    fake::{Asked, FakeEyes, FakeNode, Scene},
+    App, Found, Judge, Observer, Permits, Refusal, Stage,
+    fake::{Asked, FakeEyes, FakeJudge, Scene},
 };
 use std::{
     sync::{Arc, Mutex},
@@ -18,11 +15,9 @@ fn painting() -> Scene {
     Scene::new("org.kde.krita", "Krita", "青い海.kra - Krita")
 }
 
-/// Nothing in its title says what it is, so its content is read too.
+/// Nothing in its title says what it is, so a picture of it is looked at too.
 fn page() -> Scene {
-    let content =
-        FakeNode::group(vec![FakeNode::new(Role::Heading, "次の動画"), FakeNode::new(Role::Field, "打ちかけの字")]);
-    Scene { content, ..Scene::new("com.google.Chrome", "Google Chrome", "どこかの頁 - Google Chrome") }
+    Scene::new("com.google.Chrome", "Google Chrome", "どこかの頁 - Google Chrome")
 }
 
 fn allow(scene: &Scene) -> Permits {
@@ -59,7 +54,7 @@ fn sees_one_thing() {
     assert_eq!(fact(observer.take(answer)), "レンが「青い海」の絵を描いていた");
     assert_eq!(observer.stage(), Stage::Idle);
     // The title was enough.
-    assert!(!eyes.asked.contains(&Asked::Content));
+    assert!(!eyes.asked.contains(&Asked::Picture));
 }
 
 #[test]
@@ -166,8 +161,7 @@ fn nothing_is_left_when_something_changes_on_the_way() {
                     change(scene, &permits, &held);
                 }
             });
-            let mut model = ScriptedModel::new(&["動画を見る"]);
-            let answer = job.run(&mut eyes, Some(&mut model as &mut dyn Model));
+            let answer = job.run(&mut eyes, Some(&mut FakeJudge::new(Motif::Cat) as &mut dyn Judge));
             (observer.lock().unwrap().take(answer), eyes.asked)
         };
         let (outcome, asked) = run(None);
@@ -206,10 +200,10 @@ fn leaves_private_windows_alone() {
     for title in [Some("新しいタブ - Google Chrome (シークレット)"), Some("New Tab - Incognito"), None] {
         let scene = Scene { title: title.map(Into::into), ..page() };
         let (mut observer, now) = ready(&scene, &allow(&scene));
-        let (mut eyes, mut model) = (FakeEyes::new(scene), ScriptedModel::new(&["動画を見る"]));
-        let answer = observer.job(now).unwrap().run(&mut eyes, Some(&mut model));
+        let (mut eyes, mut judge) = (FakeEyes::new(scene), FakeJudge::new(Motif::Cat));
+        let answer = observer.job(now).unwrap().run(&mut eyes, Some(&mut judge));
         assert!(matches!(observer.take(answer), Some(Err(Refusal::PrivateWindow))));
-        assert!(!eyes.asked.contains(&Asked::Content) && model.asked.is_empty());
+        assert!(!eyes.asked.contains(&Asked::Picture) && judge.seen == 0);
     }
 }
 
@@ -286,19 +280,47 @@ fn turns_away_when_someone_comes_or_the_person_goes_elsewhere() {
     assert!(observer.is_curious(now + 3 * MINUTE, 0).is_none(), "the person has stopped it");
 }
 
+/// What it says with a judge that always sees a cat, and how many pictures that one got.
+fn with_a_cat(scene: Scene) -> (Option<String>, usize) {
+    let (mut observer, now) = ready(&scene, &allow(&scene));
+    let mut judge = FakeJudge::new(Motif::Cat);
+    let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), Some(&mut judge));
+    let found = observer.take(answer).unwrap().unwrap();
+    (found.and_then(|found| found.event("レン", 0)).map(|event| event.fact), judge.seen)
+}
+
+#[test]
+fn takes_a_picture_only_if_the_title_leaves_something_open() {
+    let chrome = |title| Scene::new("com.google.Chrome", "Google Chrome", title);
+    let krita = |title| Scene::new("org.kde.krita", "Krita", title);
+    for (scene, fact, pictures) in [
+        (painting(), Some("レンが「青い海」の絵を描いていた"), 0),
+        (krita("無題 - Krita"), Some("レンが猫の絵を描いていたみたいだった"), 1),
+        (page(), Some("レンの画面に猫が映っていたみたいだった"), 1),
+        // What the title is about is nobody's business.
+        (chrome("病院の選び方 - YouTube - Google Chrome"), Some("レンが動画を見ていた"), 0),
+        (chrome("病院の選び方 - Google Chrome"), None, 0),
+        (chrome("猫 - Google 検索 - Google Chrome"), Some("レンが調べものをしていた"), 0),
+        // The system does not let it see anything.
+        (Scene { can_be_seen: false, ..krita("無題 - Krita") }, Some("レンが絵を描いていた"), 0),
+    ] {
+        let title = scene.title.clone();
+        assert_eq!(with_a_cat(scene), (fact.map(Into::into), pictures), "{title:?}");
+    }
+}
+
 #[test]
 fn what_it_only_guessed_is_never_told() {
     let mut store = Store::in_memory().unwrap();
     let mut remember = |scene: Scene| {
         let (mut observer, now) = ready(&scene, &allow(&scene));
-        let mut model = ScriptedModel::new(&["動画を見る"]);
-        let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), Some(&mut model));
-        assert!(model.asked.iter().all(|asked| !asked.contains("打ちかけ")));
+        let mut judge = FakeJudge::new(Motif::Cat);
+        let answer = observer.job(now).unwrap().run(&mut FakeEyes::new(scene), Some(&mut judge));
         let found = observer.take(answer).unwrap().unwrap().unwrap();
         let id = found.remember(&mut store, "レン", 0).unwrap().unwrap();
         let entry = store.entry(id).unwrap().unwrap();
         (entry.event.fact, entry.share)
     };
     assert_eq!(remember(painting()), ("レンが「青い海」の絵を描いていた".into(), Share::Held { left_ms: HOLD_MS }));
-    assert_eq!(remember(page()), ("レンが動画を見ていたみたいだった".into(), Share::Private));
+    assert_eq!(remember(page()), ("レンの画面に猫が映っていたみたいだった".into(), Share::Private));
 }

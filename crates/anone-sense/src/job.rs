@@ -5,12 +5,9 @@ use crate::{
     extract,
     eyes::{Clear, Eyes, Refusal},
     permits::{Permits, Target},
-    tree,
+    picture::Judge,
 };
-use anone_mind::{
-    model::{Model, Stop},
-    sight::Sight,
-};
+use anone_mind::{is_sensitive, model::Stop, sight::Sight};
 use std::{
     collections::HashSet,
     hash::{BuildHasher, RandomState},
@@ -56,15 +53,15 @@ pub(crate) struct Seen {
 }
 
 impl Job {
-    /// It can take seconds. Without a model only the title is read, because nothing would come of the rest.
-    pub fn run(self, eyes: &mut dyn Eyes, model: Option<&mut dyn Model>) -> Answer {
-        Answer { turn: self.turn, result: self.look(eyes, model) }
+    /// It can take seconds. Without a judge only the title is read.
+    pub fn run(self, eyes: &mut dyn Eyes, judge: Option<&mut dyn Judge>) -> Answer {
+        Answer { turn: self.turn, result: self.look(eyes, judge) }
     }
 
-    fn look(&self, eyes: &mut dyn Eyes, model: Option<&mut dyn Model>) -> Result<Seen, Refusal> {
+    fn look(&self, eyes: &mut dyn Eyes, judge: Option<&mut dyn Judge>) -> Result<Seen, Refusal> {
         let clear = self.check(eyes)?;
         let title = eyes.title(clear)?;
-        let clear = self.check(eyes)?;
+        self.check(eyes)?;
         let app = &self.target.window.app;
         if may_be_private(app, title.as_deref()) {
             return Err(Refusal::PrivateWindow);
@@ -73,18 +70,28 @@ impl Job {
         if mark.is_some_and(|mark| self.titles.known.contains(&mark)) {
             return Ok(Seen { sight: None, mark });
         }
-        let sight = match (extract::from_title(app, title.as_deref()), model) {
-            (None, Some(model)) => {
-                let content = eyes.content(clear)?;
-                let text = tree::read(&*content, &self.stop).ok_or(Refusal::Stopped)?;
-                drop(content);
-                self.check(eyes)?;
-                extract::from_text(&text, model, &self.stop)
-            }
-            (sight, _) => sight,
+        let sight = extract::from_title(app, title.as_deref());
+        // Where the title is nobody's business, the rest is not either.
+        let is_fine = !title.as_deref().is_some_and(is_sensitive);
+        let could_say_more = sight.as_ref().is_none_or(Sight::could_show);
+        let Some(judge) = judge.filter(|_| is_fine && could_say_more) else { return Ok(Seen { sight, mark }) };
+        // First, so that the picture is there for as short as possible.
+        if !judge.ready() {
+            return Ok(Seen { sight, mark });
+        }
+        let clear = self.check(eyes)?;
+        let motif = match eyes.picture(clear) {
+            Ok(picture) => judge.judge(&picture),
+            Err(Refusal::Unreadable) => None,
+            Err(why) => return Err(why),
         };
         self.check(eyes)?;
-        Ok(Seen { sight, mark })
+        let sight = match motif {
+            Some(motif) => Some(sight.unwrap_or_else(Sight::of_something).showing(motif)),
+            None => sight,
+        };
+        // Something else may be on it the next time, under the same title.
+        Ok(Seen { sight, mark: None })
     }
 
     fn check(&self, eyes: &mut dyn Eyes) -> Result<Clear, Refusal> {

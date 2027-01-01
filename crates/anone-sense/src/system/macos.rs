@@ -1,26 +1,33 @@
-//! Where windows are comes from the window server, which tells everyone. What is in them comes from the accessibility tree.
+//! Where windows are comes from the window server, which tells everyone. Their titles come from the accessibility tree, and what they look
+//! like from ScreenCaptureKit.
 
 use crate::{
     eyes::{App, Clear, Eyes, Frame, Now, Refusal, WindowRef},
-    tree::{Node, Role},
+    picture::Picture,
 };
+use block2::RcBlock;
+use objc2::{AnyThread, runtime::AnyClass};
 use objc2_app_kit::NSRunningApplication;
 use objc2_application_services::{
-    AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType,
-    kAXTrustedCheckOptionPrompt,
+    AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions, AXUIElement, kAXTrustedCheckOptionPrompt,
 };
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize, ConcreteType,
+    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect, ConcreteType,
 };
 use objc2_core_graphics::{
-    CGRectMakeWithDictionaryRepresentation, CGSessionCopyCurrentDictionary, CGWindowListCopyWindowInfo,
-    CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
+    CGDataProvider, CGImage, CGPreflightScreenCaptureAccess, CGRectMakeWithDictionaryRepresentation,
+    CGRequestScreenCaptureAccess, CGSessionCopyCurrentDictionary, CGWindowListCopyWindowInfo, CGWindowListOption,
+    kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
 };
-use std::{ffi::c_void, ptr::NonNull};
+use objc2_foundation::NSError;
+use objc2_screen_capture_kit::{SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration};
+use std::{ffi::c_void, ptr::NonNull, sync::mpsc, time::Duration};
 
 /// An app that hangs is not waited for.
 const PATIENCE: f32 = 1.0;
-const MOST_CHILDREN: isize = 300;
+const PATIENCE_FOR_A_PICTURE: Duration = Duration::from_secs(3);
+/// A picture need not be any higher than this, for what is made of it.
+const HIGHEST: f64 = 640.0;
 /// Smaller ones are of no use to anybody, and can often not even be seen.
 const SMALLEST: f64 = 40.0;
 
@@ -58,10 +65,74 @@ impl Eyes for MacEyes {
         Ok(text(&element, "AXTitle"))
     }
 
-    fn content(&mut self, clear: Clear) -> Result<Box<dyn Node>, Refusal> {
-        let element = element(clear.window())?;
-        Ok(Box::new(Element { element, clip: clear.window().frame }))
+    fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal> {
+        if !may_see() {
+            return Err(Refusal::Unreadable);
+        }
+        picture(clear.window()).ok_or(Refusal::Unreadable)
     }
+}
+
+pub fn may_see() -> bool {
+    CGPreflightScreenCaptureAccess()
+}
+
+pub fn ask_to_see() {
+    CGRequestScreenCaptureAccess();
+}
+
+/// Of this window alone, even if something lies over it. Before macOS 14 there is no such way.
+fn picture(window: &WindowRef) -> Option<Picture> {
+    AnyClass::get(c"SCScreenshotManager")?;
+    let (tell, told) = mpsc::channel();
+    let id = window.id;
+    let (width, height) = (window.frame.width, window.frame.height);
+    let scale = (HIGHEST / height).min(1.0);
+    let found = RcBlock::new(move |content: *mut SCShareableContent, _: *mut NSError| {
+        // SAFETY: it is there or null, and stays for as long as this runs.
+        let Some(content) = (unsafe { content.as_ref() }) else { return };
+        // SAFETY: it only asks, and all of these are new and used nowhere else.
+        unsafe {
+            let Some(window) = content.windows().iter().find(|window| u64::from(window.windowID()) == id) else {
+                return;
+            };
+            let filter = SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window);
+            let how = SCStreamConfiguration::new();
+            how.setWidth((width * scale) as usize);
+            how.setHeight((height * scale) as usize);
+            how.setShowsCursor(false);
+            how.setIgnoreShadowsSingleWindow(true);
+            let tell = tell.clone();
+            let taken = RcBlock::new(move |image: *mut CGImage, _: *mut NSError| {
+                let _ = tell.send(image.as_ref().and_then(pixels));
+            });
+            SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(&filter, &how, Some(&taken));
+        }
+    });
+    // SAFETY: the block lives until it has been called.
+    unsafe {
+        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+            true, true, &found,
+        );
+    }
+    drop(found);
+    told.recv_timeout(PATIENCE_FOR_A_PICTURE).ok().flatten()
+}
+
+/// It comes with blue first.
+fn pixels(image: &CGImage) -> Option<Picture> {
+    let image = Some(image);
+    if CGImage::bits_per_pixel(image) != 32 {
+        return None;
+    }
+    let data = CGDataProvider::data(CGImage::data_provider(image).as_deref())?;
+    Picture::new(
+        CGImage::width(image),
+        CGImage::height(image),
+        CGImage::bytes_per_row(image),
+        &data.to_vec(),
+        [2, 1, 0],
+    )
 }
 
 fn window_ref(window: &Info) -> Option<WindowRef> {
@@ -186,71 +257,13 @@ fn text(element: &AXUIElement, name: &str) -> Option<String> {
 }
 
 fn elements(element: &AXUIElement, name: &str) -> Vec<CFRetained<AXUIElement>> {
-    let mut values: *const CFArray = std::ptr::null();
-    // SAFETY: as above, and all that is in the list is some object.
-    let values: Option<CFRetained<CFArray<CFType>>> = unsafe {
-        let name = CFString::from_str(name);
-        let error = element.copy_attribute_values(&name, 0, MOST_CHILDREN, NonNull::from(&mut values));
-        let values = NonNull::new(values.cast_mut()).map(|values| CFRetained::from_raw(values));
-        values.filter(|_| error == AXError::Success).map(|values| CFRetained::cast_unchecked(values))
-    };
-    values.iter().flat_map(|values| values.iter()).filter_map(|value| value.downcast().ok()).collect()
-}
-
-fn frame(element: &AXUIElement) -> Option<Frame> {
-    let (mut origin, mut size) = (CGPoint::ZERO, CGSize::ZERO);
-    let (place, extent) = (attribute::<AXValue>(element, "AXPosition")?, attribute::<AXValue>(element, "AXSize")?);
-    // SAFETY: both are only filled in if they are of the type that is given.
-    let is_known = unsafe {
-        place.value(AXValueType::CGPoint, NonNull::from(&mut origin).cast())
-            && extent.value(AXValueType::CGSize, NonNull::from(&mut size).cast())
-    };
-    is_known.then_some(Frame { x: origin.x, y: origin.y, width: size.width, height: size.height })
-}
-
-struct Element {
-    element: CFRetained<AXUIElement>,
-    /// What can be seen of all that it is in.
-    clip: Frame,
-}
-
-impl Node for Element {
-    fn role(&self) -> Role {
-        // What does not say what it is could be anything.
-        let Some(role) = text(&self.element, "AXRole") else { return Role::Field };
-        let kind = text(&self.element, "AXSubrole").unwrap_or_default();
-        match role.as_str() {
-            "AXTextField" | "AXTextArea" | "AXComboBox" | "AXSearchField" | "AXSecureTextField" => Role::Field,
-            _ if kind == "AXSecureTextField" || kind == "AXSearchField" => Role::Field,
-            _ if kind == "AXTabButton" => {
-                Role::Tab { is_chosen: value(&self.element, "AXValue").is_some_and(|value| is_yes(&value)) }
-            }
-            "AXHeading" => Role::Heading,
-            "AXStaticText" => Role::Text,
-            _ => Role::Group,
-        }
-    }
-
-    fn is_hidden(&self) -> bool {
-        let is_off = value(&self.element, "AXHidden").is_some_and(|value| is_yes(&value));
-        is_off || frame(&self.element).is_none_or(|frame| frame.within(&self.clip).is_none())
-    }
-
-    fn text(&self) -> Option<String> {
-        // The title of a heading. What it says otherwise is in texts below it.
-        text(&self.element, "AXValue").or_else(|| text(&self.element, "AXTitle"))
-    }
-
-    fn children(&self) -> Vec<Box<dyn Node>> {
-        // What is scrolled out of these is still in the tree.
-        let clips = text(&self.element, "AXRole").is_some_and(|role| role == "AXScrollArea" || role == "AXWebArea");
-        let inner = frame(&self.element).filter(|_| clips).and_then(|frame| frame.within(&self.clip));
-        let clip = inner.unwrap_or(self.clip);
-        elements(&self.element, "AXChildren")
-            .into_iter()
-            .map(|element| Box::new(Self { element, clip }) as Box<dyn Node>)
-            .collect()
-    }
+    attribute::<CFArray>(element, name)
+        .map(|values| {
+            // SAFETY: all that is in the list is some object.
+            let values: CFRetained<CFArray<CFType>> = unsafe { CFRetained::cast_unchecked(values) };
+            values.iter().filter_map(|value| value.downcast().ok()).collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -265,25 +278,10 @@ let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
 window.title = "青い海"
-func put(_ view: NSView, _ top: CGFloat) -> NSView {
-  view.frame = NSRect(x: 20, y: 360 - top, width: 300, height: 24)
-  window.contentView!.addSubview(view)
-  return view
-}
-_ = put(NSTextField(labelWithString: "見える字"), 10)
-_ = put(NSTextField(string: "打った字"), 50)
-let secret = NSSecureTextField(string: "合言葉")
-_ = put(secret, 90)
-put(NSTextField(labelWithString: "隠れた字"), 130).isHidden = true
-let scroll = NSScrollView(frame: NSRect(x: 20, y: 20, width: 300, height: 100))
-let long = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 1000))
-for (text, y) in [("下の字", 10.0), ("上の字", 900.0)] {
-  let label = NSTextField(labelWithString: text)
-  label.frame = NSRect(x: 0, y: y, width: 200, height: 24)
-  long.addSubview(label)
-}
-scroll.documentView = long
-window.contentView!.addSubview(scroll)
+let red = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 200))
+red.wantsLayer = true
+red.layer!.backgroundColor = NSColor(srgbRed: 0.9, green: 0.24, blue: 0.16, alpha: 1).cgColor
+window.contentView!.addSubview(red)
 window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(nil)
 app.activate(ignoringOtherApps: true)
@@ -297,6 +295,7 @@ app.run()
         std::fs::write(&source, SOURCE).unwrap();
         assert!(Command::new("swiftc").arg(source).arg("-o").arg(&program).status().unwrap().success());
         assert!(is_trusted(false), "the system does not allow it");
-        check(MacEyes, Command::new(program), &["見える字", "下の字"]);
+        assert!(may_see(), "the system does not allow pictures");
+        check(MacEyes, Command::new(program));
     }
 }

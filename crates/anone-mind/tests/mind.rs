@@ -1,7 +1,7 @@
 //! What it remembers, wants and does.
 
 use anone_mind::{
-    sight::{Activity, Sight, Sureness},
+    sight::{Activity, Motif, Sight, Sureness},
     wire::{Envelope, Message},
     *,
 };
@@ -134,7 +134,16 @@ fn a_window_to_look_at_beats_doing_nothing_but_not_a_friend() {
             source: Source::Seen, ..event(0, Who::Owner, None, "アキが青い絵を描いていた", &["絵", "青"])
         },
     ]);
-    assert_eq!(first(&now, &news.entries().unwrap()), GoalKind::Visit);
+    let mut news = news.entries().unwrap();
+    assert_eq!(first(&now, &news), GoalKind::Visit);
+    let seen = news.iter().position(|entry| entry.event.source == Source::Seen).unwrap();
+    let is_a_reason =
+        |memories: &[Entry]| candidates(&now, memories).iter().any(|it| it.because.contains(&memories[seen].id));
+    assert!(is_a_reason(&news));
+    for share in [Share::Private, Share::Blocked] {
+        news[seen].share = share;
+        assert!(!is_a_reason(&news), "it would have nothing to say there");
+    }
 }
 
 #[test]
@@ -169,6 +178,25 @@ fn a_sight_keeps_a_name_and_nothing_else() {
         assert_eq!(sight(text).subject(), None);
     }
     assert!(Sight::new(Activity::Unknown, None, Sureness::Read).event("レン", NOW).is_none());
+}
+
+#[test]
+fn what_a_picture_shows_is_only_guessed() {
+    let sight = |activity, subject, motif| Sight::new(activity, subject, Sureness::Read).showing(motif);
+    let fact = |sight: Sight| sight.event("レン", NOW).unwrap().fact;
+    let cat = sight(Activity::Draws, None, Motif::Cat);
+    assert_eq!(cat.sure, Sureness::Guessed);
+    let event = cat.event("レン", NOW).unwrap();
+    assert_eq!(
+        (event.fact.as_str(), &event.topics[..]),
+        ("レンが猫の絵を描いていたみたいだった", &["絵".into(), "猫".into()][..])
+    );
+    assert_eq!(fact(sight(Activity::Watches, None, Motif::Sea)), "レンが海の動画を見ていたみたいだった");
+    // These stay as they were.
+    let named = sight(Activity::Draws, Some("青い鳥"), Motif::Bird);
+    assert_eq!((named.sure, fact(named)), (Sureness::Read, "レンが「青い鳥」の絵を描いていた".into()));
+    assert_eq!(fact(sight(Activity::Watches, None, Motif::Person)), "レンが動画を見ていた");
+    assert_eq!(fact(sight(Activity::Writes, None, Motif::Cat)), "レンが文章を書いていた");
 }
 
 #[test]

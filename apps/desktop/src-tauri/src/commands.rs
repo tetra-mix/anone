@@ -180,8 +180,8 @@ async fn stop_offer(handle: AppHandle) {
 }
 
 #[tauri::command]
-async fn remove_offer(handle: AppHandle) -> Answer {
-    if words::remove(&handle).await { Ok(()) } else { Err("INTERNAL".into()) }
+async fn remove_offer(handle: AppHandle, id: String) -> Answer {
+    if words::remove(&handle, &id).await { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
 /// Which windows it may look at.

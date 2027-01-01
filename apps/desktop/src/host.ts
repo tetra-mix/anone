@@ -69,7 +69,7 @@ export interface DiaryLine {
   told: string[]
 }
 
-/** A language model that can find the words of the mascots, on this PC. See words.rs. */
+/** A model that the person can get, and that runs on this PC. See words.rs. */
 export interface Offer {
   id: string
   name: string
@@ -91,6 +91,10 @@ export interface Watching {
   possible: boolean
   /** The system lets the app read titles. */
   mayRead: boolean
+  /** The system lets the app take pictures of windows. */
+  maySee: boolean
+  /** What tells what is on them. None are taken without it. */
+  pictures: Offer
   on: boolean
   /** Those that are allowed, and those that have a window open and could be. */
   apps: { id: string; name: string; allowed: boolean }[]
@@ -106,7 +110,7 @@ export const host = {
   offers: () => invoke<Offer[]>('offers'),
   getOffer: (id: string) => invoke<void>('get_offer', { id }),
   stopOffer: () => invoke<void>('stop_offer'),
-  removeOffer: () => invoke<void>('remove_offer'),
+  removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),

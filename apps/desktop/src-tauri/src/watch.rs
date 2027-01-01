@@ -2,8 +2,10 @@
 //! app: eyes on a thread of their own, the body that goes there and shows it, and the diary that what it saw ends up in.
 
 use anone_head::Looked;
-use anone_mind::{Kind, model::Model};
-use anone_sense::{App as Program, Eyes, Found, Observer, Permits, Refusal, Stage, WindowRef, can_be_allowed, system};
+use anone_mind::Kind;
+use anone_sense::{
+    App as Program, Eyes, Found, Judge, Observer, Permits, Refusal, Stage, WindowRef, can_be_allowed, system,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -74,6 +76,10 @@ pub struct Shown {
     possible: bool,
     /// The system lets it read titles. macOS wants the person to allow that.
     may_read: bool,
+    /// The system lets it take pictures of windows. macOS wants the person to allow that, too.
+    may_see: bool,
+    /// What tells what is on them. Without it none are taken.
+    pictures: words::Shown,
     on: bool,
     apps: Vec<Allowed>,
 }
@@ -126,6 +132,10 @@ fn may_read() -> bool {
     system::may_read() || cfg!(all(target_os = "linux", debug_assertions))
 }
 
+fn may_see() -> bool {
+    system::may_see() || cfg!(all(target_os = "linux", debug_assertions))
+}
+
 fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot::Sender<Vec<Program>>>) {
     let watch = app.state::<Watch>();
     loop {
@@ -160,8 +170,10 @@ fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot
             over(app, how);
         }
         let Some(job) = job else { continue };
-        let mut model = words::reader(app);
-        let answer = job.run(eyes, model.as_mut().map(|model| &mut **model as &mut dyn Model));
+        // It goes again right after this look, with all the room that it takes up.
+        let mut judge = words::judge(app);
+        let answer = job.run(eyes, judge.as_mut().map(|judge| judge as &mut dyn Judge));
+        drop(judge);
         // None: the person has stopped it meanwhile, and has been told so.
         let Some(result) = watch.lock().observer.take(answer) else { continue };
         if let Err(why) = &result {
@@ -310,6 +322,11 @@ fn shows(app: &AppHandle) {
 fn changed(app: &AppHandle) {
     save(app);
     shows(app);
+    tell(app);
+}
+
+/// Lets the window know how it is now.
+pub fn tell(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let shown = shown(&handle).await;
@@ -334,7 +351,14 @@ pub async fn shown(app: &AppHandle) -> Shown {
     }
     let mut apps: Vec<_> = apps.into_values().collect();
     apps.sort_by(|a, b| b.allowed.cmp(&a.allowed).then_with(|| a.name.cmp(&b.name)));
-    Shown { possible, may_read: may_read(), on: watch.permits.is_on(), apps }
+    Shown {
+        possible,
+        may_read: may_read(),
+        may_see: may_see(),
+        pictures: words::pictures(app),
+        on: watch.permits.is_on(),
+        apps,
+    }
 }
 
 fn saved(app: &AppHandle) -> Option<Saved> {
