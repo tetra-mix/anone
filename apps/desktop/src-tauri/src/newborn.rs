@@ -6,11 +6,12 @@ use anone_core::{
     types::{Account, ErrorCode, Friend, Invite, Look, Me, NewAccount},
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::time::sleep;
 use uuid::Uuid;
 
-use crate::{App, credentials, log, stage};
+use crate::{App, credentials, diary, log, stage};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +42,9 @@ pub struct Newborn {
     /// The friend that it goes to see first.
     #[serde(default)]
     sent_to: Option<Uuid>,
+    /// The server knew it once, and was asked to forget it. An account that is still on this PC is good for nothing.
+    #[serde(default)]
+    left: bool,
 }
 
 impl Newborn {
@@ -184,6 +188,57 @@ pub async fn begin(handle: &AppHandle, newborn: &Newborn) {
     }
 }
 
+/// How often the server is asked again when no answer comes. It may have done it, and only the answer was lost.
+const TRIES: u32 = 3;
+
+/// The server forgets both of them. They go on here as if it had never known them, and the mascot keeps its memory.
+pub async fn leave_server(handle: &AppHandle) -> Result<(), Error> {
+    let app = handle.state::<App>();
+    let engine = app.engine().filter(|_| !app.is_alone_here()).ok_or(Error::Refused(ErrorCode::Conflict))?;
+    let state = engine.view().borrow().state.clone().ok_or(Error::Offline)?;
+    for tried in 1.. {
+        match engine.api().leave().await {
+            // It does not know them any more.
+            Ok(()) | Err(Error::Refused(ErrorCode::Unauthorized)) => break,
+            Err(Error::Offline) if tried < TRIES => sleep(Duration::from_secs(1)).await,
+            Err(error) => return Err(error),
+        }
+    }
+    change(handle, |newborn| {
+        *newborn = Newborn {
+            mascot_id: state.me.mascot_id,
+            look: state.me.look,
+            name: state.me.mascot_name,
+            person: state.me.name,
+            moved_in: true,
+            registered: false,
+            account: None,
+            friends: vec![],
+            explained: true,
+            sent_to: None,
+            left: true,
+        }
+    });
+    for friend in &state.friends {
+        let forgotten = diary::with(handle, |store| store.forget_friend(friend.mascot_id, friend.user_id));
+        if let Err(error) = forgotten {
+            log::note(&format!("a friend was not forgotten: {error}"));
+        }
+    }
+    app.leave().await;
+    app.drafts.lock().unwrap().clear();
+    credentials::forget(&app.profile).await;
+    let newborn = app.newborn.lock().unwrap().clone().expect("it was written just now");
+    app.begin_alone(handle, &newborn);
+    diary::changed(handle);
+    Ok(())
+}
+
+/// Whether the server was asked to forget whoever lives here, and nobody has registered since.
+pub fn has_left(handle: &AppHandle) -> bool {
+    handle.state::<App>().newborn.lock().unwrap().as_ref().is_some_and(|newborn| newborn.left)
+}
+
 /// The server, for whoever is still being made. They are registered by now, or else this does it, with the code if there is one.
 async fn server(handle: &AppHandle, code: Option<&str>) -> Result<Api, Error> {
     let app = handle.state::<App>();
@@ -251,6 +306,7 @@ fn change(handle: &AppHandle, change: impl FnOnce(&mut Newborn)) {
             friends: vec![],
             explained: false,
             sent_to: None,
+            left: false,
         };
         let newborn = newborn.get_or_insert_with(new);
         change(newborn);

@@ -4,6 +4,16 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
 
 // The shape that only the app's own Rust side sends. See anone-core's `View`.
+/** See update.rs. */
+export interface Update {
+  version: string
+  /** Whether this app can change to a newer one at all. */
+  possible: boolean
+  next: string | null
+  /** From 0 to 1. */
+  getting: number | null
+}
+
 export interface Snapshot {
   signedIn: boolean
   /** Whether the system keeps the sign-in after the app is closed. */
@@ -249,6 +259,13 @@ export const host = {
   moveIn: () => invoke<void>('move_in'),
   /** Makes friends with whoever gave the code. Whoever is not registered yet is so from then on. */
   join: (code: string) => invoke<void>('join', { code }),
+  /** The server forgets the person and the mascot. Both go on living here. */
+  leaveServer: () => invoke<void>('leave_server'),
+  openPrivacy: () => invoke<void>('open_privacy'),
+  updateState: () => invoke<Update>('update_state'),
+  lookForUpdate: () => invoke<void>('look_for_update'),
+  /** The app ends with this, and the new one starts. */
+  installUpdate: () => invoke<void>('install_update'),
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),
   redeemInvite: (code: string) => invoke<void>('redeem_invite', { code }),

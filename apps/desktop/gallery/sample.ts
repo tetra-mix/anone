@@ -1,5 +1,5 @@
 import type { Friend, State, Visit } from '@anone/contracts'
-import type { Diary, DiaryLine, Gift, Newborn, Manner, Snapshot, Offer, Watching } from '../src/host.ts'
+import type { Diary, DiaryLine, Gift, Newborn, Manner, Snapshot, Update, Offer, Watching } from '../src/host.ts'
 import { FIRST } from '../src/setup/looks.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -92,6 +92,9 @@ export const snapshot: Snapshot = {
     [aki.mascotId]: [turn(32, aki.mascotId, 'いらっしゃい', 'おじゃまします！')],
   },
 }
+
+export const update: Update = { version: '0.1.0', possible: true, next: null, getting: null }
+export const newer: Update = { ...update, next: '0.2.0' }
 
 export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', person: '', registered: false, friends: [], explained: false, sentTo: null }
 
