@@ -112,6 +112,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "anone-sense"
+version = "0.1.0"
+dependencies = [
+ "anone-mind",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "anone-stage"
 version = "0.1.0"
 dependencies = [
