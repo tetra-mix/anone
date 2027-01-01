@@ -55,6 +55,10 @@ name = "parts"
 required-features = ["ambit"]
 
 [[example]]
+name = "antics"
+required-features = ["ambit"]
+
+[[example]]
 name = "gallery"
 required-features = ["ambit"]
 

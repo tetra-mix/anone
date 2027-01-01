@@ -1,9 +1,10 @@
 use anone_core::{Engine, Error, types::*};
+use anone_mind::{EventId, Store};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 use uuid::Uuid;
 
-use crate::{App, Snapshot, menu, newborn, stage, wardrobe::Wardrobe, windows};
+use crate::{App, Snapshot, diary, diary::Diary, menu, newborn, stage, wardrobe::Wardrobe, windows};
 
 /// What the windows get when something fails: a code they have words for.
 type Answer<T = ()> = Result<T, String>;
@@ -36,6 +37,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         read_again,
         open_home,
         open_history,
+        open_diary,
+        read_diary,
+        set_shares,
+        cross_out,
+        correct,
+        forget,
         fit_bubble,
         chat_with,
         close_window,
@@ -124,6 +131,47 @@ async fn open_home(handle: AppHandle) -> Answer {
 #[tauri::command]
 async fn open_history(handle: AppHandle) -> Answer {
     windows::open_history(&handle).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_diary(handle: AppHandle) -> Answer {
+    windows::open_diary(&handle).map_err(|e| e.to_string())
+}
+
+// What has to do with the diary is async as well: it waits for the disk, which the main thread must not.
+
+/// The latest `most`. None: nobody lives here yet.
+#[tauri::command]
+async fn read_diary(handle: AppHandle, most: usize) -> Answer<Option<Diary>> {
+    diary::with(&handle, |store| diary::read(store, most)).map_err(|error| diary::code(&error))
+}
+
+fn write(handle: &AppHandle, action: impl FnOnce(&mut Store) -> Result<(), anone_mind::Error>) -> Answer {
+    let done = diary::with(handle, action).map_err(|error| diary::code(&error));
+    diary::changed(handle);
+    done?.ok_or_else(|| "UNAUTHORIZED".into())
+}
+
+/// Whether friends are told of what is in the diary.
+#[tauri::command]
+async fn set_shares(handle: AppHandle, on: bool) -> Answer {
+    write(&handle, |store| store.set_shares(on))
+}
+
+#[tauri::command]
+async fn cross_out(handle: AppHandle, id: i64, on: bool) -> Answer {
+    write(&handle, |store| store.block(EventId(id), on))
+}
+
+#[tauri::command]
+async fn correct(handle: AppHandle, id: i64, fact: String) -> Answer {
+    let fact = diary::corrected(&fact).ok_or("INVALID")?;
+    write(&handle, |store| store.correct(EventId(id), &fact))
+}
+
+#[tauri::command]
+async fn forget(handle: AppHandle, id: i64) -> Answer {
+    write(&handle, |store| store.forget(EventId(id)))
 }
 
 #[tauri::command]
