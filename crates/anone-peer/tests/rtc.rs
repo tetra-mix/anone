@@ -1,13 +1,20 @@
 //! Real connections, between two ends in one process.
 
-use anone_peer::{Dial, Link, answer, offer};
+mod relay;
+
+use anone_peer::{Dial, Link, Ways, answer, offer};
+use relay::{Relay, WORD, own_address};
 use std::time::Duration;
 use tokio::time::{Instant, timeout};
 
 async fn dial(change: impl Fn(String) -> String) -> (Dial, Dial) {
-    let (call, here) = offer(&[]).await.unwrap();
-    let (reply, there) = answer(&[], &change(call)).await.unwrap();
-    here.accept(&reply).await.unwrap();
+    dial_by([Ways::default(), Ways::default()], change).await
+}
+
+async fn dial_by([ours, theirs]: [Ways; 2], change: impl Fn(String) -> String) -> (Dial, Dial) {
+    let (call, here) = offer(&ours).await.unwrap();
+    let (reply, there) = answer(&theirs, &change(call)).await.unwrap();
+    here.accept(&change(reply)).await.unwrap();
     (here, there)
 }
 
@@ -47,4 +54,90 @@ async fn nobody_else_can_take_the_call() {
     let (_here, there) = dial(forged).await;
     let opened = timeout(Duration::from_secs(8), there.open()).await.ok().flatten();
     assert!(opened.is_none(), "it talks to someone whose key it does not know");
+}
+
+async fn talk((here, mut there): (Link, Link)) {
+    here.said.send("やあ".into()).await.unwrap();
+    assert_eq!(there.heard.recv().await.unwrap(), "やあ");
+}
+
+fn candidates(sdp: &str) -> Vec<&str> {
+    sdp.lines().filter(|line| line.starts_with("a=candidate:")).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_helps_when_there_is_no_direct_way() {
+    let relay = Relay::open(0).await;
+    let ways = || Ways { ice: vec![relay.ice(WORD)], relay_only: false };
+    // All addresses but those at the relay lead nowhere.
+    let cut = |sdp: String| {
+        assert!(candidates(&sdp).iter().any(|line| line.contains(" typ host")), "{sdp}");
+        sdp.lines().filter(|line| !line.contains(" typ host")).map(|line| format!("{line}\r\n")).collect()
+    };
+    talk(open(dial_by([ways(), ways()], cut).await).await).await;
+    assert!(relay.asked() > 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_only_the_relay_the_own_address_does_not_get_out() {
+    let relay = Relay::open(0).await;
+    let (own, at) = (own_address().to_string(), relay.at.port().to_string());
+    let hidden = Ways { ice: vec![relay.ice(WORD)], relay_only: true };
+    let only_relays = |sdp: String| {
+        let candidates = candidates(&sdp);
+        assert!(!candidates.is_empty());
+        for line in candidates {
+            assert!(line.ends_with(" typ relay raddr 0.0.0.0 rport 0"), "{line}");
+        }
+        // The relay of this test has the same address, and is in the candidates. Nothing else may be.
+        let rest = sdp.lines().filter(|line| !line.starts_with("a=candidate:"));
+        assert!(!rest.clone().any(|line| line.contains(&own) || line.contains(&at)), "{sdp}");
+        sdp
+    };
+    talk(open(dial_by([hidden.clone(), hidden.clone()], only_relays).await).await).await;
+
+    // It is enough that one of the two wants it.
+    let (call, here) = offer(&hidden).await.unwrap();
+    let (reply, there) = answer(&Ways::default(), &only_relays(call)).await.unwrap();
+    here.accept(&reply).await.unwrap();
+    talk(open((here, there)).await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_only_the_relay_there_is_no_other_way() {
+    assert!(offer(&Ways { ice: vec![], relay_only: true }).await.is_err());
+    // It does not let this PC in.
+    let relay = Relay::open(0).await;
+    let (call, _here) = offer(&Ways { ice: vec![relay.ice("wrong")], relay_only: true }).await.unwrap();
+    assert_eq!(candidates(&call), [""; 0]);
+}
+
+/// Whoever gets the call listens for anything that does not come from the relay.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_only_the_relay_nothing_is_sent_from_here() {
+    let relay = Relay::open(0).await;
+    let (call, here) = offer(&Ways { ice: vec![relay.ice(WORD)], relay_only: true }).await.unwrap();
+    let port = |line: &str| line.split(' ').nth(5).unwrap().parse::<u16>().unwrap();
+    let relays: Vec<u16> = candidates(&call).into_iter().map(port).collect();
+    let ear = tokio::net::UdpSocket::bind((own_address(), 0)).await.unwrap();
+    let (reply, _there) = answer(&Ways::default(), &call).await.unwrap();
+    let to_the_ear = |line: &str| match line.starts_with("a=candidate:") {
+        true => {
+            let mut parts: Vec<String> = line.split(' ').map(Into::into).collect();
+            (parts[4], parts[5]) = (own_address().to_string(), ear.local_addr().unwrap().port().to_string());
+            parts.join(" ") + "\r\n"
+        }
+        false => format!("{line}\r\n"),
+    };
+    here.accept(&reply.lines().map(to_the_ear).collect::<String>()).await.unwrap();
+    let mut heard = 0;
+    let _ = timeout(Duration::from_secs(3), async {
+        loop {
+            let (_, from) = ear.recv_from(&mut [0; 2_000]).await.unwrap();
+            assert!(relays.contains(&from.port()), "{from} is not the relay");
+            heard += 1;
+        }
+    })
+    .await;
+    assert!(heard > 0);
 }

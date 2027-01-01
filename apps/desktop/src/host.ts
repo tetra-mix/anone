@@ -14,6 +14,8 @@ export interface Snapshot {
   drawnSimply: boolean
   /** What the own mascot hears and says stays on this PC. */
   ownHead: boolean
+  /** Friends do not learn the address of this PC. */
+  relayOnly: boolean
   /** The mascot that is not registered yet. */
   newborn: Newborn | null
   online: boolean
@@ -97,6 +99,7 @@ export const host = {
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),
+  setRelayOnly: (on: boolean) => invoke<void>('set_relay_only', { on }),
   crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),
   forget: (id: number) => invoke<void>('forget', { id }),
@@ -162,6 +165,7 @@ const MESSAGES: Record<string, string> = {
   TOO_MANY: '少し待ってからどうぞ',
   NOBODY: 'いまは聞こえないみたい',
   INVALID: '入力を確かめてください',
+  DISK: 'PCに保存できませんでした',
   DIARY: '日記を開けませんでした',
   OFFLINE: 'つながりません',
   PROTOCOL: 'アプリを更新してください',

@@ -74,6 +74,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
             <VisitCard key={visit.id} visit={visit} state={state} />
           ))}
           <Rest until={me.restUntil} />
+          {snapshot.ownHead && <RelayOnly on={snapshot.relayOnly} />}
         </Section>
       )}
       <Section title="友達">
@@ -82,6 +83,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
         ))}
         {/* A code that was used is of no use any more. */}
         <Invites key={state.friends.length} first={!state.friends.length} />
+        {snapshot.ownHead && !state.friends.length && <RelayOnly on={snapshot.relayOnly} />}
       </Section>
       {me.remembers !== undefined && !snapshot.ownHead && (
         <Section title="会話">
@@ -229,6 +231,16 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 /** Whether mascots may come at all today. Their owners are not told. */
 export const Rest = ({ until }: { until: number | null }) => (
   <Switch label="今日はおやすみ" hint="明日まで誰も来ません。友達には伝わりません。" on={until !== null && Date.now() < until} change={host.rest} />
+)
+
+/** Shown before the first friend, too, because that one may learn the address. */
+export const RelayOnly = ({ on }: { on: boolean }) => (
+  <Switch
+    label="友達にIPアドレスを見せない"
+    hint="遊びに行くときは、友達のPCと直接つなぐので、IPアドレスが伝わることがあります。オンにすると、いつも中継を通します。次につなぐときから変わります。"
+    on={on}
+    change={host.setRelayOnly}
+  />
 )
 
 /** Whether mascots recall what this person has said to them before. */

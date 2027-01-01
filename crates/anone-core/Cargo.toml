@@ -19,6 +19,8 @@ uuid.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "process"] }
+turn = "0.17.5"
+webrtc-util = "0.17.5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

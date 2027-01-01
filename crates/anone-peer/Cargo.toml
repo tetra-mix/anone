@@ -17,3 +17,5 @@ webrtc = "0.20.3"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+turn = "0.17.5"
+webrtc-util = "0.17.5"

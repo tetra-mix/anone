@@ -1,5 +1,8 @@
 //! Two PCs whose mascots have their heads at home, a real server and real connections. `pnpm test:e2e` runs this.
 
+#[path = "../../anone-peer/tests/relay/mod.rs"]
+mod relay;
+
 use anone_core::{Api, Engine, Heard, Meeting, Place, Scene, Stage, View, types::*};
 use anone_mind::{
     Draft, Event, Feeling, HOLD_MS, Kind, Listener, Source, Store, Who,
@@ -181,6 +184,22 @@ async fn there_and_back_again_both_ways() {
     let (mut aki, mut ren) = two().await;
     visit(&mut aki, &mut ren).await;
     visit(&mut ren, &mut aki).await;
+}
+
+/// The server of this test hands out the way to a relay, and the PCs do not tell each other any other one.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a server with a relay, see scripts/e2e.mjs"]
+async fn there_and_back_again_by_way_of_a_relay() {
+    let relay = relay::Relay::open(std::env::var("ANONE_E2E_RELAY").unwrap().parse().unwrap()).await;
+    let (mut aki, mut ren) = two().await;
+    for pc in [&aki, &ren] {
+        pc.engine.api().use_relay_only(true);
+    }
+    visit(&mut aki, &mut ren).await;
+    let asked = relay.asked();
+    assert!(asked > 0);
+    visit(&mut ren, &mut aki).await;
+    assert!(relay.asked() > asked);
 }
 
 #[tokio::test(flavor = "multi_thread")]

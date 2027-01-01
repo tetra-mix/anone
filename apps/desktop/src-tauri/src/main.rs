@@ -6,6 +6,7 @@ mod diary;
 mod head;
 mod log;
 mod menu;
+mod network;
 mod newborn;
 mod stage;
 mod wardrobe;
@@ -67,6 +68,8 @@ pub struct Snapshot {
     drawn_simply: bool,
     /// Whatever the own mascot hears and says stays on this PC.
     own_head: bool,
+    /// Friends do not learn the address of this PC.
+    relay_only: bool,
     newborn: Option<newborn::Newborn>,
     #[serde(flatten)]
     view: View,
@@ -96,6 +99,7 @@ impl App {
                 signed_in: true,
                 saved: session.saved,
                 own_head: session.head.is_some(),
+                relay_only: session.engine.api().uses_relay_only(),
                 drawn_simply,
                 view: session.engine.view().borrow().clone(),
                 ..Snapshot::default()
@@ -146,6 +150,7 @@ impl App {
         // To go back to version 1, for as long as servers can still think.
         let has_own_head = !std::env::var("ANONE_BRAIN").is_ok_and(|brain| brain == "server");
         let api = if has_own_head { api.with_own_head() } else { api };
+        api.use_relay_only(network::relay_only(handle));
         let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
         *self.session.lock().unwrap() =
