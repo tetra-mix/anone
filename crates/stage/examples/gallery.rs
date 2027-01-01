@@ -8,7 +8,7 @@ mod wardrobe;
 use ambit::{DEV_CATALOG, Rect, Renderer, Surface};
 use anone_core::{
     Actor, Cushion, Place, Scene,
-    types::{CHARACTER, Called, Pin},
+    types::{CHARACTER, Called},
 };
 use anone_stage::{Bubble, Words, drawing};
 use resvg::tiny_skia::{IntSize, Pixmap};
@@ -42,7 +42,6 @@ fn drawings() -> BTreeMap<&'static str, String> {
         bond: Default::default(),
         fondness: Default::default(),
         loose: false,
-        pin: None,
         thinking: false,
         asleep: false,
         mood: None,
@@ -60,9 +59,8 @@ fn drawings() -> BTreeMap<&'static str, String> {
     let away = |called| Scene { cushion: Some(Cushion { host_name: "アキ".into(), called }), ..Scene::default() };
     BTreeMap::from([
         ("own", draw(&with(vec![own()]), None)),
-        ("pin", draw(&with(vec![Actor { pin: Some(Pin::Star), ..own() }]), None)),
-        ("own-says", draw(&both, Some(words(Place::Own, "見て、もらった！")))),
-        ("guest-says", draw(&both, Some(words(Place::Guest, "いいなあ")))),
+        ("own-says", draw(&both, Some(words(Place::Own, "ボールしよ！")))),
+        ("guest-says", draw(&both, Some(words(Place::Guest, "いいよ！")))),
         (
             "long",
             draw(
