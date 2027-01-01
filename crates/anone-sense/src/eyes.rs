@@ -21,6 +21,17 @@ pub struct Frame {
     pub height: f64,
 }
 
+impl Frame {
+    /// What both have in common, if it is anything.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "elsewhere the system says what can be seen"))]
+    pub(crate) fn within(&self, other: &Self) -> Option<Self> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let width = (self.x + self.width).min(other.x + other.width) - x;
+        let height = (self.y + self.height).min(other.y + other.height) - y;
+        (width > 0.0 && height > 0.0).then_some(Self { x, y, width, height })
+    }
+}
+
 /// A window from the outside. Its title is as private as what is in it, so it is not here.
 #[derive(Clone, PartialEq)]
 pub struct WindowRef {
@@ -48,7 +59,8 @@ impl fmt::Debug for WindowRef {
 /// How things are at this moment. None is for what the system does not say, and then nothing is looked at.
 #[derive(Clone, Default)]
 pub struct Now {
-    /// The window at the very front, leaving out those of anone. None also when something lies over a part of it.
+    /// The window at the very front, leaving out those of anone and of the system itself, such as the menu bar. None when it is not
+    /// sure that the person is at this one.
     pub front: Option<WindowRef>,
     pub is_locked: Option<bool>,
     /// The person is in a field for a password.
@@ -72,9 +84,11 @@ impl Clear {
 }
 
 pub trait Eyes: Send {
-    /// The windows that are open, the front one first and without those of anone. It reads no titles.
+    /// The windows that are open, the front one first and without those of anone. It reads no titles. One whose app the system does
+    /// not tell is there too, with an app without a name, because it may lie over the others.
     fn windows(&mut self) -> Vec<WindowRef>;
 
+    /// For right before something is read. For every second there is [`windows`](Self::windows), which asks no other app.
     fn now(&mut self) -> Now;
 
     /// None when the system does not tell.
