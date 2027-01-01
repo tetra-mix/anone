@@ -5,7 +5,7 @@ import { Problem } from './ui.tsx'
 export const NAMES: Record<Manner['id'], string> = {
   gentle: 'おだやか',
   lively: '元気',
-  shy: '口数が少ない',
+  shy: 'ひかえめ',
   easygoing: 'のんびり',
   blunt: 'ぶっきらぼう',
   kansai: '関西弁',

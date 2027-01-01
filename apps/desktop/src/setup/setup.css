@@ -99,9 +99,10 @@
   animation-delay: 1.9s;
 }
 .setup-mark {
+  --mark: color-mix(in srgb, var(--color-cross) 30%, transparent);
   margin: 0 -4px;
   padding: 2px 4px;
-  background: linear-gradient(transparent 18%, #f9b4ae 18%, #f9b4ae 84%, transparent 84%) no-repeat 0 0 / 100% 100%;
+  background: linear-gradient(transparent 18%, var(--mark) 18%, var(--mark) 84%, transparent 84%) no-repeat 0 0 / 100% 100%;
   animation: setup-mark 0.5s cubic-bezier(0.4, 0, 0.3, 1) 2.7s backwards;
 }
 .setup-kept {

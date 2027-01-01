@@ -29,6 +29,9 @@ pub struct Newborn {
     /// The server knows it. Its account waits where the system keeps secrets, until it has moved in.
     #[serde(default)]
     registered: bool,
+    /// The same account, for when that place cannot be written to. It is never in the file.
+    #[serde(skip)]
+    account: Option<Account>,
     /// Those whom it has got to know before it moves in.
     #[serde(default)]
     friends: Vec<Friend>,
@@ -120,17 +123,26 @@ pub fn moves_in(handle: &AppHandle) -> Option<Newborn> {
     app.newborn.lock().unwrap().clone().filter(|_| is_ready)
 }
 
+/// The account that waits for it, if there is one.
+async fn account(app: &App, newborn: &Newborn) -> Option<Account> {
+    let kept = match &newborn.account {
+        Some(account) => Some(account.clone()),
+        None => credentials::load(&secret(app)).await.ok().flatten(),
+    };
+    kept.filter(|account| account.mascot_id == newborn.mascot_id)
+}
+
 /// Registers both of them, which makes them friends of whoever gave the code. Without one they begin alone, to invite others. The
 /// same again is the same account, so nothing is lost when the answer does not come.
 async fn register(handle: &AppHandle, code: Option<&str>) -> Result<Account, Error> {
     let app = handle.state::<App>();
     let newborn = app.newborn.lock().unwrap().clone().ok_or(Error::Refused(ErrorCode::NotFound))?;
-    let known = credentials::load(&secret(&app)).await.ok().flatten();
-    let account = match known.filter(|account| account.mascot_id == newborn.mascot_id) {
+    let account = match account(&app, &newborn).await {
         Some(account) => account,
         None => {
             let account = Account::new(newborn.mascot_id);
             credentials::save(&secret(&app), &account).await;
+            change(handle, |newborn| newborn.account = Some(account.clone()));
             account
         }
     };
@@ -165,8 +177,8 @@ async fn begin_as(handle: &AppHandle, account: &Account) {
 /// It has moved in, now or before. The server may know it already.
 pub async fn begin(handle: &AppHandle, newborn: &Newborn) {
     let app = handle.state::<App>();
-    let account = if newborn.registered { credentials::load(&secret(&app)).await.ok().flatten() } else { None };
-    match account.filter(|account| account.mascot_id == newborn.mascot_id) {
+    let account = if newborn.registered { account(&app, newborn).await } else { None };
+    match account {
         Some(account) => begin_as(handle, &account).await,
         None => app.begin_alone(handle, newborn),
     }
@@ -176,8 +188,10 @@ pub async fn begin(handle: &AppHandle, newborn: &Newborn) {
 async fn server(handle: &AppHandle, code: Option<&str>) -> Result<Api, Error> {
     let app = handle.state::<App>();
     let api = |account: &Account| Api::new(&app.server, &account.token).with_own_head();
-    let is_registered = app.newborn.lock().unwrap().as_ref().is_some_and(|new| new.registered);
-    if is_registered && let Ok(Some(account)) = credentials::load(&secret(&app)).await {
+    let registered = app.newborn.lock().unwrap().clone().filter(|new| new.registered);
+    if let Some(newborn) = registered
+        && let Some(account) = self::account(&app, &newborn).await
+    {
         let api = api(&account);
         if let Some(code) = code {
             api.redeem_invite(code).await?;
@@ -233,6 +247,7 @@ fn change(handle: &AppHandle, change: impl FnOnce(&mut Newborn)) {
             person: String::new(),
             moved_in: false,
             registered: false,
+            account: None,
             friends: vec![],
             explained: false,
             sent_to: None,
