@@ -2,7 +2,7 @@
 //! words, and nothing of what it read comes along.
 
 use crate::{
-    apps::{is_browser, use_of, use_of_site},
+    apps::{is_browser, split, use_of, use_of_site},
     eyes::App,
 };
 use anone_mind::{
@@ -12,7 +12,6 @@ use anone_mind::{
 };
 use std::time::Duration;
 
-const SEPARATORS: &[&str] = &[" - ", " — ", " – ", " | "];
 const ENDINGS: &[&str] = &[
     "clip",
     "kra",
@@ -57,14 +56,6 @@ pub(crate) fn from_title(app: &App, title: Option<&str>) -> Option<Sight> {
     let is_fine = has_name && !title.is_some_and(is_sensitive);
     let subject = is_fine.then(|| tidy(&name)).flatten();
     Some(Sight::new(activity, subject, Sureness::Read))
-}
-
-fn split(title: &str) -> Vec<&str> {
-    let mut parts = vec![title];
-    for separator in SEPARATORS {
-        parts = parts.into_iter().flat_map(|part| part.split(separator)).collect();
-    }
-    parts.into_iter().map(str::trim).filter(|part| !part.is_empty()).collect()
 }
 
 /// Without the marks of what is not saved, the number of news in front, and the ending of a file.

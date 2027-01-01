@@ -1,7 +1,7 @@
 //! The part that reads. It looks whether everything is still fine before each thing it reads, and after the last.
 
 use crate::{
-    apps::{is_browser, is_private_window},
+    apps::may_be_private,
     extract,
     eyes::{Clear, Eyes, Refusal},
     permits::{Permits, Target},
@@ -66,7 +66,7 @@ impl Job {
         let title = eyes.title(clear)?;
         let clear = self.check(eyes)?;
         let app = &self.target.window.app;
-        if is_browser(app) && title.as_deref().is_none_or(is_private_window) {
+        if may_be_private(app, title.as_deref()) {
             return Err(Refusal::PrivateWindow);
         }
         let mark = title.as_deref().map(|title| self.titles.mark(&self.target, title));

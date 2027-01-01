@@ -68,9 +68,14 @@ const NEVER: &[&str] = &[
 ];
 const NEVER_EXACTLY: &[&str] = &["line", "line.exe", "cmd.exe", "conhost.exe", "explorer.exe"];
 
-/// Their titles say when a window is a private one.
-const BROWSERS: &[&str] =
-    &["google chrome", "com.google.chrome", "chrome.exe", "microsoft edge", "msedge", "edgemac", "firefox"];
+/// By their ids, with what they put into the title of an ordinary window. In a private one more follows right after that, in any
+/// language. Chrome on Windows only says so to screen readers, and not surely, so it is not here.
+const BROWSERS: &[(&str, &str)] = &[
+    ("com.google.chrome", "google chrome"),
+    ("com.microsoft.edgemac", "microsoft edge"),
+    ("msedge.exe", "microsoft edge"),
+    ("firefox.exe", "mozilla firefox"),
+];
 /// For these nobody has made sure of that.
 const OTHER_BROWSERS: &[&str] = &[
     "safari",
@@ -87,6 +92,8 @@ const OTHER_BROWSERS: &[&str] = &[
     "floorp",
     "sleipnir",
     "chrome",
+    "microsoft edge",
+    "firefox",
 ];
 const OTHER_BROWSERS_EXACTLY: &[&str] = &["arc", "arc.exe", "dia", "zen", "zen.exe"];
 
@@ -146,8 +153,12 @@ fn is(app: &App, names: &[&str]) -> bool {
     names.iter().any(|known| id == *known || name == *known)
 }
 
+fn brand(app: &App) -> Option<&'static str> {
+    BROWSERS.iter().find(|(id, _)| app.id.eq_ignore_ascii_case(id)).map(|(_, brand)| *brand)
+}
+
 pub(crate) fn is_browser(app: &App) -> bool {
-    has(app, BROWSERS)
+    brand(app).is_some()
 }
 
 /// Whether a person gets to choose this app at all.
@@ -156,9 +167,28 @@ pub fn can_be_allowed(app: &App) -> bool {
     !app.id.is_empty() && !has(app, NEVER) && !is(app, NEVER_EXACTLY) && !is_odd_browser
 }
 
-pub(crate) fn is_private_window(title: &str) -> bool {
-    let title = title.to_lowercase();
-    PRIVATE.iter().any(|word| title.contains(word))
+/// True also if the title does not tell.
+pub(crate) fn may_be_private(app: &App, title: Option<&str>) -> bool {
+    let Some(brand) = brand(app) else { return false };
+    let Some(title) = title.map(plain) else { return true };
+    // The last one is from the browser. Those before it may be from the page.
+    let is_ordinary = split(&title).iter().rfind(|part| part.starts_with(brand)).is_some_and(|part| *part == brand);
+    !is_ordinary || PRIVATE.iter().any(|word| title.contains(word))
+}
+
+/// Edge has a mark in its name that cannot be seen.
+fn plain(title: &str) -> String {
+    title.to_lowercase().replace('\u{200b}', "")
+}
+
+const SEPARATORS: &[&str] = &[" - ", " — ", " – ", " | "];
+
+pub(crate) fn split(title: &str) -> Vec<&str> {
+    let mut parts = vec![title];
+    for separator in SEPARATORS {
+        parts = parts.into_iter().flat_map(|part| part.split(separator)).collect();
+    }
+    parts.into_iter().map(str::trim).filter(|part| !part.is_empty()).collect()
 }
 
 pub(crate) fn use_of(app: &App) -> Option<Use> {
@@ -186,6 +216,8 @@ mod tests {
             ("com.apple.systempreferences", "システム設定"),
             ("ApplicationFrameHost.exe", "設定"),
             ("com.apple.Safari", "Safari"),
+            ("chrome.exe", "Google Chrome"),
+            ("org.mozilla.firefox", "Firefox"),
             ("company.thebrowser.Browser", "Arc"),
             ("com.google.Chrome.canary.helper", "みずほ銀行"),
             ("LINE.exe", "LINE"),
@@ -197,11 +229,36 @@ mod tests {
         for (id, name) in [
             ("com.google.Chrome", "Google Chrome"),
             ("msedge.exe", "Microsoft Edge"),
-            ("org.mozilla.firefox", "Firefox"),
+            ("firefox.exe", "Firefox"),
             ("org.kde.krita", "krita"),
             ("com.spotify.client", "Spotify"),
         ] {
             assert!(can_be_allowed(&app(id, name)), "{name}");
         }
+    }
+    #[test]
+    fn only_a_window_that_is_surely_an_ordinary_one_counts_as_such() {
+        let (chrome, edge, firefox) = (app("com.google.Chrome", ""), app("msedge.exe", ""), app("firefox.exe", ""));
+        for (app, title) in [
+            (&chrome, "猫 - YouTube - Google Chrome"),
+            (&chrome, "猫 - YouTube - Google Chrome - Ren"),
+            (&edge, "猫 - 個人 - Microsoft\u{200b} Edge"),
+            (&firefox, "猫 — Mozilla Firefox"),
+        ] {
+            assert!(!may_be_private(app, Some(title)), "{title}");
+        }
+        for (app, title) in [
+            (&chrome, "猫 - YouTube - Google Chrome（シークレット モード）"),
+            (&chrome, "猫 - YouTube - Google Chrome (Navigation privée)"),
+            (&chrome, "猫 - Google Chrome - 使い方 - Google Chrome (Navigation privée)"),
+            (&chrome, "猫 - YouTube"),
+            (&edge, "猫 - [InPrivate] - Microsoft\u{200b} Edge"),
+            (&firefox, "猫 — Mozilla Firefox プライベートブラウジング"),
+            (&firefox, "猫 — Navigation privée de Mozilla Firefox"),
+        ] {
+            assert!(may_be_private(app, Some(title)), "{title}");
+        }
+        assert!(may_be_private(&chrome, None));
+        assert!(!may_be_private(&app("org.kde.krita", "krita"), None));
     }
 }
