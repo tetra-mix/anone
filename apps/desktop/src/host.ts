@@ -49,8 +49,6 @@ export interface Diary {
   shares: boolean
   /** The latest first. */
   lines: DiaryLine[]
-  /** There are older ones. */
-  more: boolean
 }
 
 export interface DiaryLine {
@@ -89,7 +87,7 @@ export const host = {
   openHome: () => invoke<void>('open_home'),
   openHistory: () => invoke<void>('open_history'),
   openDiary: () => invoke<void>('open_diary'),
-  readDiary: (most: number) => invoke<Diary | null>('read_diary', { most }),
+  readDiary: () => invoke<Diary | null>('read_diary'),
   offers: () => invoke<Offer[]>('offers'),
   getOffer: (id: string) => invoke<void>('get_offer', { id }),
   stopOffer: () => invoke<void>('stop_offer'),

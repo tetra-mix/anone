@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Call, Code, Introduce, Make } from '../src/Birth.tsx'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
-import { DiaryPage } from '../src/DiaryView.tsx'
+import { DiaryBook } from '../src/DiaryView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
 import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
@@ -105,20 +105,28 @@ function Gallery() {
       </Section>
 
       <Section id="diary">
-        <Grid>
-          <Window title="日記" height={640}>
-            <DiaryPage diary={diary} state={state} />
-          </Window>
-          <Window title="友達に話さない・つながらない" height={640}>
-            <DiaryPage diary={{ ...diary, shares: false, more: false }} state={null} />
-          </Window>
-          <Window title="まだ何もない" height={360}>
-            <DiaryPage diary={{ shares: false, lines: [], more: false }} state={state} />
-          </Window>
-          <Window title="開けない" height={220}>
-            <DiaryPage diary={undefined} error="日記を開けませんでした" state={state} />
-          </Window>
-        </Grid>
+        <div className="space-y-6 overflow-x-auto">
+          <Part title="開いたところ。文を押すと、できることが出る">
+            <Spread>
+              <DiaryBook diary={diary} state={state} />
+            </Spread>
+          </Part>
+          <Part title="前のページ">
+            <Spread>
+              <DiaryBook diary={diary} state={state} openAt={0} />
+            </Spread>
+          </Part>
+          <Part title="まだ何もない">
+            <Spread>
+              <DiaryBook diary={{ shares: false, lines: [] }} state={state} openAt={0} />
+            </Spread>
+          </Part>
+          <Part title="開けない">
+            <Spread>
+              <DiaryBook diary={undefined} error="日記を開けませんでした" state={state} />
+            </Spread>
+          </Part>
+        </div>
       </Section>
 
       <Section id="home">
@@ -267,6 +275,9 @@ const Part = ({ title, children }: { title: string; children: React.ReactNode })
     {children}
   </div>
 )
+
+/** The size of the window of the diary. */
+const Spread = ({ children }: { children: React.ReactNode }) => <div className="h-[660px] w-[920px] overflow-hidden rounded-xl">{children}</div>
 
 const Window = ({ title, height, children }: { title: string; height: number; children: React.ReactNode }) => (
   <Part title={title}>

@@ -109,9 +109,9 @@ export const newborn: Newborn = { mascotId: me.mascotId, code: 'anone', look: nu
 export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }
 export const given: Snapshot = { ...snapshot, state: { ...state, visits: [{ ...coming, pin: 'star' }] } }
 
-const line = (n: number, daysAgo: number, text: string, more: Partial<DiaryLine>): DiaryLine => ({
+const line = (n: number, daysAgo: number, hour: number, text: string, more: Partial<DiaryLine> = {}): DiaryLine => ({
   id: n,
-  at: now - daysAgo * 24 * 60 * MINUTE - n * MINUTE,
+  at: new Date(new Date(now).setHours(hour, n, 0, 0)).getTime() - daysAgo * 24 * 60 * MINUTE,
   text,
   fact: text,
   place: 'home',
@@ -120,18 +120,27 @@ const line = (n: number, daysAgo: number, text: string, more: Partial<DiaryLine>
   told: [],
   ...more,
 })
+const withMimo = { place: 'away', peer: aki.mascotId } as const
 
+/** In the words of diary.rs. */
 export const diary: Diary = {
   shares: true,
-  more: true,
   lines: [
-    line(1, 0, 'レンが「海」の絵を描いてた。青かった。', { fact: 'レンが「海」の絵を描いていた', place: 'window', share: { state: 'held', leftMs: 8 * MINUTE } }),
-    line(2, 0, 'ミモは緑が好きって言ってた。', { place: 'away', peer: aki.mascotId, share: { state: 'never' } }),
-    line(3, 0, 'ミモのところで、ボールで遊んだ。', { place: 'away', peer: aki.mascotId, told: [aki.userId] }),
-    line(4, 1, 'レンは、夜ふかしをしたらしい。', { share: { state: 'blocked' } }),
-    line(5, 1, 'レンと、カレーの話をした。', { share: { state: 'blocked' }, told: [aki.userId] }),
-    line(6, 4, '昼寝をした。', {}),
-  ],
+    line(1, 4, 10, '好きな色は青。'),
+    line(2, 4, 10, 'ミモと友達になった。うれしかった。', { peer: aki.mascotId }),
+    line(3, 2, 11, 'レンとカレーの話をした。にこにこした。', { share: { state: 'blocked' }, told: [aki.userId] }),
+    line(4, 2, 16, 'ミモが遊びに来た。いい日だ。', { peer: aki.mascotId }),
+    line(5, 2, 16, 'ミモと遊んだ。たのしかった。', { peer: aki.mascotId }),
+    line(6, 2, 16, 'また、ミモと遊んだ。', { peer: aki.mascotId }),
+    line(7, 2, 16, 'ミモとけんかした。しょんぼりした。', { peer: aki.mascotId, share: { state: 'blocked' } }),
+    line(8, 2, 17, 'ミモと仲直りした。うれしかった。', { peer: aki.mascotId }),
+    line(9, 1, 9, 'レンが「海」の絵を描いていた。ちょっと気になる。', { place: 'window' }),
+    line(10, 1, 15, 'ミモの家に遊びに行った。うれしかった。', { ...withMimo, told: [aki.userId] }),
+    line(11, 1, 15, 'ミモが、好きな色は緑だと言っていた。へえ、と思った。', { ...withMimo, share: { state: 'never' } }),
+    line(12, 1, 15, 'ミモの家で撫でてもらった。にこにこした。', withMimo),
+    line(13, 0, 9, 'レンが音楽を聴いていた。もっと知りたいな。', { place: 'window' }),
+    line(14, 0, 9, 'レンが、ギターが好きだと言っていた。うれしかった。', { share: { state: 'held', leftMs: 8 * MINUTE } }),
+  ].reverse(),
 }
 
 const offer = {
