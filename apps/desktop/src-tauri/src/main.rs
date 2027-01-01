@@ -297,6 +297,8 @@ fn main() {
     {
         anone_voice::serve_reader(model.as_ref());
     }
+    #[cfg(target_os = "linux")]
+    anone_stage::desktop::prepare();
     let app = App {
         server: std::env::var("ANONE_SERVER_URL").unwrap_or_else(|_| SERVER.into()),
         profile: std::env::var("ANONE_PROFILE").unwrap_or_else(|_| "default".into()),
@@ -351,7 +353,11 @@ fn main() {
         .run(|_, event| match event {
             // Closing the last window is not quitting. `quit` exits with a code.
             RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
-            RunEvent::Exit => stage::close(),
+            RunEvent::Exit => {
+                stage::close();
+                #[cfg(target_os = "linux")]
+                anone_stage::desktop::leave();
+            }
             _ => {}
         });
 }

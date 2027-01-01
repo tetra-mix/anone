@@ -70,6 +70,14 @@ unsafe extern "C" {
     pub fn anr_surface_metal(layer: *mut std::ffi::c_void, width: i32, height: i32, out: *mut *mut Surface) -> i32;
     #[cfg(target_os = "windows")]
     pub fn anr_surface_window(hwnd: *mut std::ffi::c_void, width: i32, height: i32, out: *mut *mut Surface) -> i32;
+    #[cfg(target_os = "linux")]
+    pub fn anr_surface_wayland(
+        display: *mut std::ffi::c_void,
+        surface: *mut std::ffi::c_void,
+        width: i32,
+        height: i32,
+        out: *mut *mut Surface,
+    ) -> i32;
     pub fn anr_surface_offscreen(width: i32, height: i32, out: *mut *mut Surface) -> i32;
     pub fn anr_surface_resize(surface: *mut Surface, width: i32, height: i32) -> i32;
     pub fn anr_surface_read(surface: *mut Surface, out: *mut u8, size: usize) -> i32;

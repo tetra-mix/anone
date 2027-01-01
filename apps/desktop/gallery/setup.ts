@@ -11,6 +11,8 @@ const answers: Record<string, unknown> = {
   gift,
   update_state: update,
   mascot_size: 1,
+  extension: 'missing',
+  install_extension: 'waits',
   draft: '',
   indoors: [{ mascotId: state.me.mascotId, place: 'own', name: state.me.mascotName, look: null, says: null }],
   is_sharing_explained: true,
