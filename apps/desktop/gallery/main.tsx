@@ -1,7 +1,6 @@
 import './setup.ts'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Call, Code, Introduce, Make } from '../src/Birth.tsx'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryPage } from '../src/DiaryView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
@@ -9,6 +8,8 @@ import { History } from '../src/HistoryView.tsx'
 import { FriendCard, House, Invites, MayShare, Rejected, RelayOnly, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Manners } from '../src/Manners.tsx'
+import type { Scene } from '../src/setup/director.ts'
+import { Setup } from '../src/setup/SetupView.tsx'
 import { Button, Card, Field, Name, Page, Problem } from '../src/ui.tsx'
 import { Watch } from '../src/WatchView.tsx'
 import drawings from './made/desktop.json'
@@ -21,6 +22,19 @@ import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
 type Wall = keyof typeof WALLS
+
+const STEPS: Record<string, { scene: Scene; part?: number }> = {
+  はじまり: { scene: 'greet' },
+  '見た目を1つずつ選ぶ（色）': { scene: 'part', part: 0 },
+  '見た目を1つずつ選ぶ（絵）': { scene: 'part', part: 1 },
+  'これでいい？': { scene: 'ok' },
+  はじめまして: { scene: 'hello' },
+  紹介: { scene: 'about' },
+  名前をつける: { scene: 'name' },
+  あなたの名前: { scene: 'person' },
+  言語モデル: { scene: 'model' },
+  デスクトップへ: { scene: 'yours' },
+}
 
 const SECTIONS = {
   colors: '色',
@@ -65,19 +79,12 @@ function Gallery() {
       </Section>
 
       <Section id="birth">
-        <Grid wide>
-          <Window title="招待コードを入れる" height={360}>
-            <Code />
-          </Window>
-          <Window title="見た目をつくる" height={640}>
-            <Make wardrobe={wardrobe as Wardrobe} look={null} done={() => {}} />
-          </Window>
-          <Window title="名前を呼ぶ" height={360}>
-            <Call back={() => {}} />
-          </Window>
-          <Window title="名乗る" height={360}>
-            <Introduce newborn={newborn} />
-          </Window>
+        <Grid one>
+          {Object.entries(STEPS).map(([title, start]) => (
+            <Window key={title} title={title} height={650} width={900}>
+              <Setup snapshot={{ newborn, unreadable: false }} wardrobe={wardrobe as Wardrobe} start={start} />
+            </Window>
+          ))}
         </Grid>
       </Section>
 
@@ -255,8 +262,8 @@ const Section = ({ id, aside, children }: { id: keyof typeof SECTIONS; aside?: R
   </section>
 )
 
-const Grid = ({ wide, children }: { wide?: boolean; children: React.ReactNode }) => (
-  <div className={`grid items-start gap-6 ${wide ? 'lg:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>{children}</div>
+const Grid = ({ wide, one, children }: { wide?: boolean; one?: boolean; children: React.ReactNode }) => (
+  <div className={`grid items-start gap-6 ${one ? '' : wide ? 'lg:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>{children}</div>
 )
 
 const Part = ({ title, children }: { title: string; children: React.ReactNode }) => (
@@ -266,9 +273,9 @@ const Part = ({ title, children }: { title: string; children: React.ReactNode })
   </div>
 )
 
-const Window = ({ title, height, children }: { title: string; height: number; children: React.ReactNode }) => (
+const Window = ({ title, height, width, children }: { title: string; height: number; width?: number; children: React.ReactNode }) => (
   <Part title={title}>
-    <div className="overflow-hidden rounded-xl shadow-[0_0_0_1px_#0003,0_6px_20px_#0002]" style={{ height }}>
+    <div className="overflow-hidden rounded-xl shadow-[0_0_0_1px_#0003,0_6px_20px_#0002]" style={{ height, width }}>
       {children}
     </div>
   </Part>

@@ -1,8 +1,7 @@
 import type { Friend, ReceiveMode, State, Visit } from '@anone/contracts'
 import { useEffect, useState } from 'react'
-import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
-import { type Offer, type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
+import { type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
 import { Manners } from './Manners.tsx'
 import { Button, Card, Field, Guests, Heading, Link, Name, Page, Problem, Row, Rows, Tabs, Toggle, whoAnswers } from './ui.tsx'
 import { WatchView } from './WatchView.tsx'
@@ -12,7 +11,8 @@ export function HomeView() {
   if (!snapshot) return <Page>{null}</Page>
   if (snapshot.outdated) return <Page title="アプリを更新してください">{null}</Page>
   if (snapshot.rejected) return <Rejected />
-  if (!snapshot.signedIn) return <Birth newborn={snapshot.newborn} unreadable={snapshot.unreadable} />
+  // Nobody lives here any more. Another window is for that.
+  if (!snapshot.signedIn) return <Page>{null}</Page>
   if (!snapshot.state) return <Page title={snapshot.online ? '開いています…' : 'つながるのを待っています…'}>{null}</Page>
   return <House snapshot={snapshot} state={snapshot.state} />
 }
@@ -73,7 +73,8 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
             </Button>
             {wardrobe && <Button onClick={() => setDressing(true)}>着せ替える</Button>}
           </div>
-          {asks && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
+          {/* There is nobody to tell before. */}
+          {asks && state.friends.length > 0 && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
           {state.friends.length > 0 && <Comings state={state} />}
         </>
       )}
@@ -83,7 +84,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
             <FriendCard key={friend.userId} friend={friend} state={state} />
           ))}
           {/* A code that was used is of no use any more. */}
-          <Invites key={state.friends.length} first={!state.friends.length} />
+          <Invites key={state.friends.length} first={!state.friends.length} alone={snapshot.alone} />
           {/* Also before the first friend, so that one knows of it before connecting. */}
           {snapshot.ownHead && <RelayOnly on={snapshot.relayOnly} />}
         </>
@@ -138,14 +139,6 @@ function whereIs(snapshot: Snapshot, { me, visits }: State) {
   if (snapshot.here.includes(me.mascotId)) return 'デスクトップにいます'
   return visits.some((v) => v.mascotId === me.mascotId && v.state !== 'closed') ? 'おでかけ中です' : null
 }
-
-const FAILED = {
-  DISK: 'PCに保存できませんでした。空き容量を確かめてください',
-  OFFLINE: '途中で切れました。続きからインストールできます',
-  GONE: 'いまはインストールできません',
-}
-
-const mb = (bytes: number) => `${Math.round(bytes / 1e6)}MB`
 
 /** What finds the words. Without one of them, they are taken from a list. */
 export function Offers({ offers }: { offers: Offer[] }) {
@@ -412,7 +405,7 @@ function Words({ label, hint, saved, save, canTakeBack }: WordsProps) {
   )
 }
 
-export function Invites({ first }: { first: boolean }) {
+export function Invites({ first, alone }: { first: boolean; alone?: boolean }) {
   const [code, setCode] = useState<string | null>(null)
   const [mine, setMine] = useState<{ code: string; expiresAt: number } | null>(null)
   const make = useAction()
@@ -427,13 +420,14 @@ export function Invites({ first }: { first: boolean }) {
         </Card>
       ) : null}
       <div className="flex flex-wrap justify-center gap-2.5">
-        {!given && (
+        {/* Only those whom the server knows can invite someone, and it is a friend who lets them in. */}
+        {!given && !alone && (
           <Button primary big disabled={make.busy} onClick={() => make.run(async () => setMine(await host.createInvite()))}>
             友達を招待する
           </Button>
         )}
         {code === null && (
-          <Button big onClick={() => setCode('')}>
+          <Button primary={alone} big onClick={() => setCode('')}>
             招待コードを入力
           </Button>
         )}
@@ -443,7 +437,7 @@ export function Invites({ first }: { first: boolean }) {
         <form
           onSubmit={async (e) => {
             e.preventDefault()
-            if (await redeem.run(() => host.redeemInvite(code.trim()))) setCode(null)
+            if (await redeem.run(() => (alone ? host.join(code) : host.redeemInvite(code.trim())))) setCode(null)
           }}
         >
           <Card>

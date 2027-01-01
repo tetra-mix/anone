@@ -12,7 +12,11 @@ const answers: Record<string, unknown> = {
   asks_to_share: false,
   create_invite: { code: 'anone-himitsu-no-code', expiresAt: Date.now() + 86_400_000 },
 }
-mockIPC((command) => answers[command] ?? null, { shouldMockEvents: true })
+mockIPC((command) => {
+  // There is no Ambit either, and the face on the icon stands in.
+  if (command === 'perform') throw 'UNAVAILABLE'
+  return answers[command] ?? null
+}, { shouldMockEvents: true })
 
 // What is said only once is said each time the page is opened. A page in a frame may also have no storage at all.
 const kept = new Map<string, string>()
