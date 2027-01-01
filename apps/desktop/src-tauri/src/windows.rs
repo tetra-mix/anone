@@ -254,8 +254,8 @@ pub fn open_diary(app: &AppHandle) -> tauri::Result<()> {
     }
     WebviewWindowBuilder::new(app, "diary", WebviewUrl::default())
         .title("日記")
-        .inner_size(460.0, 640.0)
-        .min_inner_size(340.0, 360.0)
+        .inner_size(920.0, 660.0)
+        .min_inner_size(900.0, 640.0)
         .center()
         .build()?
         .set_focus()

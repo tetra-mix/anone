@@ -155,10 +155,10 @@ async fn open_diary(handle: AppHandle) -> Answer {
 
 // What has to do with the diary is async as well: it waits for the disk, which the main thread must not.
 
-/// The latest `most`. None: nobody lives here yet.
+/// None: nobody lives here yet.
 #[tauri::command]
-async fn read_diary(handle: AppHandle, most: usize) -> Answer<Option<Diary>> {
-    diary::with(&handle, |store| diary::read(store, most)).map_err(|error| diary::code(&error))
+async fn read_diary(handle: AppHandle) -> Answer<Option<Diary>> {
+    diary::with(&handle, |store| diary::read(store)).map_err(|error| diary::code(&error))
 }
 
 fn write(handle: &AppHandle, action: impl FnOnce(&mut Store) -> Result<(), anone_mind::Error>) -> Answer {
