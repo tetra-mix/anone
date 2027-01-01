@@ -4,6 +4,7 @@ use tokio::sync::mpsc;
 const ROOM: usize = 32;
 
 /// Carries texts to the other PC and back, in order and without losing any. When `heard` ends, the line is dead. To drop it hangs up.
+/// After `said` alone is dropped, `heard` ends as soon as the last words are there, or cannot get there.
 pub struct Link {
     pub said: mpsc::Sender<String>,
     pub heard: mpsc::Receiver<String>,

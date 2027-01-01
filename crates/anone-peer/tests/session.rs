@@ -227,6 +227,30 @@ async fn they_talk_until_one_says_goodbye() {
     assert_eq!((head.await.unwrap(), body.await.unwrap()), (Over::Left(Why::HadEnough), Over::Left(Why::HadEnough)));
 }
 
+/// The server must not hear of the end before the other PC does.
+#[tokio::test(start_paused = true)]
+async fn a_goodbye_is_only_said_when_it_has_arrived() {
+    let (here, mut there) = Link::pair();
+    let (ask, asks) = mpsc::channel(1);
+    let (news, mut all_news) = mpsc::channel(1);
+    let head = tokio::spawn(keep(here, call(Side::Head), asks, news));
+    let (mut body, hello) = Session::new(call(Side::Body));
+    let ready = body.ready();
+    for text in [hello, ready] {
+        there.said.send(text).await.unwrap();
+    }
+    assert_eq!(all_news.recv().await, Some(News::Up));
+
+    let (reply, mut answer) = oneshot::channel();
+    ask.send((Tell::Leave(Why::HadEnough), reply)).await.unwrap();
+    while there.heard.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(answer.try_recv().is_err());
+    drop(there);
+    answer.await.unwrap().unwrap();
+    assert_eq!(head.await.unwrap(), Over::Left(Why::HadEnough));
+}
+
 #[tokio::test(start_paused = true)]
 async fn nobody_waits_for_ever_for_the_other_one() {
     let (here, _there) = Link::pair();
