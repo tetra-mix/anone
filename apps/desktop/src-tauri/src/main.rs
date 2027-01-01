@@ -2,6 +2,7 @@
 
 mod commands;
 mod credentials;
+mod diary;
 mod log;
 mod menu;
 mod newborn;
@@ -47,6 +48,7 @@ pub struct App {
 }
 
 struct Session {
+    mascot: Uuid,
     engine: Arc<Engine>,
     saved: bool,
 }
@@ -66,6 +68,11 @@ pub struct Snapshot {
 impl App {
     pub fn engine(&self) -> Option<Arc<Engine>> {
         self.session.lock().unwrap().as_ref().map(|s| s.engine.clone())
+    }
+
+    /// The one that lives here.
+    pub fn mascot(&self) -> Option<Uuid> {
+        self.session.lock().unwrap().as_ref().map(|s| s.mascot)
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -123,7 +130,7 @@ impl App {
         let api = Api::new(&self.server, &account.token);
         let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
-        *self.session.lock().unwrap() = Some(Session { engine, saved });
+        *self.session.lock().unwrap() = Some(Session { mascot: account.mascot_id, engine, saved });
 
         let handle = handle.clone();
         tauri::async_runtime::spawn(async move {
@@ -144,6 +151,7 @@ impl App {
         self.drafts.lock().unwrap().clear();
         menu::update(handle, &View::default());
         let _ = handle.emit("snapshot", self.snapshot());
+        diary::changed(handle);
     }
 
     async fn leave(&self) {
@@ -178,6 +186,7 @@ fn main() {
     tauri::Builder::default()
         .manage(app)
         .manage(stage::Shared::default())
+        .manage(diary::Memory::default())
         .invoke_handler(commands::handler())
         .setup(|app| {
             // No icon in the Dock: the mascot is the app.
@@ -193,6 +202,7 @@ fn main() {
             menu::create(&handle)?;
             stage::create(&handle)?;
             menu::check_roams(&handle);
+            diary::start(&handle);
             tauri::async_runtime::spawn(async move { handle.state::<App>().open(&handle).await });
             Ok(())
         })

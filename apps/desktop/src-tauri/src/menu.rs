@@ -11,6 +11,7 @@ use tauri::{
 use crate::{App, commands, log, quit, stage, windows};
 
 const HOME: &str = "家を開く";
+const DIARY: &str = "日記を読む";
 const NOBODY: &str = "いまは留守";
 const NO_GUEST: &str = "お客さんはいない";
 const CALL: &str = "そろそろ帰っておいで";
@@ -38,6 +39,7 @@ struct Items {
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let home = MenuItem::with_id(app, "home", HOME, true, None::<&str>)?;
+    let diary = MenuItem::with_id(app, "diary", DIARY, true, None::<&str>)?;
     // The mascots take clicks, but no keys and no screen reader. This does.
     let talk_to_own = MenuItem::with_id(app, "talk_to_own", NOBODY, false, None::<&str>)?;
     let talk_to_guest = MenuItem::with_id(app, "talk_to_guest", NO_GUEST, false, None::<&str>)?;
@@ -55,12 +57,27 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let line = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&home, &talk_to_own, &talk_to_guest, &call, &dismiss, &rest, &how_often, &put_away, &line, &quit_item],
+        &[
+            &home,
+            &diary,
+            &talk_to_own,
+            &talk_to_guest,
+            &call,
+            &dismiss,
+            &rest,
+            &how_often,
+            &put_away,
+            &line,
+            &quit_item,
+        ],
     )?;
 
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "home" => {
             let _ = windows::open_home(app);
+        }
+        "diary" => {
+            let _ = windows::open_diary(app);
         }
         "talk_to_own" => talk(app, Place::Own),
         "talk_to_guest" => talk(app, Place::Guest),
@@ -132,8 +149,9 @@ pub fn show(app: &AppHandle) {
     for item in &roams {
         let _ = how_often.append(item);
     }
-    let entries: [&dyn IsMenuItem; 8] = [
+    let entries: [&dyn IsMenuItem; 9] = [
         &item("home", HOME, true),
+        &item("diary", DIARY, true),
         &item("call", CALL, items.call.is_enabled().unwrap_or(false)),
         &item("dismiss", DISMISS, items.dismiss.is_enabled().unwrap_or(false)),
         &muda::CheckMenuItem::with_id("rest", REST, items.rest.is_enabled().unwrap_or(false), rests_now(app), None),
