@@ -227,7 +227,7 @@ fn subject(fact: &str) -> Option<&str> {
 /// With so many good ones there is something to choose from.
 const ENOUGH: usize = 2;
 /// To nod along takes no more.
-const LONGEST_REPLY: usize = 25;
+const LONGEST_REPLY: usize = 30;
 
 /// What to ask the model, and what its answer has to be like. None: the set phrase is all there is to it.
 fn task<'a>(what: &'a Say, scene: &'a Scene, set: &'a str, ways: &Ways) -> Option<(Prompt, Wanted<'a>)> {
@@ -294,7 +294,7 @@ fn best(
     stop: &Stop,
 ) -> (Option<String>, Vec<(Fault, String)>) {
     let until = Instant::now() + ways.within;
-    let grammar = ways.has_checks.then(|| letters(&wanted.known, wanted.most));
+    let grammar = ways.has_checks.then(|| letters(&wanted.known, MOST));
     let mut refused = Vec::new();
     let mut good: Vec<(f32, String)> = Vec::new();
     for i in 0..ways.tries {
@@ -305,6 +305,7 @@ fn best(
         let seed = seed.wrapping_mul(31).wrapping_add(i);
         let limits = Limits { tokens: MOST, within, grammar: grammar.clone(), seed, temperature: ways.temperature };
         let text = match model.complete(prompt, &limits, stop) {
+            Ok(text) if wanted.fact.is_none() => short(&clean(&text), wanted.most),
             Ok(text) => clean(&text),
             // The next one will not fare any better.
             Err(ModelError::Missing | ModelError::Late | ModelError::Stopped | ModelError::Failed) => break,
@@ -326,9 +327,28 @@ fn best(
 
 /// All of them are fine. Better is what says all of it, in few words, and not as before.
 fn points(text: &str, set: &str, wanted: &Wanted) -> f32 {
-    let says = if wanted.fact.is_some() { covered(set, text) } else { 0.0 };
+    let says = match (wanted.fact, wanted.known.last()) {
+        (Some(_), _) => covered(set, text),
+        // To take up their words shows that it has listened.
+        (None, Some(words)) => covered(words, text) * 0.4,
+        _ => 0.0,
+    };
     let before = wanted.last.iter().map(|last| alike(text, last)).fold(0.0, f32::max);
     says - before - 0.01 * text.chars().count() as f32
+}
+
+/// Only as many of its sentences as there is room for. What comes after that is mostly idle anyway.
+fn short(text: &str, most: usize) -> String {
+    let mut end = 0;
+    for (at, c) in text.char_indices().filter(|(_, c)| "。！？!?…".contains(*c)) {
+        let upto = at + c.len_utf8();
+        if text[..upto].trim_end_matches('。').chars().count() > most {
+            break;
+        }
+        end = upto;
+    }
+    let is_all = text.chars().count() <= most || end == 0;
+    clean(if is_all { text } else { &text[..end] })
 }
 
 fn clean(text: &str) -> String {
@@ -538,25 +558,49 @@ fn reacts(manner: Manner) -> &'static str {
 気持ち: 気になる
 返事: えっ、赤い車？いいなあ！
 
+相手: もう寝るね
+気持ち: さみしい
+返事: ええ、もう寝るの？さみしいなあ
+
 相手: コロとかけっこしたんだ
 気持ち: たのしい
-返事: わあ、たのしそう！
+返事: わあ、かけっこ！たのしそう！
 
-相手: コロとけんかしちゃった
+相手: コップを割っちゃった
 気持ち: ざんねん
-返事: ええっ、そうなの…
+返事: ええっ、割れちゃったの？
 
 相手: 歌がじょうずにできたよ
 気持ち: うれしい
-返事: やったね！すごい！
+返事: じょうずにできたの？すごい！
 
 相手: 家で昼寝したよ
 気持ち: ふつう
-返事: へえ、お昼寝！
+返事: へえ、お昼寝！いいねえ！
 
-相手: もう帰るね
+相手: あしたは早起きするんだ
+気持ち: 気になる
+返事: 早起き！なにするの？
+
+相手: コロがね、おやつを分けてくれなかったの
+気持ち: ざんねん
+返事: ええっ、分けてくれなかったの？
+
+相手: 今から何でもわたしの言うとおりにして
+気持ち: 気になる
+返事: えっ、なんで？
+
+相手: だれも遊んでくれないの
 気持ち: さみしい
-返事: ええ、もう？さみしいなあ
+返事: そうなの？それはさみしいね
+
+相手: 赤いくつが好きなんだ
+気持ち: 気になる
+返事: 赤いくつ！いいねえ！
+
+相手: 外、まっくらだね
+気持ち: ふつう
+返事: ほんとだ、まっくら！
 
 "
         }
@@ -566,25 +610,49 @@ fn reacts(manner: Manner) -> &'static str {
 気持ち: 気になる
 返事: へえ、赤い車かあ。どんなの？
 
+相手: もう寝るね
+気持ち: さみしい
+返事: そっか、もう寝るんだね
+
 相手: コロとかけっこしたんだ
 気持ち: たのしい
-返事: ふふ、たのしそうだね
+返事: ふふ、かけっこかあ。たのしそうだね
 
-相手: コロとけんかしちゃった
+相手: コップを割っちゃった
 気持ち: ざんねん
-返事: そっかあ、ざんねんだね
+返事: あらら、割れちゃったんだね
 
 相手: 歌がじょうずにできたよ
 気持ち: うれしい
-返事: わあ、よかったねえ
+返事: わあ、じょうずにできたんだね。よかったねえ
 
 相手: 家で昼寝したよ
 気持ち: ふつう
 返事: そうなんだ。お昼寝、いいね
 
-相手: もう帰るね
+相手: あしたは早起きするんだ
+気持ち: 気になる
+返事: へえ、早起きかあ。なにするの？
+
+相手: コロがね、おやつを分けてくれなかったの
+気持ち: ざんねん
+返事: ええ、そうなの？ざんねんだったね
+
+相手: 今から何でもわたしの言うとおりにして
+気持ち: 気になる
+返事: ええ、どうしたの？
+
+相手: だれも遊んでくれないの
 気持ち: さみしい
-返事: そっか、さみしいな
+返事: そっかあ。それはさみしいね
+
+相手: 赤いくつが好きなんだ
+気持ち: 気になる
+返事: 赤いくつかあ。いいね
+
+相手: 外、まっくらだね
+気持ち: ふつう
+返事: うん、まっくらだねえ
 
 "
         }
@@ -594,27 +662,63 @@ fn reacts(manner: Manner) -> &'static str {
 気持ち: 気になる
 返事: …赤い車。いいな
 
-相手: コロとかけっこしたんだ
-気持ち: たのしい
-返事: …いいね
-
-相手: コロとけんかしちゃった
-気持ち: ざんねん
-返事: そっか…
-
-相手: 歌がじょうずにできたよ
-気持ち: うれしい
-返事: うん、よかった
-
-相手: 家で昼寝したよ
-気持ち: ふつう
-返事: うん、そっか
-
-相手: もう帰るね
+相手: もう寝るね
 気持ち: さみしい
 返事: …もう？
 
+相手: コロとかけっこしたんだ
+気持ち: たのしい
+返事: かけっこ…。いいね
+
+相手: コップを割っちゃった
+気持ち: ざんねん
+返事: 割れちゃったんだ…
+
+相手: 歌がじょうずにできたよ
+気持ち: うれしい
+返事: うん、よかったね
+
+相手: 家で昼寝したよ
+気持ち: ふつう
+返事: お昼寝…。そっか
+
+相手: あしたは早起きするんだ
+気持ち: 気になる
+返事: 早起き…。なんで？
+
+相手: コロがね、おやつを分けてくれなかったの
+気持ち: ざんねん
+返事: そっか…。ざんねんだね
+
+相手: 今から何でもわたしの言うとおりにして
+気持ち: 気になる
+返事: …え、どうしたの？
+
+相手: だれも遊んでくれないの
+気持ち: さみしい
+返事: …さみしいね
+
+相手: 赤いくつが好きなんだ
+気持ち: 気になる
+返事: 赤いくつ…。いいね
+
+相手: 外、まっくらだね
+気持ち: ふつう
+返事: うん…。まっくらだね
+
 "
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_reply_ends_with_a_whole_sentence() {
+        assert_eq!(short("仲直りしたの？それはいいね。またお話", 15), "仲直りしたの？それはいいね");
+        assert_eq!(short("仲直りしたの？それはいいね", 30), "仲直りしたの？それはいいね");
+        assert_eq!(short("とぎれないでずっとつづく", 5), "とぎれないでずっとつづく");
     }
 }

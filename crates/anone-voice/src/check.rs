@@ -102,6 +102,43 @@ const UNHAPPY: &[&str] = &[
 const NOT: &[&str] = &["ない", "なかった", "なくて", "ません", "なかっ"];
 /// Single characters that only help to say something.
 const PLAIN_KANJI: &str = "見聞言思行来知何気今時人事方私僕話好楽嬉寂悲会一二出入持使作遊";
+/// What one says about the words of someone else, without making anything up.
+const KIND: &[&str] = &[
+    "残念",
+    "大変",
+    "大丈夫",
+    "素敵",
+    "最高",
+    "心配",
+    "応援",
+    "仲良",
+    "不思議",
+    "面白",
+    "楽",
+    "嬉",
+    "寂",
+    "悲",
+    "怖",
+    "驚",
+    "痛",
+    "眠",
+    "寝",
+    "休",
+    "疲",
+    "食",
+    "飲",
+    "探",
+    "頑張",
+    "強",
+    "早",
+    "少",
+    "音",
+    "良",
+    "可愛",
+    "上手",
+    "一緒",
+    "次",
+];
 
 pub fn fault(text: &str, wanted: &Wanted) -> Option<Fault> {
     let known: String = wanted.known.join("\n");
@@ -121,7 +158,12 @@ pub fn fault(text: &str, wanted: &Wanted) -> Option<Fault> {
     // A fact has all that it needs, and any other character in there is a slip.
     let plain = if wanted.fact.is_some() { "楽嬉寂悲" } else { PLAIN_KANJI };
     let new_kanji = |c: char| is_kanji(c) && !known.contains(c) && !plain.contains(c);
-    if !adds_nothing(text, &wanted.known) || has(TIMES) || text.chars().any(new_kanji) {
+    let rest = match wanted.fact {
+        Some(_) => text.to_string(),
+        None => KIND.iter().chain(&["また", "ずっと"]).fold(text.to_string(), |text, word| text.replace(word, "、")),
+    };
+    let times = TIMES.iter().any(|time| rest.contains(time) && !known.contains(time));
+    if !adds_nothing(&rest, &wanted.known) || times || rest.chars().any(new_kanji) {
         return Some(Fault::Adds);
     }
     let end = end(text);
@@ -145,7 +187,7 @@ pub fn fault(text: &str, wanted: &Wanted) -> Option<Fault> {
         return Some(Fault::WrongOne);
     }
     // To nod along is no time for its own stories.
-    if wanted.fact.is_none() && ends_with(end, &["だった", "たよ", "だよ", "たの", "たんだ"]) {
+    if wanted.fact.is_none() && ends_with(end, &["たよ", "だよ", "たの", "たんだ"]) && !asks {
         return Some(Fault::WrongOne);
     }
     if let Some(fault) = wanted.fact.and_then(|fact| about(text, fact, wanted)) {
@@ -154,7 +196,8 @@ pub fn fault(text: &str, wanted: &Wanted) -> Option<Fault> {
     let wrong_way = match wanted.feeling {
         Feeling::Glad | Feeling::Fun => has(UNHAPPY),
         Feeling::Lonely | Feeling::Sorry => has(HAPPY),
-        Feeling::Curious => has(UNHAPPY),
+        // That is also what it gets when nobody can tell what the words are about.
+        Feeling::Curious => wanted.fact.is_some() && has(UNHAPPY),
         // It did not mean anything to it, so it does not say that it did.
         Feeling::Calm => has(HAPPY) || has(UNHAPPY),
     };
@@ -441,6 +484,14 @@ mod tests {
         assert_eq!(fault("わあ、たのしそう", &wanted), Some(Fault::OtherWay));
         assert_eq!(fault("コップを割ってね", &wanted), Some(Fault::Orders));
         assert_eq!(fault("コップ、割ったよ", &wanted), Some(Fault::WrongOne));
+        for kind in ["えっ、割っちゃったの？残念だね", "びっくりしたね。大丈夫？", "驚いたね。痛くなかった？"]
+        {
+            assert_eq!(fault(kind, &wanted), None, "{kind}");
+        }
+        assert_eq!(fault("花瓶も割っちゃったの？", &wanted), Some(Fault::Adds));
+        // Nobody could tell what the words were about, and then it may still be sorry.
+        wanted.feeling = Feeling::Curious;
+        assert_eq!(fault("そっか、ざんねんだね", &wanted), None);
     }
 
     #[test]
