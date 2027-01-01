@@ -1,8 +1,8 @@
 //! Two mascots with heads of their own, a real server and a real connection. Nobody tells them what to do. `pnpm test:e2e` runs this.
 
 use anone_core::{Api, Engine, Place, Says, Scene, Stage, types::*};
-use anone_head::{Head, Home, Pace};
-use anone_mind::{Error, Event, Feeling, HOLD_MS, Kind, Source, Store, Who, model::NoModel};
+use anone_head::{Head, Home, Looked, Pace};
+use anone_mind::{Error, Event, Feeling, GoalKind, HOLD_MS, Kind, Source, Store, Who, model::NoModel};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -20,6 +20,8 @@ struct Pc {
     scene: Arc<Mutex<Scene>>,
     /// All that could be read there, and who said it.
     lines: Arc<Mutex<Vec<(Uuid, String)>>>,
+    /// How many windows there are to look at, and how often it has set out to one.
+    windows: Arc<Mutex<(u32, u32)>>,
 }
 
 impl Stage for Pc {
@@ -40,6 +42,16 @@ impl Home for Pc {
 
     fn errand(&self, _: Option<Errand>) {}
 
+    fn can_observe(&self) -> bool {
+        self.windows.lock().unwrap().0 > 0
+    }
+
+    fn observe(&self) -> bool {
+        let mut windows = self.windows.lock().unwrap();
+        *windows = (windows.0 - 1, windows.1 + 1);
+        true
+    }
+
     fn hour(&self) -> u8 {
         14
     }
@@ -51,7 +63,12 @@ impl Pc {
     fn new() -> Self {
         let mut store = Store::in_memory().unwrap();
         store.set_shares(true).unwrap();
-        Self { store: Arc::new(Mutex::new(store)), scene: Arc::default(), lines: Arc::default() }
+        Self {
+            store: Arc::new(Mutex::new(store)),
+            scene: Arc::default(),
+            lines: Arc::default(),
+            windows: Arc::default(),
+        }
     }
 
     fn start(&self, me: &Account, thinks: Duration) -> (Arc<Engine>, Head) {
@@ -178,4 +195,25 @@ async fn it_goes_to_tell_a_friend_what_it_has_seen() {
         let others = store.atoms(anone_mind::Listener::Friend(Uuid::from_u128(9)), &[entry.id]).unwrap();
         assert!(others.is_empty(), "it passes on what it has heard");
     }
+}
+
+/// It looks at one window at a time. What a guest or so has interrupted is the same goal when it gets to it again.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a server, see scripts/e2e.mjs"]
+async fn it_takes_up_a_look_that_was_interrupted() {
+    let (aki, _) = friends().await;
+    let here = Pc::new();
+    here.windows.lock().unwrap().0 = 2;
+    let (_engine, head) = here.start(&aki, Duration::from_millis(100));
+    let goals = || here.store.lock().unwrap().goals(0).unwrap();
+    here.until("curious", |pc| pc.windows.lock().unwrap().1 == 1).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(here.windows.lock().unwrap().1, 1, "it is still at the first one");
+    let first = goals();
+    assert_eq!((first.len(), first[0].1.kind), (1, GoalKind::Observe));
+    head.observed(Looked::Interrupted);
+    here.until("curious again", |pc| pc.windows.lock().unwrap().1 == 2).await;
+    assert_eq!(goals(), first);
+    head.observed(Looked::Done);
+    here.until("done", |pc| pc.store.lock().unwrap().goals(0).unwrap().iter().all(|goal| goal.0 != first[0].0)).await;
 }

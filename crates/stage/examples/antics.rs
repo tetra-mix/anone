@@ -1,8 +1,8 @@
 //! Opens the window with one mascot, or with two, and has them do what they do on the desktop, one after the other:
-//! `antics [--two] [name]...`. Without names they do all that fits. What there is to climb on, and where the pointer is, is up to whoever looks.
+//! `antics [--two] [name]...`, or `antics --look <window>` to have it look at a window. Without names they do all that fits. What there is to climb on, and where the pointer is, is up to whoever looks.
 
 use anone_core::{Actor, Place, Scene};
-use anone_stage::{Options, Stage, Wishes};
+use anone_stage::{Frame, Look, Options, Stage, Wishes};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -59,6 +59,10 @@ fn main() {
         names.pop_front();
     }
     let scene = scene(has_guest);
+    let frame = Frame { x: 300.0, y: 300.0, width: 400.0, height: 300.0 };
+    let window = names.iter().position(|name| name == "--look").and_then(|at| names.get(at + 1)?.parse().ok());
+    let look = window.map(|window| Look { window, frame });
+    let (mut shown, mut is_over) = (None, false);
     if names.is_empty() {
         names = Stage::antics().map(String::from).collect();
     }
@@ -68,9 +72,22 @@ fn main() {
         *flow = ControlFlow::Wait;
         let now = Instant::now();
         if now >= tick {
-            tick = now + stage.tick(&scene, Wishes::default()).unwrap_or(Duration::from_secs(1));
+            let look = look.filter(|_| now >= start + Duration::from_secs(3) && !is_over);
+            tick = now + stage.tick(&scene, Wishes { look, ..Wishes::default() }).unwrap_or(Duration::from_secs(1));
         }
         stage.moved();
+        if look.is_some() {
+            if stage.shows_look().is_some() && shown.is_none() {
+                println!("{:6.1} it is there", start.elapsed().as_secs_f32());
+                shown = Some(now);
+            }
+            is_over = shown.is_some_and(|at| now >= at + Duration::from_secs(6));
+            if is_over && !stage.is_out() {
+                println!("{:6.1} it is home", start.elapsed().as_secs_f32());
+                *flow = ControlFlow::Exit;
+            }
+            return;
+        }
         if now < next {
             return;
         }

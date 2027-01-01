@@ -16,6 +16,7 @@ mod director;
 #[cfg(any(test, feature = "ambit"))]
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod gesture;
+mod glow;
 mod input;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod ledge;
@@ -37,7 +38,7 @@ mod window;
 pub use anone_behavior::Heard;
 pub use input::{Event, Target};
 pub use overlay::{Words, box_of, drawing};
-pub use stage::{Heed, Options, Stage, Wishes};
+pub use stage::{Heed, Look, Options, Stage, Wishes};
 pub use trip::Roams;
 pub use window::Window;
 
