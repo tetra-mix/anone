@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react'
 import { type Leaf, type Sheet, pagesOf, spreadsOf } from './book.ts'
 import { type Diary, type DiaryLine, host, messageOf, useAction, useHost } from './host.ts'
 import { Button, Field, Name, Problem, useEscape } from './ui.tsx'
-import { StopWatching } from './WatchView.tsx'
 
 const close = () => void host.close()
 
@@ -13,7 +12,7 @@ export function DiaryView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const { diary, error } = useDiary()
   useEscape(close)
-  return <DiaryBook diary={diary} error={error} state={snapshot?.state ?? null} stop={<StopWatching />} />
+  return <DiaryBook diary={diary} error={error} state={snapshot?.state ?? null} />
 }
 
 /** What is in the diary, from now on. It is undefined until it has been read, and null when nobody lives here. */
@@ -51,7 +50,6 @@ interface DiaryBookProps {
   state: State | null
   /** Which pages it is open at. Without that it is closed at first, and opens at the latest ones. */
   openAt?: number
-  stop?: React.ReactNode
 }
 
 /** Between two places in the book. `from` is the older one. */
@@ -64,7 +62,7 @@ interface Turning {
 /** Where the book is while its cover is still closed. */
 const COVER = -1
 
-export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBookProps) {
+export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps) {
   // Null is the latest place, and stays so when more is written.
   const [at, setAt] = useState<number | null>(openAt ?? COVER)
   const [turning, setTurning] = useState<Turning | null>(null)
@@ -139,15 +137,11 @@ export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBoo
           {/* On the other page, so that what it is about can still be read. */}
           {diary && chosen && !turning && (
             <div className={`absolute bottom-5 w-[21.5rem] rounded-xl bg-paper p-4 shadow-[0_2px_16px_#0003] ${chosenSide === 0 ? 'right-7' : 'left-7'}`}>
-              <Chosen key={chosen.id} line={chosen} shares={diary.shares} state={state} />
+              <Chosen key={chosen.id} line={chosen} state={state} />
             </div>
           )}
         </div>
         <Turn label="次のページ" shape="m6 3 5 5-5 5" disabled={now === last || now === COVER} onClick={() => turn(now + 1)} />
-      </div>
-      <div data-panel className="flex min-h-13 items-center gap-6">
-        {diary && <Shares on={diary.shares} />}
-        {stop}
       </div>
     </main>
   )
@@ -232,13 +226,14 @@ function DayName({ day }: { day: number }) {
 
 /** A button cannot go on in the next line, and a sentence has to. */
 function Sentence({ line, chosen, choose }: { line: DiaryLine; chosen: boolean; choose: () => void }) {
-  const look = chosen ? 'bg-gift/60' : 'hover:bg-gift/30'
+  const look =
+    line.share.state === 'blocked' ? (chosen ? 'bg-cross/50' : 'bg-cross/30 hover:bg-cross/40') : chosen ? 'bg-gift/60' : 'hover:bg-gift/30'
   return (
     <span
       role="button"
       tabIndex={0}
       aria-pressed={chosen}
-      className={`cursor-pointer rounded-sm box-decoration-clone py-1 transition-colors ${look} ${line.share.state === 'blocked' ? 'text-ink/60 line-through' : ''}`}
+      className={`cursor-pointer rounded-sm box-decoration-clone py-1 transition-colors ${look}`}
       onClick={choose}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return
@@ -251,35 +246,20 @@ function Sentence({ line, chosen, choose }: { line: DiaryLine; chosen: boolean; 
   )
 }
 
-function Shares({ on }: { on: boolean }) {
-  const { busy, error, run } = useAction()
-  return (
-    <div className="text-center text-sm">
-      <label className="inline-flex min-h-8 items-center gap-2">
-        <input type="checkbox" className="size-4 accent-ink" checked={on} disabled={busy} onChange={(e) => run(() => host.setShares(e.target.checked))} />
-        友達と、その子に話してもいい
-      </label>
-      <p className="text-xs">{on ? '新しいことは、10分待ってから話します。' : ''}文を押すと、直したり消したりできます。</p>
-      <Problem text={error} />
-    </div>
-  )
-}
-
-function shareText({ share, told }: DiaryLine, shares: boolean, names: string) {
+function shareText({ share, told }: DiaryLine, names: string) {
   if (share.state === 'blocked' || share.state === 'never') {
     if (told.length > 0) return `${names}にはもう話しました。これからは話しません`
-    return share.state === 'blocked' ? '話さない' : '友達には話さない'
+    return '友達に話さない'
   }
   const before = told.length > 0 ? `話した・${names}に` : null
-  if (!shares) return before ?? 'いまは話さない'
   if (share.state === 'held') {
     const wait = `まだ話さない（あと${Math.ceil(share.leftMs / 60_000)}分）`
     return before ? `${before}。直した後は、${wait}` : wait
   }
-  return before ?? '話してもいい'
+  return before ?? '友達に話してもいい'
 }
 
-export function Chosen({ line, shares, state }: { line: DiaryLine; shares: boolean; state: State | null }) {
+export function Chosen({ line, state }: { line: DiaryLine; state: State | null }) {
   const [open, setOpen] = useState<'correct' | 'forget' | null>(null)
   const { busy, error, run } = useAction()
   const peer = state?.friends.find((f) => f.mascotId === line.peer)?.mascotName
@@ -292,14 +272,14 @@ export function Chosen({ line, shares, state }: { line: DiaryLine; shares: boole
         {peer && <Name guest>{peer}</Name>}
         <time dateTime={new Date(line.at).toISOString()}>{new Date(line.at).toLocaleTimeString('ja-JP', { hour: 'numeric', minute: '2-digit' })}</time>
         <span aria-live="polite" className="ml-auto font-semibold">
-          {shareText(line, shares, names)}
+          {shareText(line, names)}
         </span>
       </div>
       {open === null && (
         <div className="flex flex-wrap gap-2">
           {line.share.state !== 'never' && (
             <Button disabled={busy} onClick={() => run(() => host.crossOut(line.id, !isCrossed))}>
-              {isCrossed ? '話してもいい' : '話さない'}
+              {isCrossed ? '話してもいい' : '友達に話さない'}
             </Button>
           )}
           <Button onClick={() => setOpen('correct')}>ちがうよ</Button>

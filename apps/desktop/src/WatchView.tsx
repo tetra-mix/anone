@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { OfferRow, Switch, SwitchRow } from './HomeView.tsx'
-import { type Offer, type Watching, host, useAction, useHost } from './host.ts'
-import { Button, Card, Problem, Rows } from './ui.tsx'
+import { type Offer, type Watching, host, useHost } from './host.ts'
+import { Card, Problem, Rows } from './ui.tsx'
 
 /** Which windows the own mascot may look at. It stands by itself, so that it can be shown anywhere. */
 export function WatchView({ name }: { name: string }) {
@@ -17,21 +17,6 @@ export function WatchView({ name }: { name: string }) {
   }, [])
   const watching = read ?? told
   return watching && <Watch name={name} watching={watching} offers={offers ?? []} />
-}
-
-/** For where one reads what it has seen. */
-export function StopWatching() {
-  const watching = useHost<Watching>('watching', host.watching)
-  const { busy, error, run } = useAction()
-  if (!watching?.on) return null
-  return (
-    <div>
-      <Button disabled={busy} onClick={() => run(() => host.setWatching(false))}>
-        画面を見るのをやめる
-      </Button>
-      <Problem text={error} />
-    </div>
-  )
 }
 
 export function Watch({ name, watching, offers }: { name: string; watching: Watching; offers: Offer[] }) {
@@ -106,7 +91,7 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
         <li>見る2秒前に、ウィンドウのふちが光ります。その間に{name}をクリックすると、見るのをやめます。</li>
         <li>読み取った文字や画像は、このPCの中だけで使い、すぐに消します。</li>
         <li>日記に残るのは「旅行のことを見ていたみたいだった」のような一言だけで、いつでも消せます。</li>
-        <li>推測したことは、友達に話しません。タイトルから分かった作品名や曲名は、友達に話すことを許可していれば、話すことがあります。</li>
+        <li>推測したことは、友達に話しません。タイトルから分かった作品名や曲名は、日記で「友達に話さない」を選ばなければ、話すことがあります。</li>
         <li>お金や健康など、人に知られたくない内容だと判断したときは、何も残しません。</li>
         <li>パスワード管理、銀行、メール、チャットのアプリは選べません。友達の子が来ている間も見ません。</li>
       </ul>

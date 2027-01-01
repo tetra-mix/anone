@@ -46,14 +46,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         open_history,
         open_diary,
         read_diary,
-        asks_to_share,
+        is_sharing_explained,
         offers,
         get_offer,
         stop_offer,
         remove_offer,
         manners,
         set_manner,
-        set_shares,
+        has_explained_sharing,
         set_relay_only,
         watching,
         set_watching,
@@ -231,17 +231,16 @@ async fn allow_typed(handle: AppHandle, id: String, allowed: bool) {
     watch::allow_typed(&handle, &id, allowed);
 }
 
-/// Whether nobody has said yet if friends may be told.
+/// Whether the person has read that friends are told of what is in the diary. Nobody who lives here: nothing to explain.
 #[tauri::command]
-async fn asks_to_share(handle: AppHandle) -> Answer<bool> {
-    let asks = diary::with(&handle, |store| store.asks_to_share()).map_err(|error| diary::code(&error))?;
-    Ok(asks.unwrap_or(false))
+async fn is_sharing_explained(handle: AppHandle) -> Answer<bool> {
+    let is_explained = diary::with(&handle, |store| store.is_explained()).map_err(|error| diary::code(&error))?;
+    Ok(is_explained.unwrap_or(true))
 }
 
-/// Whether friends are told of what is in the diary.
 #[tauri::command]
-async fn set_shares(handle: AppHandle, on: bool) -> Answer {
-    write(&handle, |store| store.set_shares(on))
+async fn has_explained_sharing(handle: AppHandle) -> Answer {
+    write(&handle, Store::has_explained)
 }
 
 /// Whether friends are only ever reached by way of a relay, and do not learn the address of this PC.

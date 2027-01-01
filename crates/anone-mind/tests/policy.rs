@@ -25,9 +25,7 @@ fn event(source: Source, fact: &str) -> Event {
 }
 
 fn store() -> Store {
-    let mut store = Store::in_memory().unwrap();
-    store.set_shares(true).unwrap();
-    store
+    Store::in_memory().unwrap()
 }
 
 fn told(store: &mut Store, source: Source, fact: &str) -> EventId {
@@ -59,7 +57,7 @@ fn it_waits_and_then_may_be_told() {
 #[test]
 fn nothing_goes_out_once_it_is_taken_back() {
     type Change = fn(&mut Store, EventId);
-    let changes: [(&str, Change); 7] = [
+    let changes: [(&str, Change); 6] = [
         ("crossed out", |store, id| store.block(id, true).unwrap()),
         ("crossed out and back", |store, id| {
             store.block(id, true).unwrap();
@@ -68,7 +66,6 @@ fn nothing_goes_out_once_it_is_taken_back() {
         ("a secret", |store, id| store.keep(id).unwrap()),
         ("deleted", |store, id| store.forget(id).unwrap()),
         ("corrected", |store, id| store.correct(id, "レンが赤い絵を描いていた").unwrap()),
-        ("all off", |store, _| store.set_shares(false).unwrap()),
         ("a friendship over", |store, _| store.forget_friend(PEER, PERSON).unwrap()),
     ];
     for (what, change) in changes {
@@ -85,25 +82,23 @@ fn nothing_goes_out_once_it_is_taken_back() {
 #[test]
 fn only_what_is_shareable_is_ever_released() {
     type Change = fn(&mut Store, EventId);
-    let changes: [Change; 8] = [
+    let changes: [Change; 6] = [
         |store, id| store.block(id, true).unwrap(),
         |store, id| store.block(id, false).unwrap(),
         |store, id| store.keep(id).unwrap(),
         |store, id| store.correct(id, PICTURE).unwrap(),
-        |store, _| store.set_shares(false).unwrap(),
-        |store, _| store.set_shares(true).unwrap(),
         |store, _| assert!(store.pass(HOLD_MS / 2).unwrap() <= 1),
         |store, id| store.forget(id).unwrap(),
     ];
-    for code in 0..8_usize.pow(4) {
+    for code in 0..6_usize.pow(4) {
         let mut store = store();
         let id = told(&mut store, Source::Seen, PICTURE);
         for place in 0..4 {
-            changes[code / 8_usize.pow(place) % 8](&mut store, id);
+            changes[code / 6_usize.pow(place) % 6](&mut store, id);
             let is_free = store.entry(id).unwrap().is_some_and(|entry| entry.share == Share::Shareable);
             let is_told = store.release(draft(&store, &[id], "青い絵、描いてたよ"), Some(HERE), true);
             let names_it = is_told.is_ok_and(|released| !released.events().is_empty());
-            assert_eq!(names_it, is_free && store.shares().unwrap(), "{code}");
+            assert_eq!(names_it, is_free, "{code}");
         }
     }
 }
@@ -120,6 +115,17 @@ fn a_secret_stays_one() {
     let ill = store.remember(&event(Source::Owner, "レンが病院に行った"), "", None).unwrap();
     store.pass(HOLD_MS).unwrap();
     assert!(store.atoms(Listener::Friend(PERSON), &[id, ill]).unwrap().is_empty());
+}
+
+/// The mark is about friends. At home it still comes up.
+#[test]
+fn what_is_crossed_out_is_for_the_owner_alone() {
+    let mut store = store();
+    let id = told(&mut store, Source::Seen, PICTURE);
+    store.block(id, true).unwrap();
+    store.pass(HOLD_MS).unwrap();
+    assert!(store.atoms(Listener::Friend(PERSON), &[id]).unwrap().is_empty());
+    assert_eq!(store.atoms(Listener::Owner, &[id]).unwrap().len(), 1);
 }
 
 #[test]
@@ -174,7 +180,6 @@ fn it_is_gone_from_the_disk_and_the_rest_is_still_there() {
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join("mind.db");
     let mut store = Store::open(&file).unwrap();
-    store.set_shares(true).unwrap();
     let gone = told(&mut store, Source::Seen, PICTURE);
     let kept = told(&mut store, Source::Seen, "レンが歌を聴いていた");
     store.forget(gone).unwrap();
@@ -183,7 +188,7 @@ fn it_is_gone_from_the_disk_and_the_rest_is_still_there() {
     let has = |text: &str| bytes.windows(text.len()).any(|part| part == text.as_bytes());
     assert!(!has(PICTURE) && has("レンが歌を聴いていた"));
     let store = Store::open(&file).unwrap();
-    assert!(store.entry(kept).unwrap().is_some() && store.shares().unwrap());
+    assert!(store.entry(kept).unwrap().is_some());
     // Windows does not delete a file that is open.
     drop(store);
     std::fs::remove_dir_all(folder).unwrap();

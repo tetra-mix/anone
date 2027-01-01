@@ -5,7 +5,7 @@ import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryBook } from '../src/DiaryView.tsx'
 import { GiftBubble } from '../src/GiftView.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { FriendCard, House, Invites, MayShare, Rejected, RelayOnly, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
+import { FriendCard, House, Invites, Tells, Rejected, RelayOnly, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Manners } from '../src/Manners.tsx'
 import type { Scene } from '../src/setup/director.ts'
@@ -123,12 +123,12 @@ function Gallery() {
           </Part>
           <Part title="前のページ">
             <Spread>
-              <DiaryBook diary={diary} state={state} openAt={0} stop={<Button>画面を見るのをやめる</Button>} />
+              <DiaryBook diary={diary} state={state} openAt={0} />
             </Spread>
           </Part>
           <Part title="まだ何もない">
             <Spread>
-              <DiaryBook diary={{ shares: false, lines: [] }} state={state} openAt={0} />
+              <DiaryBook diary={{ lines: [] }} state={state} openAt={0} />
             </Spread>
           </Part>
           <Part title="開けない">
@@ -172,8 +172,8 @@ function Gallery() {
               <Manners name={state.me.mascotName} />
             </Page>
           </Window>
-          <Window title="はじめての日に聞く" height={200}>
-            <MayShare name={state.me.mascotName} done={() => {}} />
+          <Window title="はじめての友達ができたとき" height={200}>
+            <Tells name={state.me.mascotName} done={() => {}} />
           </Window>
           <Window title="登録が見つからない" height={220}>
             <Rejected />

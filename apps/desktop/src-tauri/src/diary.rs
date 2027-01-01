@@ -25,8 +25,6 @@ pub struct Memory(Mutex<Option<(Uuid, Store)>>);
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Diary {
-    /// Whether friends are told anything at all.
-    shares: bool,
     /// The latest first.
     lines: Vec<Line>,
 }
@@ -118,7 +116,7 @@ pub fn read(store: &Store) -> Result<Diary, Error> {
     for (line, text) in lines.iter_mut().zip(written(&entries)) {
         line.text = text;
     }
-    Ok(Diary { shares: store.shares()?, lines })
+    Ok(Diary { lines })
 }
 
 fn line(store: &Store, places: &HashMap<Uuid, Place>, entry: &Entry) -> Result<Line, Error> {
@@ -258,14 +256,13 @@ mod tests {
     }
 
     #[test]
-    fn the_latest_comes_first_and_nothing_is_told_at_first() {
+    fn the_latest_comes_first() {
         let mut store = Store::in_memory().unwrap();
         for at in 1..=3 {
             store.remember(&event(at, Kind::Played, Source::Did), "ボール、楽しかった", None).unwrap();
         }
         let diary = read(&store).unwrap();
         assert_eq!(diary.lines.iter().map(|line| line.at).collect::<Vec<_>>(), [3, 2, 1]);
-        assert!(!diary.shares);
     }
 
     #[test]

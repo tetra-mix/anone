@@ -192,7 +192,6 @@ pub fn rows(name: &str, is_holdout: bool, only: &str, manner: Manner, ways: &Way
 
 fn atom(fact: &str, who: Who, feeling: Feeling, listener: Listener) -> Atom {
     let mut store = Store::in_memory().expect("it is in memory");
-    store.set_shares(true).expect("it is in memory");
     let event = Event {
         at: 0,
         kind: Kind::Seen,

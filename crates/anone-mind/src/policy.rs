@@ -26,7 +26,7 @@ pub enum Share {
         left_ms: i64,
     },
     Shareable,
-    /// The person does not want it told. They can take that back.
+    /// The person does not want friends to hear of it. They can take that back.
     Blocked,
     /// It is a secret, or nobody's business. Nothing makes that undone.
     Private,
@@ -80,8 +80,6 @@ pub struct Released {
 pub enum Refusal {
     #[error("something was taken back since")]
     Outdated,
-    #[error("the person does not want anything told")]
-    Off,
     #[error("it is not for them")]
     NotForThem,
     #[error("they are not together any more")]
@@ -171,9 +169,6 @@ impl Store {
     /// Those of `events` that this listener may hear of. An event counts as no better than the worst of what it comes from.
     pub fn atoms(&self, listener: Listener, events: &[EventId]) -> Result<Vec<Atom>, Error> {
         let epoch = self.epoch()?;
-        if matches!(listener, Listener::Friend(_)) && !self.shares()? {
-            return Ok(Vec::new());
-        }
         let mut atoms = Vec::new();
         for &event in events {
             if !self.may_hear(listener, event)? {
@@ -191,8 +186,7 @@ impl Store {
         for id in self.with_origins(event)? {
             let Some(entry) = self.entry(id)? else { return Ok(false) };
             let is_fine = match listener {
-                // It does not come up with what the person has crossed out. In the diary it can still be read.
-                Listener::Owner => entry.share != Share::Blocked,
+                Listener::Owner => true,
                 Listener::Friend(_) => entry.share == Share::Shareable && entry.event.source != Source::Heard,
             };
             if !is_fine {
@@ -207,9 +201,6 @@ impl Store {
     pub fn release(&self, draft: Draft, now: Option<Together>, is_friend: bool) -> Result<Released, Refusal> {
         let to = now.filter(|_| is_friend).ok_or(Refusal::Apart)?;
         let unreadable = |_| Refusal::Unreadable;
-        if !self.shares().map_err(unreadable)? {
-            return Err(Refusal::Off);
-        }
         let epoch = self.epoch().map_err(unreadable)?;
         if draft.epoch != epoch {
             return Err(Refusal::Outdated);
@@ -265,19 +256,13 @@ impl Store {
         self.take_back()
     }
 
-    /// Whether anything is told to friends at all. It starts out off, until the person has been told what it means.
-    pub fn set_shares(&mut self, on: bool) -> Result<(), Error> {
-        self.set("shares", u64::from(on))?;
-        self.take_back()
+    /// Whether the person has read that friends are told of what is in the diary.
+    pub fn is_explained(&self) -> Result<bool, Error> {
+        self.has("explained")
     }
 
-    /// Whether the person has still to say which it is to be.
-    pub fn asks_to_share(&self) -> Result<bool, Error> {
-        Ok(!self.has("shares")?)
-    }
-
-    pub fn shares(&self) -> Result<bool, Error> {
-        Ok(self.get("shares")? == 1)
+    pub fn has_explained(&mut self) -> Result<(), Error> {
+        self.set("explained", 1)
     }
 
     pub fn epoch(&self) -> Result<Epoch, Error> {
