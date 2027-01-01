@@ -2,6 +2,7 @@
 
 mod dice;
 mod goals;
+mod public;
 mod recalls;
 mod report;
 mod screens;
@@ -9,19 +10,22 @@ mod stats;
 mod voices;
 
 use anone_voice::{Helper, Line, Manner, Rank, Ways};
-use std::{path::PathBuf, time::Duration};
+use std::{collections::HashMap, path::PathBuf, time::Duration};
 
 const SEED: u64 = 20_270_101;
 /// The rules read no words, so other words alone would be the same cases to them once more.
 const HOLDOUT_SEED: u64 = 20_270_202;
 const RECALLS: usize = 60;
 const GOALS: usize = 20;
+/// Every fifth question of LongMemEval. Each has about 250 things that were said, which takes the model a while.
+const PART: usize = 5;
 
 const USAGE: &str = "anone-eval recall|goals|voices [--holdout] [--model a.gguf] [--out a/directory]
 anone-eval screens --model clip.onnx a/directory
+anone-eval locomo|longmemeval a.json [--model a.gguf] [--out a/directory]
 anone-eval check-judge|judge --model a.gguf [one/scores.jsonl other/scores.jsonl]
   --holdout      only once, when everything is decided
-  --model        needs --features llama
+  --model        needs --features llama. For recall: one that finds what a text means
   --no-examples  for voices: the model is told what to do instead
   --only tell|react  for voices: one of the two
   --manner kansai  for voices: how it talks, as in the settings
@@ -34,6 +38,12 @@ fn main() {
         && flag == anone_voice::FLAG
     {
         anone_voice::serve(model.as_ref());
+    }
+    #[cfg(feature = "llama")]
+    if let [_, flag, model] = &std::env::args().collect::<Vec<_>>()[..]
+        && flag == anone_voice::READER_FLAG
+    {
+        anone_voice::serve_reader(model.as_ref());
     }
     let mut args = std::env::args().skip(1);
     let what = args.next().unwrap_or_default();
@@ -58,12 +68,27 @@ fn main() {
     let name = model.as_ref().and_then(|path| path.file_stem()).map(|name| name.to_string_lossy().into_owned());
     let seed = if is_holdout { HOLDOUT_SEED } else { SEED };
     let (rows, base) = match what.as_str() {
-        "recall" => (recalls::rows(&mut recalls::cases(is_holdout, RECALLS, seed), seed), "M1"),
+        // Without a model, M5 has nothing that M4 does not have.
+        "recall" => {
+            let mut cases = recalls::cases(is_holdout, RECALLS, seed);
+            if let Some(mut reader) = model.as_deref().map(reader) {
+                recalls::read(&mut cases, &mut reader);
+                let (right, wrong, silent) = recalls::sure(is_holdout, seed, &mut reader);
+                println!("sure: {right} of 50 right, {wrong} wrong. Nothing to know: silent for {silent} of 20\n");
+            }
+            (recalls::rows(&mut cases, seed), "M4")
+        }
+        "locomo" | "longmemeval" => {
+            let [file] = &files[..] else { return eprintln!("{USAGE}") };
+            let text = std::fs::read_to_string(file).expect("the file is there");
+            let file = serde_json::from_str(&text).expect("it is JSON");
+            (public::rows(&what, &file, PART, model.as_deref().map(reader), seed), "M4@5")
+        }
         "goals" => (goals::rows(&goals::cases(is_holdout, GOALS, seed), seed), "G0"),
         "voices" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
             let name = name.as_deref().unwrap_or_default();
-            (voices::rows(name, is_holdout, &only, manner, &ways, &mut open(path)), name)
+            (voices::rows(name, is_holdout, &only, manner, &ways, &mut open(writer(path))), name)
         }
         "screens" => {
             let (Some(path), [folder]) = (&model, &files[..]) else { return eprintln!("{USAGE}") };
@@ -72,8 +97,8 @@ fn main() {
         "check-judge" | "judge" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
             return match &files[..] {
-                [] if what == "check-judge" => check_judge(&mut open(path)),
-                [one, other] if what == "judge" => compare_voices(one, other, &mut open(path)),
+                [] if what == "check-judge" => check_judge(&mut open(writer(path))),
+                [one, other] if what == "judge" => compare_voices(one, other, &mut open(writer(path))),
                 _ => eprintln!("{USAGE}"),
             };
         }
@@ -92,8 +117,16 @@ fn main() {
     }
 }
 
-fn open(model: &std::path::Path) -> Line {
-    let helper = Helper::new(model).expect("this program knows where it is");
+fn writer(model: &std::path::Path) -> Helper {
+    Helper::new(model).expect("this program knows where it is")
+}
+
+fn reader(model: &std::path::Path) -> recalls::Reader {
+    let helper = Helper::reader(model).expect("this program knows where it is");
+    recalls::Reader { model: open(helper), known: HashMap::new() }
+}
+
+fn open(helper: Helper) -> Line {
     helper.warm_up();
     let mut waited = 0;
     while !helper.is_ready() {

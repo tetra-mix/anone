@@ -25,3 +25,7 @@ llama = ["dep:llama-cpp-2"]
 [[example]]
 name = "say"
 required-features = ["llama"]
+
+[[example]]
+name = "read"
+required-features = ["llama"]

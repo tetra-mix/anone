@@ -78,8 +78,6 @@ pub struct Shown {
     may_read: bool,
     /// The system lets it take pictures of windows. macOS wants the person to allow that, too.
     may_see: bool,
-    /// What tells what is on them. Without it none are taken.
-    pictures: words::Shown,
     on: bool,
     apps: Vec<Allowed>,
 }
@@ -355,7 +353,6 @@ pub async fn shown(app: &AppHandle) -> Shown {
         possible,
         may_read: may_read(),
         may_see: may_see(),
-        pictures: words::pictures(app),
         on: watch.permits.is_on(),
         apps,
     }

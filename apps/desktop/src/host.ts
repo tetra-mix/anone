@@ -105,7 +105,7 @@ export interface DiaryLine {
   told: string[]
 }
 
-/** A model that the person can get, and that runs on this PC. See words.rs. */
+/** A model that runs on this PC. See words.rs. */
 export interface Offer {
   id: string
   name: string
@@ -115,6 +115,8 @@ export interface Offer {
   termsPage: string
   bytes: number
   needsMb: number
+  /** To find the words, to tell what a text means, or what is on a picture. */
+  job: 'words' | 'meanings' | 'pictures'
   inUse: boolean
   /** The bytes that are here, while it is coming. */
   getting: number | null
@@ -137,8 +139,6 @@ export interface Watching {
   mayRead: boolean
   /** The system lets the app take pictures of windows. */
   maySee: boolean
-  /** What tells what is on them. None are taken without it. */
-  pictures: Offer
   on: boolean
   /** Those that are allowed, and those that have a window open and could be. */
   apps: { id: string; name: string; allowed: boolean }[]

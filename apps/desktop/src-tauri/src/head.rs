@@ -3,7 +3,7 @@
 
 use anone_core::{Engine, Says, types::Errand};
 use anone_head::{Head, Home, Pace};
-use anone_mind::{Error, Store};
+use anone_mind::{Error, Store, model::Model};
 use anone_voice::Manner;
 use chrono::Timelike;
 use std::sync::Arc;
@@ -40,6 +40,10 @@ impl Home for Here {
 
     fn changed(&self) {
         diary::changed(&self.0);
+    }
+
+    fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
+        words::meanings(&self.0)
     }
 
     fn can_observe(&self) -> bool {

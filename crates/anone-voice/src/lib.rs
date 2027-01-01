@@ -8,6 +8,10 @@ mod check;
 mod helper;
 #[cfg(feature = "llama")]
 mod llama;
+#[cfg(any(feature = "llama", test))]
+mod pieces;
+#[cfg(feature = "llama")]
+mod reader;
 mod samples;
 mod say;
 mod serve;
@@ -18,12 +22,15 @@ mod wire;
 pub use check::Fault;
 pub use helper::{Helper, Line, Rank, Timing};
 pub use say::{Answer, Say, Scene, Spoken, Ways, answer, rehearse, say, set_phrase};
-#[cfg(feature = "llama")]
-pub use serve::serve;
 pub use serve::{Engine, serve_with};
-pub use shelf::{FetchError, OFFERS, Offer, PICTURES, Shelf};
+#[cfg(feature = "llama")]
+pub use serve::{serve, serve_reader};
+pub use shelf::{FetchError, OFFERS, Offer, PICTURES, READER, Shelf};
 pub use tone::Manner;
 pub use wire::Ask;
 
 /// What the app is started with to be the process of the model. The file of the model comes after it.
 pub const FLAG: &str = "--voice";
+
+/// The same for the model that finds what a text means, see [`anone_mind::meaning`].
+pub const READER_FLAG: &str = "--reader";

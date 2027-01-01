@@ -51,7 +51,8 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
   useEffect(() => void host.asksToShare().then(setAsks, () => {}), [])
   if (dressing && wardrobe) return <Dressing wardrobe={wardrobe} me={me} done={() => setDressing(false)} />
   const hasTalks = me.remembers !== undefined && !snapshot.ownHead
-  const hasOffers = snapshot.ownHead && offers !== null && offers.length > 0
+  const hasOffers = snapshot.ownHead && offers !== null && offers.some((offer) => offer.job === 'words')
+  const isGetting = Boolean(offers?.some((offer) => offer.getting !== null))
   const tabs: { id: Tab; name: string }[] = [
     { id: 'home', name: 'ホーム' },
     { id: 'friends', name: '友達' },
@@ -104,7 +105,12 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
           )}
           {hasOffers && (
             <Section title="言語モデル">
-              <Offers offers={offers} />
+              <Offers offers={offers.filter((offer) => offer.job === 'words')} isBusy={isGetting} />
+            </Section>
+          )}
+          {hasOffers && (
+            <Section title="思い出の探し方">
+              <Readers offers={offers.filter((offer) => offer.job === 'meanings')} isBusy={isGetting} />
             </Section>
           )}
           {snapshot.ownHead && (
@@ -140,10 +146,9 @@ function whereIs(snapshot: Snapshot, { me, visits }: State) {
   return visits.some((v) => v.mascotId === me.mascotId && v.state !== 'closed') ? 'おでかけ中です' : null
 }
 
-/** What finds the words. Without one of them, they are taken from a list. */
-export function Offers({ offers }: { offers: Offer[] }) {
+/** What finds the words. Without one of them, they are taken from a list. `isBusy`: one of all the models is coming already. */
+export function Offers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
   const used = offers.find((offer) => offer.inUse)
-  const coming = offers.find((offer) => offer.getting !== null)
   return (
     <>
       <p className="px-1 text-sm text-sub">
@@ -152,9 +157,34 @@ export function Offers({ offers }: { offers: Offer[] }) {
           : 'インストールすると、このPCの中で返事を作ります。しなくても、決まった言い方で返事をします。'}
         話したことは、モデルを作った会社にも届きません。
       </p>
+      <OfferRows offers={offers} isBusy={isBusy} />
+    </>
+  )
+}
+
+/** What finds a memory by what it means. Without it, only the same letters count. */
+export function Readers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
+  return (
+    <>
+      <p className="px-1 text-sm text-sub">
+        {offers.some((offer) => offer.inUse)
+          ? '言い方が違っても、意味の近い思い出を見つけます。'
+          : 'いまは、同じ言葉が入った思い出だけを見つけます。インストールすると、言い方が違っても見つけます。'}
+        このモデルは、このPCの中だけで動きます。
+      </p>
+      <OfferRows offers={offers} isBusy={isBusy} />
+    </>
+  )
+}
+
+function OfferRows({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
+  const { busy, error, run } = useAction()
+  const used = offers.find((offer) => offer.inUse)
+  return (
+    <>
       <Rows>
         {offers.map((offer) => (
-          <OfferRow key={offer.id} offer={offer} get={used ? 'こちらに替える' : 'インストール'} primary={!used} waits={Boolean(coming)} />
+          <OfferRow key={offer.id} offer={offer} get={used ? 'こちらに替える' : 'インストール'} primary={!used} waits={isBusy} />
         ))}
       </Rows>
     </>

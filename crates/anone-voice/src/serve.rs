@@ -25,6 +25,12 @@ pub fn serve(file: &std::path::Path) -> ! {
     serve_with(|| crate::llama::Llama::open(file))
 }
 
+/// The same with a model that does not write, but finds what a text means.
+#[cfg(feature = "llama")]
+pub fn serve_reader(file: &std::path::Path) -> ! {
+    serve_with(|| crate::reader::Reader::open(file))
+}
+
 /// The same with any engine. Without one the process is of no use, and ends.
 pub fn serve_with<E: Engine>(open: impl FnOnce() -> Option<E>) -> ! {
     let (asks, asked) = mpsc::channel::<(Ask, Instant)>();

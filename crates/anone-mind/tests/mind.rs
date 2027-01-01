@@ -62,7 +62,10 @@ fn what_was_said_brings_back_the_right_one() {
         event(1, Who::Mascot(PIPI), Some(PIPI), "ピピが、赤が好きと言っていた", &["好きな色", "赤"]),
         event(0, Who::Myself, None, "ひとりで本を読んだ", &["本"]),
     ]);
-    let cue = Cue { now: NOW, peer: Some(POPO), person: Some(REN), words: "好きな色ってなんだっけ".into() };
+    let cue =
+        Cue {
+            now: NOW, peer: Some(POPO), person: Some(REN), words: "好きな色ってなんだっけ".into(), ..Cue::default()
+        };
     for method in [Method::M1, Method::M2, Method::M3, Method::M4] {
         assert!(recall(&store, method, &cue, 1).unwrap()[0].event.fact.contains("青"), "{method:?}");
     }
@@ -77,7 +80,10 @@ fn the_last_word_counts_after_a_sleep() {
     while store.dream(NOW).unwrap() {}
     assert!(!store.dream(NOW).unwrap(), "it does not do the same again");
     assert_eq!(store.notes().unwrap().len(), 1);
-    let cue = Cue { now: NOW, peer: Some(POPO), person: Some(REN), words: "青が好きなんだよね".into() };
+    let cue =
+        Cue {
+            now: NOW, peer: Some(POPO), person: Some(REN), words: "青が好きなんだよね".into(), ..Cue::default()
+        };
     assert!(recall(&store, Method::M3, &cue, 1).unwrap()[0].event.fact.contains("緑"));
 }
 
@@ -216,4 +222,57 @@ fn looks_only_where_it_may() {
     }
     assert!(store.looks().unwrap());
     assert_eq!(store.permits().unwrap(), ["a"]);
+}
+
+/// Meanings as from a model for which there are only two things in the world.
+fn place(x: f32, y: f32) -> Meaning {
+    Meaning::new(&[x, y]).unwrap()
+}
+
+#[test]
+fn what_means_the_same_comes_to_its_mind() {
+    let mut store = remembers(&[
+        event(9, Who::Owner, None, "レンが、ココアが好きだと言っていた", &["好きな食べもの", "ココア"]),
+        event(0, Who::Owner, None, "レンとボールの話をした", &["話したこと", "ボール"]),
+    ]);
+    let unread = store.unread("a", 10).unwrap();
+    let [(ball, latest), (cocoa, first)] = &unread[..] else { panic!("there are two") };
+    assert!(latest.contains("ボール") && first.contains("ココア"));
+    store.has_read(*ball, latest, "a", &place(0.0, 1.0)).unwrap();
+    store.has_read(*cocoa, first, "a", &place(1.0, 0.1)).unwrap();
+    assert!(store.unread("a", 10).unwrap().is_empty());
+
+    let words = || "あまくてあったかいの、飲みたいな".into();
+    let first = |method, meaning| {
+        let cue = Cue { now: NOW, words: words(), meaning, ..Cue::default() };
+        recall(&store, method, &cue, 1).unwrap()[0].id
+    };
+    assert_eq!(first(Method::M5, Some(place(1.0, 0.0))), *cocoa);
+    assert_eq!((first(Method::M5, None), first(Method::M4, Some(place(1.0, 0.0)))), (*ball, *ball));
+    assert_eq!(surely_about(&store, &place(1.0, 0.0)).unwrap(), [*cocoa]);
+    assert!(surely_about(&store, &place(-1.0, 0.0)).unwrap().is_empty(), "it knows nothing of that");
+}
+
+#[test]
+fn a_meaning_does_not_outlive_what_it_came_from() {
+    let mut store = remembers(&[event(0, Who::Owner, None, "レンと海の話をした", &["海"])]);
+    let (id, fact) = store.unread("a", 10).unwrap().remove(0);
+    let (sea, here) = (place(1.0, 0.0), |store: &Store| surely_about(store, &place(1.0, 0.0)).unwrap().len());
+    store.has_read(id, &fact, "a", &sea).unwrap();
+    assert_eq!(here(&store), 1);
+
+    store.correct(id, "レンと山の話をした").unwrap();
+    assert_eq!(here(&store), 0);
+    store.has_read(id, &fact, "a", &sea).unwrap();
+    assert_eq!(here(&store), 0, "the model was still at the old words");
+
+    let fact = store.unread("a", 10).unwrap().remove(0).1;
+    store.has_read(id, &fact, "a", &sea).unwrap();
+    assert_eq!(store.unread("b", 10).unwrap().len(), 1, "another model has to read it again");
+    assert_eq!(here(&store), 0);
+
+    store.has_read(id, &fact, "b", &sea).unwrap();
+    store.forget(id).unwrap();
+    store.has_read(id, &fact, "b", &sea).unwrap();
+    assert_eq!(here(&store), 0);
 }

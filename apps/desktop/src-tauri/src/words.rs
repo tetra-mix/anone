@@ -1,9 +1,10 @@
-//! The models that the person can get: what there is, getting it, and putting it to use. One finds the words, and there is never more
-//! than one of those here. Another one tells what is on a picture, for watch.rs.
+//! The models that the person may want: one that finds the words, of which there is never more than one here, one that tells what a text
+//! means, by which a mascot remembers and knows what a window is about, and one that tells what is on a picture, for watch.rs. What
+//! there is to get, getting it, and putting it to use.
 
 use anone_mind::model::{Model, NoModel};
 use anone_sense::{Clip, system};
-use anone_voice::{FetchError, Helper, OFFERS, Offer, PICTURES, Rank, Shelf};
+use anone_voice::{FetchError, Helper, OFFERS, Offer, PICTURES, READER, Rank, Shelf};
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -23,6 +24,7 @@ pub struct Words(Mutex<Inner>);
 struct Inner {
     /// Ready to be started. It takes up no room before there is something to say.
     helper: Option<(&'static str, Helper)>,
+    reader: Option<Helper>,
     /// The file of the one for pictures, if it is here.
     pictures: Option<PathBuf>,
     getting: Option<Getting>,
@@ -47,6 +49,7 @@ pub struct Shown {
     terms_page: &'static str,
     bytes: u64,
     needs_mb: u32,
+    job: Job,
     in_use: bool,
     /// How much of it is here, while it is coming.
     getting: Option<u64>,
@@ -61,29 +64,39 @@ fn shelf(handle: &AppHandle) -> Option<Shelf> {
     Some(Shelf::new(handle.path().app_local_data_dir().ok()?.join("models")))
 }
 
-fn offer(id: &str) -> Option<&'static Offer> {
-    OFFERS.iter().filter(|_| cfg!(feature = "llama")).chain([&PICTURES]).find(|offer| offer.id == id)
+/// Without the part that runs the others, only the one for pictures is of any use.
+fn all() -> impl Iterator<Item = &'static Offer> {
+    OFFERS.iter().chain([&READER]).filter(|_| cfg!(feature = "llama")).chain([&PICTURES])
 }
 
-/// All that there is to get for the words. Empty if this app was built without the part that runs them.
-pub fn offers(handle: &AppHandle) -> Vec<Shown> {
-    if !cfg!(feature = "llama") {
-        return vec![];
+/// What a model is for. There is one at a time for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Job {
+    Words,
+    Meanings,
+    Pictures,
+}
+
+fn job(offer: &Offer) -> Job {
+    match offer.id {
+        id if id == READER.id => Job::Meanings,
+        id if id == PICTURES.id => Job::Pictures,
+        _ => Job::Words,
     }
-    let now = inner(handle);
-    OFFERS.iter().map(|offer| show(&now, offer)).collect()
 }
 
-/// The one for pictures.
-pub fn pictures(handle: &AppHandle) -> Shown {
-    show(&inner(handle), &PICTURES)
+fn offer(id: &str) -> Option<&'static Offer> {
+    all().find(|offer| offer.id == id)
+}
+
+/// All that there is to get.
+pub fn offers(handle: &AppHandle) -> Vec<Shown> {
+    let now = inner(handle);
+    all().map(|offer| show(&now, offer)).collect()
 }
 
 fn show(now: &Inner, offer: &Offer) -> Shown {
-    let is_here = match &now.helper {
-        _ if offer.id == PICTURES.id => now.pictures.is_some(),
-        helper => helper.as_ref().is_some_and(|(id, _)| *id == offer.id),
-    };
     Shown {
         id: offer.id,
         name: offer.name,
@@ -93,7 +106,12 @@ fn show(now: &Inner, offer: &Offer) -> Shown {
         terms_page: offer.terms_page,
         bytes: offer.bytes,
         needs_mb: offer.needs_mb,
-        in_use: is_here,
+        job: job(offer),
+        in_use: match job(offer) {
+            Job::Words => now.helper.as_ref().is_some_and(|(id, _)| *id == offer.id),
+            Job::Meanings => now.reader.is_some(),
+            Job::Pictures => now.pictures.is_some(),
+        },
         getting: now.getting.as_ref().filter(|getting| getting.id == offer.id).map(|getting| getting.has),
         failed: now.failed.filter(|(id, _)| *id == offer.id).map(|(_, why)| why),
     }
@@ -109,22 +127,36 @@ pub fn start(handle: &AppHandle) {
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
         let Some(shelf) = shelf(&handle) else { return };
-        if let Some(file) = shelf.open(&PICTURES).await {
-            inner(&handle).pictures = Some(file);
-            changed(&handle);
-        }
-        for offer in OFFERS.iter().filter(|_| cfg!(feature = "llama")) {
-            if let Some(file) = shelf.open(offer).await {
-                return put_to_use(&handle, offer, &file);
+        let mut found = vec![];
+        for offer in all() {
+            if !found.contains(&job(offer))
+                && let Some(file) = shelf.open(offer).await
+            {
+                put_to_use(&handle, offer, &file);
+                found.push(job(offer));
             }
         }
     });
 }
 
 fn put_to_use(handle: &AppHandle, offer: &Offer, file: &Path) {
-    let helper = Helper::new(file).inspect_err(|error| log::note(&format!("the model does not start: {error}"))).ok();
+    let helper = match job(offer) {
+        Job::Words => Helper::new(file),
+        Job::Meanings => Helper::reader(file),
+        Job::Pictures => {
+            inner(handle).pictures = Some(file.into());
+            return changed(handle);
+        }
+    };
+    let helper = helper.inspect_err(|error| log::note(&format!("the model does not start: {error}"))).ok();
     // The one before ends outside of the lock: it is a process, and may take a moment.
-    let before = std::mem::replace(&mut inner(handle).helper, helper.map(|helper| (offer.id, helper)));
+    let before = {
+        let mut now = inner(handle);
+        match job(offer) {
+            Job::Meanings => std::mem::replace(&mut now.reader, helper),
+            _ => std::mem::replace(&mut now.helper, helper.map(|helper| (offer.id, helper))).map(|(_, helper)| helper),
+        }
+    };
     drop(before);
     changed(handle);
 }
@@ -173,16 +205,12 @@ async fn fetch(handle: &AppHandle, offer: &'static Offer) -> Result<(), FetchErr
         }
     };
     let file = shelf.fetch(&reqwest::Client::new(), offer, progress).await?;
-    if offer.id == PICTURES.id {
-        inner(handle).pictures = Some(file);
-        // Not before there is a reason for it.
-        if !system::may_see() {
-            system::ask_to_see();
-        }
-        return Ok(());
-    }
     put_to_use(handle, offer, &file);
-    for other in OFFERS.iter().filter(|other| other.id != offer.id) {
+    // Not before there is a reason for it.
+    if job(offer) == Job::Pictures && !system::may_see() {
+        system::ask_to_see();
+    }
+    for other in all().filter(|other| other.id != offer.id && job(other) == job(offer)) {
         shelf.remove(other).await?;
     }
     Ok(())
@@ -196,22 +224,29 @@ pub fn stop(handle: &AppHandle) {
     changed(handle);
 }
 
-/// Does without it again: back to set phrases, or to titles only. Frees the disk, too.
+/// Does without it from now on, and for words, without any. Frees the disk, too.
 pub async fn remove(handle: &AppHandle, id: &str) -> bool {
-    let gone: &[Offer] = if id == PICTURES.id { &[PICTURES] } else { OFFERS };
-    if inner(handle).getting.as_ref().is_some_and(|getting| gone.iter().any(|offer| offer.id == getting.id)) {
+    let Some(offer) = offer(id) else { return false };
+    let same = || all().filter(|other| job(other) == job(offer));
+    let is_coming = inner(handle).getting.as_ref().is_some_and(|getting| same().any(|other| other.id == getting.id));
+    if is_coming {
         stop(handle);
     }
-    let before = if id == PICTURES.id {
-        inner(handle).pictures = None;
-        None
-    } else {
-        inner(handle).helper.take()
+    let before = {
+        let mut now = inner(handle);
+        match job(offer) {
+            Job::Words => now.helper.take().map(|(_, helper)| helper),
+            Job::Meanings => now.reader.take(),
+            Job::Pictures => {
+                now.pictures = None;
+                None
+            }
+        }
     };
     drop(before);
     let mut is_gone = true;
     if let Some(shelf) = shelf(handle) {
-        for offer in gone {
+        for offer in same() {
             is_gone &= shelf.remove(offer).await.is_ok();
         }
     }
@@ -231,4 +266,9 @@ pub fn voice(handle: &AppHandle) -> Arc<dyn Fn() -> Box<dyn Model> + Send + Sync
         Some((_, helper)) => Box::new(helper.line(Rank::Chat)),
         None => Box::new(NoModel),
     })
+}
+
+/// The model that can tell what a text means, with its name.
+pub fn meanings(handle: &AppHandle) -> Option<(&'static str, Box<dyn Model>)> {
+    inner(handle).reader.as_ref().map(|helper| (READER.id, Box::new(helper.line(Rank::Chat)) as _))
 }
