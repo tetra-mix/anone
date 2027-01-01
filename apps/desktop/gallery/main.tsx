@@ -1,23 +1,22 @@
 import './setup.ts'
-import { PINS } from '@anone/contracts'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryPage } from '../src/DiaryView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, RelayOnly, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
+import { FriendCard, House, Invites, MayShare, Rejected, RelayOnly, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import type { Scene } from '../src/setup/director.ts'
 import { Setup } from '../src/setup/SetupView.tsx'
+import { Button, Card, Field, Name, Page, Problem } from '../src/ui.tsx'
 import { Watch } from '../src/WatchView.tsx'
-import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
 import drawings from './made/desktop.json'
 import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, given, going, newborn, pin, snapshot, state, offers, visited, watching } from './sample.ts'
+import { aki, coming, diary, going, newborn, snapshot, state, offers, visited, watching } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -68,7 +67,6 @@ function Gallery() {
       <Section id="desktop" aside={<Choose name="背景" all={{ light: '白い背景', dark: '黒い背景', photo: '写真のような背景' }} now={wall} choose={setWall} />}>
         <Grid>
           <Desk wall={wall} title="ふだん" drawing="own" own={front} />
-          <Desk wall={wall} title="ピンをつけている" drawing="pin" own={front} />
           <Desk wall={wall} title="自分の子が話す" drawing="own-says" own={toLeft} guest={toRight} />
           <Desk wall={wall} title="友達の子が話す" drawing="guest-says" own={toLeft} guest={toRight} />
           <Desk wall={wall} title="長い返事" drawing="long" own={front} />
@@ -92,7 +90,6 @@ function Gallery() {
       <Section id="write">
         <Grid>
           <Writing wall={wall} title="はじめて来た友達の子" snapshot={visited} mascotId={aki.mascotId} side="left" />
-          <Writing wall={wall} title="おみやげを渡したあと" snapshot={given} mascotId={aki.mascotId} side="left" />
           <Writing wall={wall} title="自分の子" snapshot={snapshot} mascotId={state.me.mascotId} side="right" />
           <Writing wall={wall} title="つながらないとき" snapshot={{ ...visited, online: false }} mascotId={aki.mascotId} side="above" />
         </Grid>
@@ -132,13 +129,17 @@ function Gallery() {
       <Section id="home">
         <Grid wide>
           <Window title="家" height={640}>
-            <House snapshot={snapshot} state={state} />
+            <House snapshot={{ ...snapshot, here: [] }} state={state} />
           </Window>
-          <Window title="ことばのモデル" height={430}>
-            <Offers offers={offers} />
+          <Window title="言語モデル" height={430}>
+            <Page>
+              <Offers offers={offers} />
+            </Page>
           </Window>
-          <Window title="見ていい窓を選ぶ" height={470}>
-            <Watch name={state.me.mascotName} watching={watching} />
+          <Window title="見てもいいアプリを選ぶ" height={700}>
+            <Page>
+              <Watch name={state.me.mascotName} watching={watching} />
+            </Page>
           </Window>
           <Window title="はじめての日に聞く" height={200}>
             <MayShare name={state.me.mascotName} done={() => {}} />
@@ -147,7 +148,7 @@ function Gallery() {
             <Rejected />
           </Window>
           <Window title="アプリが古い" height={220}>
-            <Page>アプリを更新してください</Page>
+            <Page title="アプリを更新してください">{null}</Page>
           </Window>
         </Grid>
         <Grid>
@@ -181,19 +182,13 @@ function Gallery() {
           <Part title="招待">
             <Invites first={false} />
           </Part>
-          <Part title="もらったピン">
-            <PinCard memory={pin} />
-            <PinCard memory={{ ...pin, pin: 'coffee', worn: false }} />
-          </Part>
         </Grid>
       </Section>
 
       <Section id="dressing">
         <Grid wide>
           <Window title="着せ替え" height={640}>
-            <Page title={`${state.me.mascotName}の着せ替え`}>
-              <Dressing wardrobe={wardrobe as Wardrobe} me={state.me} done={() => {}} />
-            </Page>
+            <Dressing wardrobe={wardrobe as Wardrobe} me={state.me} done={() => {}} />
           </Window>
         </Grid>
       </Section>
@@ -221,16 +216,6 @@ function Gallery() {
             <div className="flex flex-wrap gap-2">
               <Name>ポポ</Name>
               <Name guest>アキのミモ</Name>
-            </div>
-          </Part>
-          <Part title="ピン">
-            <div className="flex flex-wrap gap-4">
-              {PINS.map((each) => (
-                <span key={each} className="flex items-center gap-2 text-sm">
-                  <PinIcon pin={each} size={36} />
-                  {PIN_NAMES[each]}
-                </span>
-              ))}
             </div>
           </Part>
           <Part title="カード">
@@ -330,7 +315,7 @@ const COLORS = {
   ink: '文字と濃い面',
   own: '自分の子',
   guest: '友達の子',
-  gift: 'ピンと知らせ',
+  gift: '知らせ',
   panel: 'まとまり',
 }
 

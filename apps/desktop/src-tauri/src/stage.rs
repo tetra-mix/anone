@@ -487,7 +487,6 @@ mod tests {
             bond: Default::default(),
             fondness: Default::default(),
             loose: false,
-            pin: None,
             thinking: false,
             asleep: false,
             mood: None,

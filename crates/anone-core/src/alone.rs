@@ -35,7 +35,6 @@ impl Alone {
                     me: me.clone(),
                     friends: Vec::new(),
                     visits: Vec::new(),
-                    memories: Vec::new(),
                     tales: Vec::new(),
                 }))
             }

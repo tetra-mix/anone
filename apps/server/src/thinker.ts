@@ -13,7 +13,6 @@ export type Happening =
   | 'quarrelled'
   | 'made_up'
   | 'petted'
-  | 'pin'
   | 'host_out'
   | 'talked'
   | 'moved'
@@ -86,7 +85,7 @@ export function check(answer: unknown, input: ThinkInput): Decision | null {
   return isRight ? data : null
 }
 
-const PLEASANT: Happening[] = ['played', 'chatted', 'made_up', 'petted', 'pin']
+const PLEASANT: Happening[] = ['played', 'chatted', 'made_up', 'petted']
 const TIRING: Happening[] = ['played', 'moved', 'went_out']
 
 /** Goes by a few rules and by chance. It is what mascots think with until there is a model, and whenever that fails. */

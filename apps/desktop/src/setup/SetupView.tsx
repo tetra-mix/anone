@@ -1,8 +1,8 @@
 import type { Look } from '@anone/contracts'
 import { type ComponentProps, useEffect, useRef, useState } from 'react'
+import { Choice } from '../Dressing.tsx'
 import { type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from '../host.ts'
-import { PartPicture, Swatch, Tabs, Tile } from '../Tiles.tsx'
-import { Name, Problem } from '../ui.tsx'
+import { Name, Problem, Tabs } from '../ui.tsx'
 import { Director, type Scene } from './director.ts'
 import { FIRST, partsOf, surprise } from './looks.ts'
 import { CAPTIONS } from './play.ts'
@@ -108,7 +108,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
         {scene === 'part' && parts[part] && (
           <>
             <div className="absolute inset-x-0 top-11.5 z-4">
-              <Tabs label="選ぶ順番" tabs={parts} now={parts[part].id} choose={(id) => setPart(parts.findIndex((part) => part.id === id))} />
+              <Tabs name="どこを選ぶか" all={parts} now={parts[part].id} choose={(id) => setPart(parts.findIndex((part) => part.id === id))} />
             </div>
             <div key={part} className="absolute top-31 left-106 w-108">
               <Up>
@@ -116,17 +116,17 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
               </Up>
               <div className="setup-tiles mt-5 grid grid-cols-4 gap-2.5">
                 {parts[part].choices.map((choice) => (
-                  <Tile
+                  <Choice
                     key={choice.id}
                     name={choice.name}
+                    color={choice.color}
+                    picture={choice.picture && `${import.meta.env.BASE_URL}parts/${choice.picture}.png`}
                     chosen={choice.has(look)}
                     choose={() => {
                       wear(choice.put(look))
                       if (parts[part]!.id === 'hair') director.startle(performance.now() / 1000)
                     }}
-                  >
-                    {choice.color ? <Swatch color={choice.color} /> : choice.picture ? <PartPicture id={choice.picture} /> : choice.name}
-                  </Tile>
+                  />
                 ))}
               </div>
             </div>
@@ -254,7 +254,7 @@ function Ask({ title, label, above, value, change, back, save, done }: AskProps)
           autoComplete="off"
           value={value}
           onChange={(e) => change(e.target.value)}
-          className="mt-6.5 h-15 w-90 rounded-[18px] bg-[#f1f1f4] px-5 text-center text-2xl font-semibold select-text"
+          className="mt-6.5 h-15 w-90 rounded-[18px] bg-field px-5 text-center text-2xl font-semibold select-text"
         />
         <div className="mt-3">
           <Problem text={error} />
@@ -284,7 +284,7 @@ function Model({ offer, director, back, done }: { offer: Offer; director: Direct
           <br />
           インストールしなくても、決まった言い方で返事をします。
         </Text>
-        <div className="mt-5 w-160 rounded-[20px] bg-[#f5f5f7] px-6 py-4.5 text-left text-sm text-[#5f5e65]">
+        <div className="mt-5 w-160 rounded-[20px] bg-panel px-6 py-4.5 text-left text-sm text-sub">
           <p className="flex items-baseline justify-between gap-4 text-[15px]">
             <span className="text-lg font-semibold text-ink">{offer.name}</span>
             {offer.madeBy}・約{mb(offer.bytes)}
@@ -294,8 +294,8 @@ function Model({ offer, director, back, done }: { offer: Offer; director: Direct
         </div>
         <div className="mt-3">
           <Problem text={error ?? (offer.failed && FAILED[offer.failed])} />
-          {installs && <p className="text-sm text-[#5f5e65]">先に進んでも、インストールは続きます。</p>}
-          {offer.inUse && <p className="text-sm text-[#5f5e65]">インストールしました。</p>}
+          {installs && <p className="text-sm text-sub">先に進んでも、インストールは続きます。</p>}
+          {offer.inUse && <p className="text-sm text-sub">インストールしました。</p>}
         </div>
       </Middle>
       <Foot>
@@ -392,13 +392,13 @@ const Heading = ({ size, children }: { size: number; children: React.ReactNode }
 )
 
 const Text = ({ size, children }: { size: number; children: React.ReactNode }) => (
-  <p className="mt-3 leading-[1.75] text-[#5f5e65]" style={{ fontSize: size }}>
+  <p className="mt-3 leading-[1.75] text-sub" style={{ fontSize: size }}>
     {children}
   </p>
 )
 
 const Tag = ({ children }: { children: React.ReactNode }) => (
-  <span className="rounded-xl bg-paper px-3 py-0.5 text-sm font-semibold ring ring-[#e1e1e6]">
+  <span className="rounded-xl bg-paper px-3 py-0.5 text-sm font-semibold ring ring-line">
     <Name>{children}</Name>
   </span>
 )
@@ -411,7 +411,7 @@ const Round = ({ className, ...props }: ComponentProps<'button'>) => (
   />
 )
 const STRONG = 'bg-ink text-paper hover:bg-ink/85'
-const SOFT = 'bg-[#ececef] hover:bg-[#e1e1e6]'
+const SOFT = 'bg-quiet hover:bg-line'
 const Strong = (props: ComponentProps<'button'>) => <Round className={`h-12 min-w-31 ${STRONG}`} {...props} />
 const Soft = (props: ComponentProps<'button'>) => <Round className={`h-12 min-w-31 ${SOFT}`} {...props} />
 const Big = ({ soft, className = '', ...props }: ComponentProps<'button'> & { soft?: boolean }) => (

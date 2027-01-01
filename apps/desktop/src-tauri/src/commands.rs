@@ -72,12 +72,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         keep_secret,
         rest,
         unfriend,
-        set_worn,
         wardrobe,
         try_on,
         set_look,
         act,
-        give_pin,
         say,
         clear_turns,
         remember,
@@ -366,11 +364,6 @@ async fn unfriend(handle: AppHandle, app: State<'_, App>, friend: Uuid) -> Answe
     }
 }
 
-#[tauri::command]
-async fn set_worn(app: State<'_, App>, visit: Uuid, worn: bool) -> Answer {
-    change(&app, async |api| api.set_worn(visit, worn).await).await
-}
-
 /// None when the app draws its mascots without Ambit.
 #[tauri::command]
 async fn wardrobe(handle: AppHandle) -> Option<Wardrobe> {
@@ -393,11 +386,6 @@ async fn set_look(handle: AppHandle, app: State<'_, App>, mascot: Uuid, look: Lo
 #[tauri::command]
 async fn act(app: State<'_, App>, mascot: Uuid, visit: Uuid, action: VisitAction) -> Answer {
     change(&app, async |api| api.act(mascot, visit, action).await).await.map(drop)
-}
-
-#[tauri::command]
-async fn give_pin(app: State<'_, App>, mascot: Uuid, visit: Uuid, pin: Pin) -> Answer {
-    change(&app, async |api| api.give_pin(mascot, visit, pin).await).await.map(drop)
 }
 
 #[tauri::command]

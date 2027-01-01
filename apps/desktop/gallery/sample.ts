@@ -1,4 +1,4 @@
-import type { Friend, Memory, State, Visit } from '@anone/contracts'
+import type { Friend, State, Visit } from '@anone/contracts'
 import type { Diary, DiaryLine, Newborn, Snapshot, Offer, Watching } from '../src/host.ts'
 import { FIRST } from '../src/setup/looks.ts'
 
@@ -32,7 +32,6 @@ export const coming: Visit = {
   reply: null,
   called: null,
   reason: null,
-  pin: null,
   version: 1,
 }
 /** ポポ is with アキ. */
@@ -50,18 +49,6 @@ export const going: Visit = {
   bond: null,
 }
 
-export const pin: Memory = {
-  visitId: id(20),
-  mascotId: me.mascotId,
-  mascotName: me.mascotName,
-  giverId: aki.userId,
-  giverName: aki.name,
-  ownerId: me.userId,
-  pin: 'star',
-  worn: true,
-  at: now - 3 * 24 * 60 * MINUTE,
-}
-
 export const state: State = {
   protocol: 1,
   revision: 1,
@@ -69,7 +56,6 @@ export const state: State = {
   me,
   friends: [aki],
   visits: [going],
-  memories: [pin, { ...pin, visitId: id(21), pin: 'coffee', worn: false }],
   tales: [],
 }
 
@@ -110,7 +96,6 @@ export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', 
 
 /** While ミモ is here. */
 export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }
-export const given: Snapshot = { ...snapshot, state: { ...state, visits: [{ ...coming, pin: 'star' }] } }
 
 const line = (n: number, daysAgo: number, text: string, more: Partial<DiaryLine>): DiaryLine => ({
   id: n,
