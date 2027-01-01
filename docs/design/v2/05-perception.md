@@ -97,9 +97,24 @@ notice（毎秒の様子）→ is_curious → begin → arrived → job → run�
 
 `FakeEyes` は台本どおりの窓を返す。段取り、止め方、許しは、すべてこれで試す。
 
+本物の目は `system.rs`。
+
+| | Mac | Windows |
+|---|---|---|
+| 窓の並びとアプリ | CGWindowList。許しは要らない | EnumWindows とプロセスの情報 |
+| 題名 | AXTitle。補助機能の許しが要る | GetWindowText |
+| 中身 | AXUIElement | UI Automation |
+| ロック | ログイン中のセッションの情報 | WTSSessionInfoEx |
+| パスワード入力中 | Secure Event Input が入っているか | フォーカスのある要素が `IsPassword` か |
+
+- Mac で画面の窓と木の窓を結ぶのは、公開されていない `_AXUIElementGetWindow`。位置と大きさで結ぶと、真下の別の窓と取り違えうるため。無くなったら読まない側に倒れる。
+- 一番前のアプリが分からないときも、窓として数える。飛ばすと、覆われた窓を一番前と取り違える。
+- 応答しないアプリは、問い一つにつき 1 秒で諦める。
+- 手元で試すには `cargo run -p anone-sense --example look`。
+
 ## 7. 確かめること
 
 - すべての段で止める、窓を替える、番号を使い回す、許しを外す、ロックする。どれも `Event` が残らない（OS への問いの一つ一つの直前に、13 通りの変化を総当たりで挟む）。
 - `Cue` の間に何も読まない。
-- 木の中のパスワード欄と入力欄の文字が、読んだ文に入らない（実機。Mac と Windows）。
+- 木の中のパスワード欄と入力欄の文字が、読んだ文に入らない。CI の Mac と Windows で、自分で開いた窓を読んで確かめる。
 - 日本語の画面 40 枚（自分たちで作ったもの）で、`Activity` の正解率と「分からない」の率。
