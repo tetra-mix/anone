@@ -148,7 +148,7 @@ pub enum Habit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Pastime {
-    /// The first three with another one, and the others also when it is alone.
+    /// The first two with another one, and the others also when it is alone.
     Hop,
     Chase,
     Ball,

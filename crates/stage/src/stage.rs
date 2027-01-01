@@ -16,7 +16,7 @@ use crate::{
     trip::Roams,
     window::Window,
 };
-use anone_behavior::Heard;
+use anone_behavior::{Heard, Without};
 #[cfg(feature = "ambit")]
 use anone_core::Place;
 use anone_core::{
@@ -79,6 +79,8 @@ pub struct Wishes {
     pub look: Option<Look>,
     /// It may look at windows now and then. So that nobody takes a game for that, it does not play with a magnifier.
     pub lens_tells: bool,
+    /// What the own mascot does not have yet to play with.
+    pub without: Without,
 }
 
 /// Whether now is a moment to talk to the person. What they do is not looked at for that.

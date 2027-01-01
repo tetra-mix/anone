@@ -56,11 +56,29 @@ impl Drives {
 /// Something to have to do with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Thing {
-    /// Only for two.
     Ball,
     Book,
     Computer,
     Magnifier,
+}
+
+/// What there is not to play with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Without {
+    pub book: bool,
+    pub magnifier: bool,
+}
+
+impl Without {
+    /// `weight`, or nothing for what is not there.
+    pub(crate) fn weighs(self, thing: Thing, weight: f32) -> f32 {
+        let is_missing = match thing {
+            Thing::Ball | Thing::Computer => false,
+            Thing::Book => self.book,
+            Thing::Magnifier => self.magnifier,
+        };
+        if is_missing { 0.0 } else { weight }
+    }
 }
 
 impl Thing {
@@ -136,8 +154,9 @@ pub(crate) struct Chances {
     /// Steps since the two last talked, and since one of them last asked the other to play.
     pub silent: u32,
     pub unplayed: u32,
-    /// A magnifier is no toy.
-    pub lens_tells: bool,
+    pub without: Without,
+    /// There is room for a ball, and nobody who would mind it.
+    pub toss: bool,
 }
 
 impl Chances {
@@ -303,7 +322,7 @@ impl Mind {
         }
         self.review_later(chances.together);
         let mut best = (None, self.keeps_on(chances) + WORTH_IT);
-        let thing = self.picks_a_thing(chances.lens_tells);
+        let thing = self.picks_a_thing(chances);
         for (wish, score) in self.wishes(chances, thing) {
             let score = score + self.dice.up_to(6.0);
             if score >= best.1 && wish != Wish::Begin(self.activity) {
@@ -325,14 +344,16 @@ impl Mind {
     }
 
     /// What it would take up now.
-    fn picks_a_thing(&mut self, lens_tells: bool) -> Thing {
+    fn picks_a_thing(&mut self, chances: Chances) -> Thing {
         let Traits { curiosity, sociability, conscientiousness, openness, .. } = self.traits;
         let things = [
             (Thing::Book, 20.0 + 0.6 * conscientiousness + 0.4 * (100.0 - sociability)),
             (Thing::Computer, 30.0 + 0.6 * openness),
-            (Thing::Magnifier, if lens_tells { 0.0 } else { curiosity }),
+            (Thing::Magnifier, curiosity),
+            (Thing::Ball, if chances.toss { 20.0 + 0.6 * self.drives.energy } else { 0.0 }),
         ];
-        let weights = things.map(|(thing, weight)| weight * self.favors(thing.pastime()));
+        let weights =
+            things.map(|(thing, weight)| chances.without.weighs(thing, weight) * self.favors(thing.pastime()));
         things[self.picks(&weights)].0
     }
 

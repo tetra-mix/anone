@@ -175,6 +175,15 @@ async fn it_goes_to_tell_a_friend_what_it_has_seen() {
         store.remember(&secret, SECRET, Some("これはないしょね")).unwrap();
         store.pass(HOLD_MS).unwrap();
     }
+    {
+        // It has met someone, and has bought something for the next one who comes.
+        let mut store = there.store.lock().unwrap();
+        let met = event(3 * day, Kind::Talked, Source::Did, Who::Mascot(Uuid::from_u128(8)), "ルルと話した", &["ルル"]);
+        store.remember(&met, &met.fact, None).unwrap();
+        store.earns(20, met.at).unwrap();
+        assert!(store.browses(met.at).unwrap());
+        store.unpacks(met.at + day.as_millis() as i64).unwrap();
+    }
     let (_ren_engine, _ren_head) = there.start(&ren, day);
     there.until("at home", Pc::is_home).await;
     // What it likes can be told from now on, too.

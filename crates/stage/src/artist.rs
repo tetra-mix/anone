@@ -7,11 +7,12 @@ use crate::{
     input::Felt,
     ledge::FEET,
     marks::Mark,
+    shade::{self, Height},
     trip::{Ground, Roams},
     window::Window,
 };
 use ambit::{Error, Rect, Renderer};
-use anone_behavior::{Dice, Heard, Traits};
+use anone_behavior::{Dice, Heard, Traits, Without};
 use anone_core::{Place, Scene, types::Pastime};
 use std::{
     path::PathBuf,
@@ -57,6 +58,7 @@ struct Picture {
     /// What the cast was last given.
     scene: Option<Scene>,
     drawn: Option<Instant>,
+    height: Height,
     /// When it was ready, which takes a while without a GPU.
     done: Instant,
     lively_until: Instant,
@@ -243,7 +245,8 @@ impl Artist {
         director.set_seen(is_seen && !has_given_up, now);
         director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
         director.set_typed(wishes.typed);
-        director.set_lens_tells(wishes.lens_tells);
+        let without = wishes.without;
+        director.set_without(Without { magnifier: without.magnifier || wishes.lens_tells, ..without });
         window.attend();
         let (input, pointer) = (window.input(), window.pointer().filter(|_| is_seen));
         let (frame, units) = (window.frame(), window.units());
@@ -339,7 +342,7 @@ impl Luck {
 impl Picture {
     fn new(window: &Window, catalog: &std::path::Path, now: Instant) -> Result<Self, Error> {
         let cast = Cast::new(Renderer::new(window.surface()?, catalog)?);
-        Ok(Self { cast, scene: None, drawn: None, done: now, lively_until: now, lost: None })
+        Ok(Self { cast, scene: None, drawn: None, height: Height::default(), done: now, lively_until: now, lost: None })
     }
 
     /// How long the last picture is still good for.
@@ -382,6 +385,15 @@ impl Picture {
         let scale = window.scale();
         let edge = |at: f64| (at * scale).round() as i32;
         self.cast.renderer().resize(edge(SIZE.0), edge(SIZE.1))?;
+        let step = self.drawn.map_or(Duration::ZERO, |drawn| now - drawn);
+        self.height.advance(director.is_off_the_ground(), step);
+        for actor in &scene.actors {
+            let (right, up) = director.shift(actor.place, now);
+            let (body, middle) = (director.body(actor.place), left(actor.place) + SIDE / 2.0 + right);
+            let shadow = shade::mascot(self.height, middle, up, body.size(), body.stretch(), scale);
+            self.cast.shade(actor.place, shadow)?;
+        }
+        self.cast.shade_things(shade::thing(self.height, scale));
         let place = |place| {
             let (right, up) = director.shift(place, now);
             // It grows from its feet.
@@ -391,7 +403,6 @@ impl Picture {
             let (x, y) = (edge(left), edge(top));
             Rect { x, y, width: edge(left + side) - x, height: edge(top + side) - y }
         };
-        let step = self.drawn.map_or(Duration::ZERO, |drawn| now - drawn);
         let props = director.props(now).into_iter().map(|prop| {
             let (left, top) = (prop.at.0 - prop.side / 2.0, prop.at.1 - prop.side / 2.0);
             let (x, y) = (edge(left), edge(top));

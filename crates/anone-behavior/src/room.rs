@@ -1,4 +1,4 @@
-use crate::mind::{Activity, Chances, Feeling, Mind, Reply, STEP, Thing, Touch, Wish, steps};
+use crate::mind::{Activity, Chances, Feeling, Mind, Reply, STEP, Thing, Touch, Wish, Without, steps};
 use anone_core::{
     Place,
     types::{Bond, Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Fondness, Mood, Nature, Pastime},
@@ -141,8 +141,8 @@ pub struct Around {
     pub is_still: bool,
     /// The person is at work. Nobody begins anything that is heard or seen from afar.
     pub is_hushed: bool,
-    /// A magnifier says that it looks at what the person does. So nobody plays with one.
-    pub lens_tells: bool,
+    /// What they cannot play with here. Also the magnifier while it says that one looks at what the person does.
+    pub without: Without,
 }
 
 /// One or two mascots in the same place. Each decides for itself, and here is only one voice and one ground for both.
@@ -260,7 +260,13 @@ impl Room {
         for place in BOTH {
             let shared = self.is_shared();
             if let Some(mind) = self.mind_mut(place) {
-                if mind.activity() == Activity::Wander || (!shared && mind.activity() == Activity::Beside) {
+                let is_over = match mind.activity() {
+                    Activity::Wander => true,
+                    Activity::Beside => !shared,
+                    Activity::With(Thing::Ball) => shared,
+                    _ => false,
+                };
+                if is_over {
                     mind.begin(Activity::Watch);
                 }
                 if shared {
@@ -662,7 +668,8 @@ impl Room {
                 bond: if shared { self.bond } else { Bond::Plain },
                 silent: self.silent,
                 unplayed: self.unplayed,
-                lens_tells: around.lens_tells,
+                without: around.without,
+                toss: !shared && !around.is_still && !around.is_hushed,
             };
             if self.run_errand(place, chances, around, acts) {
                 if self.plays.is_some() || self.mind(place).is_some_and(|mind| mind.activity() == Activity::Wander) {
@@ -761,9 +768,9 @@ impl Room {
             (Game::With(Thing::Ball), 5.0 * lively),
             (Game::Chase, if around.roams.is_some() { 3.0 * lively } else { 0.0 }),
             (Game::Hop, 2.0 * lively),
-            (Game::With(Thing::Book), 3.0),
+            (Game::With(Thing::Book), around.without.weighs(Thing::Book, 3.0)),
             (Game::With(Thing::Computer), 3.0),
-            (Game::With(Thing::Magnifier), if around.lens_tells { 0.0 } else { 3.0 }),
+            (Game::With(Thing::Magnifier), around.without.weighs(Thing::Magnifier, 3.0)),
         ];
         let weights =
             games.map(|(game, weight)| if last == Some(game) { 0.0 } else { weight * mind.favors(game.pastime()) });
