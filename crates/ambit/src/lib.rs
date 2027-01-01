@@ -80,6 +80,26 @@ pub struct Rect {
     pub height: i32,
 }
 
+/// What an actor casts behind everyone, in physical pixels. With an opacity of 0 there is none of that kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Shadow {
+    /// How far its outline is moved to the right and down, and the standard deviation of its blur.
+    pub shift: (f64, f64),
+    pub blur: f64,
+    pub opacity: f64,
+    pub ground: Ground,
+}
+
+/// An ellipse without an edge, where an actor stands. It fades by itself while a motion lets the actor jump.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Ground {
+    /// From the top left of the surface.
+    pub middle: (f64, f64),
+    /// Half of its width and of its height.
+    pub half: (f64, f64),
+    pub opacity: f64,
+}
+
 /// What is drawn to. Sizes are physical pixels.
 pub struct Surface {
     raw: *mut ffi::Surface,
@@ -196,6 +216,24 @@ impl Renderer {
         let generation = self.generation(actor)?;
         let (roll, stretch) = (roll.clamp(-45.0, 45.0), stretch.clamp(0.5, 1.3));
         check(unsafe { ffi::anr_bend(self.context, actor, generation, roll, stretch) })
+    }
+
+    /// Has an actor cast a shadow until the next call. A new one casts none.
+    pub fn cast(&mut self, actor: u64, shadow: &Shadow) -> Result {
+        let generation = self.generation(actor)?;
+        let Shadow { shift, blur, opacity, ground } = *shadow;
+        let shadow = ffi::Shadow {
+            x: shift.0,
+            y: shift.1,
+            blur: blur.clamp(0.0, 64.0),
+            opacity,
+            ground_x: ground.middle.0,
+            ground_y: ground.middle.1,
+            ground_w: ground.half.0,
+            ground_h: ground.half.1,
+            ground_opacity: ground.opacity,
+        };
+        check(unsafe { ffi::anr_cast(self.context, actor, generation, &shadow) })
     }
 
     /// Holds an expression that the character names, or `eyelids`, from 0 to 1. None lets go of it.

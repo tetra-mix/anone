@@ -49,6 +49,19 @@ pub struct Placement {
     pub h: i32,
 }
 
+#[repr(C)]
+pub struct Shadow {
+    pub x: f64,
+    pub y: f64,
+    pub blur: f64,
+    pub opacity: f64,
+    pub ground_x: f64,
+    pub ground_y: f64,
+    pub ground_w: f64,
+    pub ground_h: f64,
+    pub ground_opacity: f64,
+}
+
 unsafe extern "C" {
     pub fn anr_version() -> u32;
     pub fn anr_get_error(out: *mut c_char, capacity: usize, required: *mut usize) -> i32;
@@ -68,6 +81,7 @@ unsafe extern "C" {
     pub fn anr_apply(ctx: *mut Context, actor: u64, generation: u64, kind: u32, key: Str, slot: Str) -> i32;
     pub fn anr_face(ctx: *mut Context, actor: u64, generation: u64, yaw: f64, pitch: f64) -> i32;
     pub fn anr_bend(ctx: *mut Context, actor: u64, generation: u64, roll: f64, stretch: f64) -> i32;
+    pub fn anr_cast(ctx: *mut Context, actor: u64, generation: u64, shadow: *const Shadow) -> i32;
     pub fn anr_express(ctx: *mut Context, actor: u64, generation: u64, key: Str, weight: f64) -> i32;
     pub fn anr_react(ctx: *mut Context, actor: u64, generation: u64, reaction: u32, strength: f64) -> i32;
     pub fn anr_frame(ctx: *mut Context, placements: *const Placement, count: usize, dt: f64) -> i32;
@@ -79,5 +93,6 @@ unsafe extern "C" {
 const _: () = {
     assert!(size_of::<Str>() == 16);
     assert!(size_of::<Placement>() == 32);
+    assert!(size_of::<Shadow>() == 72);
     assert!(std::mem::offset_of!(Placement, x) == 16 && std::mem::offset_of!(Placement, h) == 28);
 };
