@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     App, Snapshot, chatter, diary,
     diary::Diary,
-    gift, log, manner, menu, network, newborn, outings, stage,
+    gift, log, manner, menu, network, newborn, outings, stage, update,
     wardrobe::{Found, Wardrobe},
     watch, windows, words,
 };
@@ -92,6 +92,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         move_in,
         join,
         sign_out,
+        leave_server,
+        open_privacy,
+        update_state,
+        look_for_update,
+        install_update,
         create_invite,
         redeem_invite,
         set_receive,
@@ -474,6 +479,34 @@ fn perform() -> Answer {
 async fn sign_out(handle: AppHandle, app: State<'_, App>) -> Answer {
     app.sign_out(&handle).await;
     windows::open_home(&handle).map_err(|e| e.to_string())
+}
+
+/// The server forgets the person and their mascot, and both go on living here.
+#[tauri::command]
+async fn leave_server(handle: AppHandle) -> Answer {
+    newborn::leave_server(&handle).await.map_err(code)
+}
+
+#[tauri::command]
+async fn open_privacy() -> Answer {
+    const PAGE: &str = "https://tetra-mix.github.io/anone/privacy/";
+    tauri_plugin_opener::open_url(PAGE, None::<&str>).map_err(|_| "INTERNAL".into())
+}
+
+#[tauri::command]
+fn update_state(handle: AppHandle) -> update::Shown {
+    update::shown(&handle)
+}
+
+#[tauri::command]
+async fn look_for_update(handle: AppHandle) -> Answer {
+    update::look(&handle).await.map_err(Into::into)
+}
+
+/// The app ends with this, and the new one starts.
+#[tauri::command]
+async fn install_update(handle: AppHandle) -> Answer {
+    update::install(&handle).await.map_err(Into::into)
 }
 
 #[tauri::command]

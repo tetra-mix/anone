@@ -30,6 +30,8 @@ const HOW_OFTEN: [(&str, &str, Roams); 3] = [
     ("roams_sometimes", "ときどき", Roams::Sometimes),
     ("roams_often", "よく動く", Roams::Often),
 ];
+const UPDATE: &str = "新しい版があります";
+const NO_UPDATE: &str = concat!("anone ", env!("CARGO_PKG_VERSION"));
 const QUIT: &str = "終了";
 
 /// What changes in the menu of the tray. Everything that ends a visit is here too, for when no window opens.
@@ -44,6 +46,7 @@ struct Items {
     roams: Vec<CheckMenuItem<Wry>>,
     quiet: Vec<CheckMenuItem<Wry>>,
     may_talk: MenuItem<Wry>,
+    update: MenuItem<Wry>,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
@@ -71,6 +74,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let mut entries: Vec<_> = quiet.iter().map(|item| item as &dyn tauri::menu::IsMenuItem<Wry>).collect();
     entries.push(&may_talk);
     let be_quiet = Submenu::with_items(app, QUIET, true, &entries)?;
+    let update = MenuItem::with_id(app, "update", NO_UPDATE, false, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", QUIT, true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
@@ -88,6 +92,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &watch,
             &put_away,
             &line,
+            &update,
             &quit_item,
         ],
     )?;
@@ -102,7 +107,19 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = tray.build(app) {
         log::note(&format!("there is no tray: {error}"));
     }
-    app.manage(Items { talk_to_own, talk_to_guest, call, dismiss, rest, put_away, watch, roams, quiet, may_talk });
+    app.manage(Items {
+        talk_to_own,
+        talk_to_guest,
+        call,
+        dismiss,
+        rest,
+        put_away,
+        watch,
+        roams,
+        quiet,
+        may_talk,
+        update,
+    });
     check_quiet(app);
     Ok(())
 }
@@ -110,7 +127,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 /// What is chosen in the tray, and in the menu beside a mascot.
 pub fn choose(app: &AppHandle, id: &str) {
     match id {
-        "home" => {
+        // The window of the home says what comes with it, and has the button.
+        "home" | "update" => {
             let _ = windows::open_home(app);
         }
         "diary" => {
@@ -185,6 +203,13 @@ pub fn check_quiet(app: &AppHandle) {
 pub fn check_watch(app: &AppHandle, on: bool) {
     let _ = app.state::<Items>().watch.set_checked(on);
     tell(app);
+}
+
+/// Says in the tray that there is a newer version.
+pub fn tell_update(app: &AppHandle) {
+    let item = &app.state::<Items>().update;
+    let _ = item.set_text(UPDATE);
+    let _ = item.set_enabled(true);
 }
 
 fn talk(app: &AppHandle, place: Place) {

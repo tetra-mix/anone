@@ -1,13 +1,11 @@
-//! The models that the person may want: one that finds the words, of which there is never more than one here, one that tells what a text
-//! means, by which a mascot remembers and knows what a window is about, and one that tells what is on a picture, for watch.rs. What
-//! there is to get, getting it, and putting it to use.
+//! The models that the person may want: one that finds the words, of which there is never more than one here, and one that tells what a
+//! text means, by which a mascot remembers and knows what a window is about. What there is to get, getting it, and putting it to use.
 
 use anone_mind::model::{Model, NoModel, Stop};
-use anone_sense::{Clip, system};
-use anone_voice::{FetchError, Helper, OFFERS, Offer, PICTURES, READER, Rank, Shelf, listen};
+use anone_voice::{FetchError, Helper, OFFERS, Offer, READER, Rank, Shelf, listen};
 use serde::Serialize;
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 use tauri::{AppHandle, Emitter, Manager, async_runtime::JoinHandle};
@@ -25,8 +23,6 @@ struct Inner {
     /// Ready to be started. It takes up no room before there is something to say.
     helper: Option<(&'static str, Helper)>,
     reader: Option<Helper>,
-    /// The file of the one for pictures, if it is here.
-    pictures: Option<PathBuf>,
     getting: Option<Getting>,
     /// What comes after that, one by one.
     waiting: Vec<&'static Offer>,
@@ -66,9 +62,9 @@ fn shelf(handle: &AppHandle) -> Option<Shelf> {
     Some(Shelf::new(handle.path().app_local_data_dir().ok()?.join("models")))
 }
 
-/// Without the part that runs the others, only the one for pictures is of any use.
+/// Without the part that runs them, none is of any use.
 fn all() -> impl Iterator<Item = &'static Offer> {
-    OFFERS.iter().chain([&READER]).filter(|_| cfg!(feature = "llama")).chain([&PICTURES])
+    OFFERS.iter().chain([&READER]).filter(|_| cfg!(feature = "llama"))
 }
 
 /// What a model is for. There is one at a time for each.
@@ -77,13 +73,11 @@ fn all() -> impl Iterator<Item = &'static Offer> {
 pub enum Job {
     Words,
     Meanings,
-    Pictures,
 }
 
 fn job(offer: &Offer) -> Job {
     match offer.id {
         id if id == READER.id => Job::Meanings,
-        id if id == PICTURES.id => Job::Pictures,
         _ => Job::Words,
     }
 }
@@ -115,7 +109,6 @@ fn show(now: &Inner, offer: &Offer) -> Shown {
         in_use: match job(offer) {
             Job::Words => now.helper.as_ref().is_some_and(|(id, _)| *id == offer.id),
             Job::Meanings => now.reader.is_some(),
-            Job::Pictures => now.pictures.is_some(),
         },
         getting: now.getting.as_ref().filter(|getting| getting.id == offer.id).map(|getting| getting.has),
         waits: now.waiting.iter().any(|waits| waits.id == offer.id),
@@ -133,6 +126,7 @@ pub fn start(handle: &AppHandle) {
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
         let Some(shelf) = shelf(&handle) else { return };
+        shelf.tidy().await;
         let mut found = vec![];
         for offer in all() {
             if !found.contains(&job(offer))
@@ -149,10 +143,6 @@ fn put_to_use(handle: &AppHandle, offer: &Offer, file: &Path) {
     let helper = match job(offer) {
         Job::Words => Helper::new(file),
         Job::Meanings => Helper::reader(file),
-        Job::Pictures => {
-            inner(handle).pictures = Some(file.into());
-            return changed(handle);
-        }
     };
     let helper = helper.inspect_err(|error| log::note(&format!("the model does not start: {error}"))).ok();
     // The one before ends outside of the lock: it is a process, and may take a moment.
@@ -160,7 +150,9 @@ fn put_to_use(handle: &AppHandle, offer: &Offer, file: &Path) {
         let mut now = inner(handle);
         match job(offer) {
             Job::Meanings => std::mem::replace(&mut now.reader, helper),
-            _ => std::mem::replace(&mut now.helper, helper.map(|helper| (offer.id, helper))).map(|(_, helper)| helper),
+            Job::Words => {
+                std::mem::replace(&mut now.helper, helper.map(|helper| (offer.id, helper))).map(|(_, helper)| helper)
+            }
         }
     };
     drop(before);
@@ -231,10 +223,6 @@ async fn fetch(handle: &AppHandle, offer: &'static Offer) -> Result<(), FetchErr
     };
     let file = shelf.fetch(&reqwest::Client::new(), offer, progress).await?;
     put_to_use(handle, offer, &file);
-    // Not before there is a reason for it.
-    if job(offer) == Job::Pictures && !system::may_see() {
-        system::ask_to_see();
-    }
     for other in all().filter(|other| other.id != offer.id && job(other) == job(offer)) {
         shelf.remove(other).await?;
     }
@@ -264,10 +252,6 @@ pub async fn remove(handle: &AppHandle, id: &str) -> bool {
         match job(offer) {
             Job::Words => now.helper.take().map(|(_, helper)| helper),
             Job::Meanings => now.reader.take(),
-            Job::Pictures => {
-                now.pictures = None;
-                None
-            }
         }
     };
     drop(before);
@@ -279,11 +263,6 @@ pub async fn remove(handle: &AppHandle, id: &str) -> bool {
     }
     changed(handle);
     is_gone
-}
-
-/// What can tell what is on a picture. It takes up no room before it is used. None without it, and then no picture is taken.
-pub fn judge(handle: &AppHandle) -> Option<Clip> {
-    inner(handle).pictures.clone().map(Clip::new)
 }
 
 /// Whoever finds the words at this moment.

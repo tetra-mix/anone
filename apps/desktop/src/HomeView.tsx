@@ -1,6 +1,7 @@
 import type { Friend, Look, ReceiveMode, State, Visit } from '@anone/contracts'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
+import { About, LeaveServer, Licenses, Newer, Outdated, useUpdate } from './AboutView.tsx'
 import { Dressing, trying } from './Dressing.tsx'
 import { ADDS, CODES, HOUSES, TELLS, useInvite } from './friends.tsx'
 import { Friends, type FriendsPage, LOWER } from './home/Friends.tsx'
@@ -8,7 +9,7 @@ import { News } from './GiftView.tsx'
 import { Hills } from './home/Hills.tsx'
 import { Later, useOnce } from './home/Later.tsx'
 import { type Cast, type Place, Room } from './home/room.ts'
-import { type Gift, type Inside, type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
+import { type Gift, type Inside, type Offer, type Snapshot, type Update, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
 import { Manners } from './Manners.tsx'
 import { Theater } from './setup/Theater.tsx'
 import './setup/setup.css'
@@ -23,8 +24,13 @@ export function HomeView() {
   const [page, setPage] = useState<FriendsPage | null>(null)
   const invites = useInvite()
   const later = useOnce(snapshot?.state?.me.mascotId)
+  const update = useUpdate()
   if (!snapshot) return <Page>{null}</Page>
-  if (snapshot.outdated) return <Page title="アプリを更新してください">{null}</Page>
+  if (snapshot.outdated) return (
+    <Page title="アプリを更新してください">
+      <Outdated update={update} />
+    </Page>
+  )
   if (snapshot.rejected) return <Rejected />
   // Nobody lives here any more. Another window is for that.
   if (!snapshot.signedIn) return <Page>{null}</Page>
@@ -39,6 +45,7 @@ export function HomeView() {
       setPage={setPage}
       invites={invites}
       later={later}
+      update={update}
     />
   )
 }
@@ -91,10 +98,11 @@ interface HouseProps {
   setPage: (to: FriendsPage | null) => void
   invites: ReturnType<typeof useInvite>
   later: ReturnType<typeof useOnce>
+  update: Update | null
 }
 
 /** While this window is open, the mascots are in it. */
-export function House({ snapshot, state, start = 'home', went, page, setPage, invites, later }: HouseProps) {
+export function House({ snapshot, state, start = 'home', went, page, setPage, invites, later, update }: HouseProps) {
   const { me } = state
   const [tab, setTab] = useState<Tab>(start)
   const [wardrobe, setWardrobe] = useState<Wardrobe | null>(null)
@@ -104,6 +112,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
   const [chosen, setChosen] = useState<string | null>(null)
   /** What is being written for a friend, and not given to the mascot yet. */
   const [draft, setDraft] = useState<string | null>(null)
+  const [hasLicenses, setLicenses] = useState(false)
   const [still] = useState(() => matchMedia(STILL).matches)
   const [room] = useState(() => new Room(still))
   const offers = useHost<Offer[]>('offers', host.offers)
@@ -274,6 +283,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
                         </Button>
                       )}
                     </div>
+                    <Newer update={update} />
                     {gift && canDress && (
                       <Card>
                         <News key={gift.id} gift={gift} />
@@ -318,6 +328,14 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
                         <WatchView name={me.mascotName} />
                       </Section>
                     )}
+                    {!snapshot.alone && (
+                      <Section title="友達用の登録">
+                        <LeaveServer name={me.mascotName} />
+                      </Section>
+                    )}
+                    <Section title="このアプリ">
+                      <About update={update} licenses={() => setLicenses(true)} />
+                    </Section>
                   </>
                 )}
               </div>
@@ -350,6 +368,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
           )}
         </>
       )}
+      {hasLicenses && <Licenses close={() => setLicenses(false)} />}
     </main>
   )
 }

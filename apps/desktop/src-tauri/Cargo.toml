@@ -23,6 +23,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
+tauri-plugin-updater = "2"
 tokio.workspace = true
 uuid.workspace = true
 

@@ -20,7 +20,7 @@ export const App = () => (
   </>
 )
 
-const Wide = ({ children, className = '' }: { children: React.ReactNode; className?: string }) => (
+export const Wide = ({ children, className = '' }: { children: React.ReactNode; className?: string }) => (
   <div className={`mx-auto w-full max-w-5xl px-5 sm:px-8 ${className}`}>{children}</div>
 )
 
@@ -235,8 +235,50 @@ const Privacy = () => (
           </div>
         ))}
       </dl>
+      <a href={links.privacy} className="mt-6 inline-flex min-h-11 items-center text-[15px] font-semibold underline underline-offset-4">
+        サーバーに残るものと、消し方
+      </a>
     </Wide>
   </section>
+)
+
+/** Neither Apple nor Microsoft knows who has made it, so both systems stop it once. */
+const OPENING = [
+  {
+    name: 'Mac',
+    steps: [
+      'anoneを「アプリケーション」フォルダに入れて、開きます',
+      '「Appleは、“anone”に…検証できませんでした」と出たら、「完了」を押します。「ゴミ箱に入れる」は押しません',
+      '「システム設定」の「プライバシーとセキュリティ」を開き、下のほうにある「このまま開く」を押します',
+      'パスワードを入れて、もう一度「このまま開く」を押します',
+    ],
+    note: '「このまま開く」は、anoneを開こうとしてから約1時間だけ出ます。無いときは、もう一度anoneを開いてください。',
+  },
+  {
+    name: 'Windows',
+    steps: ['ダウンロードしたファイルを開きます', '「WindowsによってPCが保護されました」と出たら、「詳細情報」を押します', '「実行」を押します'],
+    note: null,
+  },
+]
+
+const Opening = () => (
+  <div className="mx-auto mt-14 max-w-3xl text-left">
+    <h3 className="text-center text-[22px] font-bold">はじめて開くとき</h3>
+    <p className="mx-auto mt-2 max-w-xl text-center text-[15px] text-sub text-balance [word-break:auto-phrase]">AppleとMicrosoftの確認を受けていないアプリなので、最初の一度だけ警告が出ます。</p>
+    <div className="mt-6 grid gap-5 md:grid-cols-2">
+      {OPENING.map(({ name, steps, note }) => (
+        <section key={name} className="rounded-[20px] bg-panel p-6">
+          <h4 className="font-bold">{name}</h4>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[15px] leading-relaxed">
+            {steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          {note && <p className="mt-3 text-[13px] leading-relaxed text-sub">{note}</p>}
+        </section>
+      ))}
+    </div>
+  </div>
 )
 
 const Download = () => (
@@ -248,17 +290,19 @@ const Download = () => (
       <p className="mt-6 text-[15px] text-sub">
         {downloads.mac.needs}、{downloads.windows.needs}。言語モデル（約0.9GB）は、あとから入れられます。
       </p>
+      {isOut && <Opening />}
     </Wide>
   </section>
 )
 
-const Footer = () => (
+export const Footer = () => (
   <footer className="border-t border-line py-8 text-[14px] text-sub">
     <Wide className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
       <span>anone</span>
       <nav className="flex flex-wrap gap-x-6">
         {[
           ['これまでの版', links.releases],
+          ['プライバシー', links.privacy],
           ['モデルのライセンス', links.models],
           ['GitHub', links.repository],
         ].map(([name, href]) => (

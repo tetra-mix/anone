@@ -146,6 +146,25 @@ export class Mascot extends DurableObject<Env> {
     if (this.self()?.ownerId === userId) await this.ctx.storage.deleteAll()
   }
 
+  /** Its person is gone from here, and so is it, as soon as whoever has it over knows. false: that is not so yet. */
+  async leave(userId: string): Promise<boolean> {
+    if (this.self()?.ownerId !== userId) return true
+    this.ctx.storage.kv.put('leaving', true)
+    return this.depart()
+  }
+
+  private async depart(): Promise<boolean> {
+    for (const trip of this.open()) this.apply(trip, { type: 'unfriend' })
+    // Nobody is left who would take it home.
+    this.endLease()
+    this.tick()
+    this.sql.exec("delete from notices where party <> 'host'")
+    await this.deliver()
+    if (this.sql.exec('select 1 from notices').toArray().length) return false
+    await this.ctx.storage.deleteAll()
+    return true
+  }
+
   async act(userId: string, visitId: string, action: VisitAction): Promise<Result<Visit>> {
     if (action !== 'call') return this.change(userId, visitId, (by) => ({ type: action, by }))
     const self = this.self()
@@ -378,8 +397,9 @@ export class Mascot extends DurableObject<Env> {
   async alarm() {
     // It was discarded.
     if (!this.self()) return
+    if (this.ctx.storage.kv.get('leaving')) return void (await this.depart())
     this.tick()
-    this.sql.exec("delete from trips where state = 'closed' and created_at < ?", this.now() - KEEP_CLOSED_MS)
+    this.sql.exec("delete from trips where state = 'closed' and created_at <= ?", this.now() - KEEP_CLOSED_MS)
     this.thoughts.tidy(this.now(), dayOf(this.now()))
     await this.setOut()
     await this.deliver()
@@ -869,9 +889,10 @@ export class Mascot extends DurableObject<Env> {
     const { until } = this.held()
     const ticks = this.open().map((trip) => nextTick(trip, until))
     const { due } = this.sql.exec<{ due: number | null }>('select min(due_at) due from notices').one()
+    const { oldest } = this.sql.exec<{ oldest: number | null }>("select min(created_at) oldest from trips where state = 'closed'").one()
     const isHome = !ticks.length && !!this.self()
     const wish = isHome && !this.isElsewhere ? this.plans().wish : null
-    const next = Math.min(...[...ticks, due, wish, ...(this.self() && this.thinks ? this.thinksAt(isHome) : [])].filter((t) => t !== null))
+    const next = Math.min(...[...ticks, due, wish, oldest && oldest + KEEP_CLOSED_MS, ...(this.self() && this.thinks ? this.thinksAt(isHome) : [])].filter((t) => t !== null))
     if (Number.isFinite(next)) await this.ctx.storage.setAlarm(Math.max(next, this.now()))
     else await this.ctx.storage.deleteAlarm()
   }

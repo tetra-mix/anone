@@ -2,11 +2,10 @@
 
 use crate::{
     eyes::{App, Clear, Eyes, Frame, Now, Refusal, WindowRef},
-    picture::{Judge, Picture},
     topics::{About, Reader},
     tree::{Node, Role},
 };
-use anone_mind::{model::Stop, sight::Motif};
+use anone_mind::model::Stop;
 
 #[derive(Clone)]
 pub struct FakeNode {
@@ -58,8 +57,6 @@ pub struct Scene {
     pub now: Now,
     pub title: Option<String>,
     pub content: FakeNode,
-    /// Whether the system lets anyone take a picture of it.
-    pub can_be_seen: bool,
 }
 
 impl Scene {
@@ -71,7 +68,6 @@ impl Scene {
             now: Now { front: Some(window), is_locked: Some(false), types_secret: Some(false) },
             title: Some(title.into()),
             content: FakeNode::group(vec![]),
-            can_be_seen: true,
         }
     }
 
@@ -85,7 +81,6 @@ pub enum Asked {
     Now,
     Title,
     Content,
-    Picture,
 }
 
 type Change = Box<dyn FnMut(usize, &mut Scene) + Send>;
@@ -136,37 +131,6 @@ impl Eyes for FakeEyes {
     }
 
     fn wait(&mut self) {}
-
-    fn picture(&mut self, _: Clear) -> Result<Picture, Refusal> {
-        self.ask(Asked::Picture);
-        let pixels: Vec<u8> = (0..64).collect();
-        self.scene.can_be_seen.then(|| Picture::new(4, 4, 16, &pixels, [0, 1, 2])).flatten().ok_or(Refusal::Unreadable)
-    }
-}
-
-/// Always sees the same.
-#[derive(Default)]
-pub struct FakeJudge {
-    pub motif: Option<Motif>,
-    /// How many pictures it got to see.
-    pub seen: usize,
-}
-
-impl FakeJudge {
-    pub fn new(motif: Motif) -> Self {
-        Self { motif: Some(motif), seen: 0 }
-    }
-}
-
-impl Judge for FakeJudge {
-    fn ready(&mut self) -> bool {
-        true
-    }
-
-    fn judge(&mut self, _: &Picture) -> Option<Motif> {
-        self.seen += 1;
-        self.motif
-    }
 }
 
 /// Always makes the same of it, and keeps what it got to read.

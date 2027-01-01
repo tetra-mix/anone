@@ -5,6 +5,9 @@ const REPOSITORY = 'https://github.com/tetra-mix/anone'
 
 export const links = {
   repository: REPOSITORY,
+  issues: `${REPOSITORY}/issues`,
+  /** Below the address of this page. See vite.config.ts. */
+  privacy: '/anone/privacy/',
   releases: `${REPOSITORY}/releases`,
   models: `${REPOSITORY}/blob/main/apps/desktop/public/licenses/models.txt`,
 }
