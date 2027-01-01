@@ -11,7 +11,6 @@ pub fn of(subject: Subject) -> Lines {
     match subject {
         Subject::Topic(Topic::FirstVisit) => &["おじゃまします", "いらっしゃい！"],
         Subject::Topic(Topic::VisitAgain) => &["また来たよ", "おかえり…じゃないや"],
-        Subject::Topic(Topic::Pin) => &["見て、もらった！", "いいなあ"],
         Subject::Topic(Topic::LeavesSoon) => &[LEAVES, "え、もう？", "また来る！"],
         Subject::Topic(Topic::CameBack) => &["あ、来てたの？", "おじゃましてるよ", "ゆっくりしてって"],
         Subject::Topic(Topic::MadeUp) => &["このまえは、ごめん", "もういいよ", "へへ"],
@@ -67,7 +66,6 @@ pub fn tale(tale: &Tale) -> String {
     match tale.kind {
         TaleKind::Played => format!("{mascot}と遊んだ！"),
         TaleKind::Petted => format!("{host}に撫でてもらった"),
-        TaleKind::Pin => format!("これ、{host}にもらった"),
         TaleKind::Quarrelled => format!("{mascot}とけんかした"),
         TaleKind::MadeUp => format!("{mascot}と仲直りした"),
         TaleKind::HostSlept => format!("{mascot}、寝てた"),

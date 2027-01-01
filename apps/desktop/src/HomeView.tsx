@@ -1,122 +1,142 @@
-import { type Friend, type Memory, type ReceiveMode, type State, type Visit } from '@anone/contracts'
+import type { Friend, ReceiveMode, State, Visit } from '@anone/contracts'
 import { useEffect, useState } from 'react'
 import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
 import { type Offer, type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
+import { Button, Card, Field, Guests, Heading, Link, Name, Page, Problem, Row, Rows, Tabs, Toggle, whoAnswers } from './ui.tsx'
 import { WatchView } from './WatchView.tsx'
-import { Button, Field, Guests, Name, PIN_NAMES, Page, PinIcon, Problem, whoAnswers } from './ui.tsx'
 
 export function HomeView() {
   const snapshot = useHost('snapshot', host.snapshot)
   if (!snapshot) return <Page>{null}</Page>
-  if (snapshot.outdated) return <Page>アプリを更新してください</Page>
+  if (snapshot.outdated) return <Page title="アプリを更新してください">{null}</Page>
   if (snapshot.rejected) return <Rejected />
   if (!snapshot.signedIn) return <Birth newborn={snapshot.newborn} unreadable={snapshot.unreadable} />
-  if (!snapshot.state) return <Page>{snapshot.online ? '開いています…' : 'つながるのを待っています…'}</Page>
+  if (!snapshot.state) return <Page title={snapshot.online ? '開いています…' : 'つながるのを待っています…'}>{null}</Page>
   return <House snapshot={snapshot} state={snapshot.state} />
 }
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="space-y-3">
-    <h2 className="text-sm font-semibold">{title}</h2>
+    <h2 className="px-1 font-semibold">{title}</h2>
     {children}
   </section>
-)
-
-export const Card = ({ children }: { children: React.ReactNode }) => (
-  <div className="space-y-3 rounded-xl bg-panel p-4">{children}</div>
 )
 
 export function Rejected() {
   const { busy, error, run } = useAction()
   return (
-    <Page>
-      <p>登録が見つかりません</p>
+    <Page title="登録が見つかりません">
       <Problem text={error} />
-      <Button disabled={busy} onClick={() => run(host.signOut)}>
-        はじめからやり直す
-      </Button>
+      <div className="text-center">
+        <Button big primary disabled={busy} onClick={() => run(host.signOut)}>
+          はじめからやり直す
+        </Button>
+      </div>
     </Page>
   )
 }
 
+type Tab = 'home' | 'friends' | 'settings'
+
 export function House({ snapshot, state }: { snapshot: Snapshot; state: State }) {
   const { me } = state
+  const [tab, setTab] = useState<Tab>('home')
   const [wardrobe, setWardrobe] = useState<Wardrobe | null>(null)
   const [dressing, setDressing] = useState(false)
   const offers = useHost<Offer[]>('offers', host.offers)
   const [asks, setAsks] = useState(false)
   useEffect(() => void host.wardrobe().then(setWardrobe), [])
   useEffect(() => void host.asksToShare().then(setAsks, () => {}), [])
-  if (dressing && wardrobe)
-    return (
-      <Page title={`${me.mascotName}の着せ替え`}>
-        <Dressing wardrobe={wardrobe} me={me} done={() => setDressing(false)} />
-      </Page>
-    )
-  const open = state.visits.filter((v) => v.state !== 'closed')
-  const untold = state.friends.filter((f) => f.receive === 'ask')
-  const mine = state.memories.filter((m) => m.ownerId === me.userId)
+  if (dressing && wardrobe) return <Dressing wardrobe={wardrobe} me={me} done={() => setDressing(false)} />
+  const hasTalks = me.remembers !== undefined && !snapshot.ownHead
+  const hasOffers = snapshot.ownHead && offers !== null && offers.length > 0
+  const tabs: { id: Tab; name: string }[] = [
+    { id: 'home', name: 'ホーム' },
+    { id: 'friends', name: '友達' },
+    ...(hasTalks || snapshot.ownHead ? [{ id: 'settings' as const, name: '設定' }] : []),
+  ]
   return (
-    <Page title={`${me.name}の家`} aside={!snapshot.online && 'つなぎ直しています'}>
+    <Page>
+      <Tabs name="家" all={tabs} now={tab} choose={setTab} />
       {!snapshot.saved && (
         <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
-      {asks && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
       {snapshot.drawnSimply && <Problem text="3Dの絵を描けないので、仮の絵で出しています。" />}
-      <div className="flex flex-wrap gap-2">
-        {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
-        <Button onClick={() => void host.openDiary()}>日記を読む</Button>
-      </div>
-      {state.friends.length > 0 && (
-        <Section title="おでかけと来客">
-          {untold.length > 0 && <Told friends={untold} />}
-          {open.map((visit) => (
-            <VisitCard key={visit.id} visit={visit} state={state} />
+      {tab === 'home' && (
+        <>
+          <Heading title={me.mascotName}>{snapshot.online ? whereIs(snapshot, state) : 'つなぎ直しています'}</Heading>
+          <div className="flex flex-wrap justify-center gap-2.5">
+            <Button primary onClick={() => void host.openDiary()}>
+              日記を読む
+            </Button>
+            {wardrobe && <Button onClick={() => setDressing(true)}>着せ替える</Button>}
+          </div>
+          {asks && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
+          {state.friends.length > 0 && <Comings state={state} />}
+        </>
+      )}
+      {tab === 'friends' && (
+        <>
+          {state.friends.map((friend) => (
+            <FriendCard key={friend.userId} friend={friend} state={state} />
           ))}
-          <Rest until={me.restUntil} />
+          {/* A code that was used is of no use any more. */}
+          <Invites key={state.friends.length} first={!state.friends.length} />
+          {/* Also before the first friend, so that one knows of it before connecting. */}
           {snapshot.ownHead && <RelayOnly on={snapshot.relayOnly} />}
-        </Section>
+        </>
       )}
-      <Section title="友達">
-        {state.friends.map((friend) => (
-          <FriendCard key={friend.userId} friend={friend} state={state} />
-        ))}
-        {/* A code that was used is of no use any more. */}
-        <Invites key={state.friends.length} first={!state.friends.length} />
-        {snapshot.ownHead && !state.friends.length && <RelayOnly on={snapshot.relayOnly} />}
-      </Section>
-      {me.remembers !== undefined && !snapshot.ownHead && (
-        <Section title="会話">
-          <Remembers on={me.remembers} />
-          {me.answersBy && <p className="text-sm">{whoAnswers(me.answersBy)}</p>}
-        </Section>
-      )}
-      {snapshot.ownHead && offers && offers.length > 0 && (
-        <Section title="ことば">
-          <Offers offers={offers} />
-        </Section>
-      )}
-      {snapshot.ownHead && (
-        <Section title="窓を見る">
-          <WatchView name={me.mascotName} />
-        </Section>
-      )}
-      {mine.length > 0 && (
-        <Section title={`${me.mascotName}のピン`}>
-          {mine.map((memory) => (
-            <PinCard key={memory.visitId} memory={memory} />
-          ))}
-        </Section>
+      {tab === 'settings' && (
+        <>
+          {hasTalks && (
+            <Section title="会話">
+              <Remembers on={me.remembers!} />
+              {me.answersBy && <p className="px-1 text-[13px] text-sub">{whoAnswers(me.answersBy)}</p>}
+            </Section>
+          )}
+          {hasOffers && (
+            <Section title="言語モデル">
+              <Offers offers={offers} />
+            </Section>
+          )}
+          {snapshot.ownHead && (
+            <Section title="見てもいいもの">
+              <WatchView name={me.mascotName} />
+            </Section>
+          )}
+        </>
       )}
     </Page>
   )
 }
 
+/** Who is out, who is here, and whether anyone may come. */
+function Comings({ state }: { state: State }) {
+  const untold = state.friends.filter((f) => f.receive === 'ask')
+  return (
+    <div className="space-y-3">
+      {untold.length > 0 && <Told friends={untold} />}
+      {state.visits
+        .filter((v) => v.state !== 'closed')
+        .map((visit) => (
+          <VisitCard key={visit.id} visit={visit} state={state} />
+        ))}
+      <Rest until={state.me.restUntil} />
+    </div>
+  )
+}
+
+/** Where it has gone is for the card below, and only when asked. */
+function whereIs(snapshot: Snapshot, { me, visits }: State) {
+  if (snapshot.here.includes(me.mascotId)) return 'デスクトップにいます'
+  return visits.some((v) => v.mascotId === me.mascotId && v.state !== 'closed') ? 'おでかけ中です' : null
+}
+
 const FAILED = {
-  DISK: 'PCに保存できませんでした。空きを確かめてください',
-  OFFLINE: '途中で切れました。続きから受け取れます',
-  GONE: 'いまは受け取れません',
+  DISK: 'PCに保存できませんでした。空き容量を確かめてください',
+  OFFLINE: '途中で切れました。続きからインストールできます',
+  GONE: 'いまはインストールできません',
 }
 
 const mb = (bytes: number) => `${Math.round(bytes / 1e6)}MB`
@@ -127,40 +147,48 @@ export function Offers({ offers }: { offers: Offer[] }) {
   const used = offers.find((offer) => offer.inUse)
   const coming = offers.find((offer) => offer.getting !== null)
   return (
-    <Card>
-      <p className="text-sm">
-        {used ? `${used.name}が、このPCの中でことばを考えています。` : 'いまは、決まった言い方で話します。ことばを考えるモデルを入れると、自分の言い方で話します。'}
+    <>
+      <p className="px-1 text-sm text-sub">
+        {used
+          ? `${used.name}が、このPCの中で返事を作っています。`
+          : 'インストールすると、このPCの中で返事を作ります。しなくても、決まった言い方で返事をします。'}
         話したことは、モデルを作った会社にも届きません。
       </p>
-      {offers.map((offer) => (
-        <div key={offer.id} className="space-y-1 border-t border-ink/12 pt-3">
-          <p className="font-medium">{offer.name}</p>
-          <p className="text-xs">
-            {mb(offer.bytes)}を受け取ります。使う間はメモリを約{offer.needsMb}MB使います。
-          </p>
-          <p className="text-xs">作った人: {offer.madeBy}</p>
-          <p className="text-xs">きまり: {offer.terms}</p>
-          <p className="text-xs break-all select-text">{offer.termsPage}</p>
-          {offer.getting !== null ? (
-            <div className="flex items-center gap-3">
-              <progress className="h-2 flex-1 accent-ink" aria-label={`${offer.name}を受け取っています`} max={offer.bytes} value={offer.getting} />
-              <span className="text-xs">{Math.floor((offer.getting / offer.bytes) * 100)}%</span>
-              <Button onClick={() => run(host.stopOffer)}>やめる</Button>
-            </div>
-          ) : offer.inUse ? (
-            <Button disabled={busy} onClick={() => run(host.removeOffer)}>
-              消して、決まった言い方に戻す
-            </Button>
-          ) : (
-            <Button disabled={busy || Boolean(coming)} onClick={() => run(() => host.getOffer(offer.id))}>
-              {used ? 'こちらに替える' : '受け取る'}
-            </Button>
-          )}
-          <Problem text={offer.failed && FAILED[offer.failed]} />
-        </div>
-      ))}
+      <Rows>
+        {offers.map((offer) => (
+          <div key={offer.id} className="space-y-3">
+            <Row title={offer.name} hint={`${offer.madeBy}・${mb(offer.bytes)}・使う間のメモリ 約${offer.needsMb}MB`}>
+              {offer.getting !== null ? (
+                <Button onClick={() => run(host.stopOffer)}>やめる</Button>
+              ) : offer.inUse ? (
+                <Button disabled={busy} onClick={() => run(host.removeOffer)}>
+                  削除
+                </Button>
+              ) : (
+                <Button primary={!used} disabled={busy || Boolean(coming)} onClick={() => run(() => host.getOffer(offer.id))}>
+                  {used ? 'こちらに替える' : 'インストール'}
+                </Button>
+              )}
+            </Row>
+            {offer.getting !== null && (
+              <div
+                role="progressbar"
+                aria-label={`${offer.name}をインストールしています`}
+                aria-valuenow={Math.floor((offer.getting / offer.bytes) * 100)}
+                className="h-2.5 overflow-hidden rounded-full bg-line"
+              >
+                <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${(offer.getting / offer.bytes) * 100}%` }} />
+              </div>
+            )}
+            <p className="text-xs break-words text-sub select-text">
+              使うときの条件: {offer.terms} {offer.termsPage}
+            </p>
+            <Problem text={offer.failed && FAILED[offer.failed]} />
+          </div>
+        ))}
+      </Rows>
       <Problem text={error} />
-    </Card>
+    </>
   )
 }
 
@@ -172,12 +200,12 @@ export function MayShare({ name, done }: { name: string; done: () => void }) {
   }
   return (
     <Card>
-      <p className="font-medium">「日記のこと、友達に話してもいい？」</p>
-      <p className="text-sm">
+      <p className="text-lg font-bold">「日記のこと、友達に話してもいい？」</p>
+      <p className="text-sm text-sub">
         {name}は、見たことや話したことを日記につけます。「いいよ」にすると、友達と、その子に話します。「ないしょ」と言ったことは話しません。日記でいつでも変えられます。
       </p>
       <div className="flex gap-2">
-        <Button disabled={busy} onClick={() => answer(true)}>
+        <Button primary disabled={busy} onClick={() => answer(true)}>
           いいよ
         </Button>
         <Button disabled={busy} onClick={() => answer(false)}>
@@ -206,10 +234,10 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 
   return (
     <Card>
-      <p className="font-medium">
+      <p className="font-semibold">
         <Name guest={!isOwner}>{who}</Name>
         {text}
-        {visit.called && <span className="ml-3 inline-block text-sm">{visit.called === 'coming' ? '帰るって' : 'まだ遊ぶって'}</span>}
+        {visit.called && <span className="ml-3 inline-block text-sm text-sub">{visit.called === 'coming' ? '帰るって' : 'まだ遊ぶって'}</span>}
       </p>
       {visit.state === 'active' && (
         <div className="flex flex-wrap gap-2">
@@ -254,17 +282,28 @@ export const Remembers = ({ on }: { on: boolean }) => (
   <Switch label="前に話したことを覚えていてもらう" hint="やめても、「前の話」は30日残り、いつでも消せます。" on={on} change={host.remember} />
 )
 
-export function Switch({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
+interface SwitchProps {
+  label: string
+  hint?: string
+  on: boolean
+  change: (on: boolean) => Promise<void>
+}
+
+export const Switch = (props: SwitchProps) => (
+  <Rows>
+    <SwitchRow {...props} />
+  </Rows>
+)
+
+export function SwitchRow({ label, hint, on, change }: SwitchProps) {
   const { busy, error, run } = useAction()
   return (
-    <Card>
-      <label className="flex min-h-10 items-center gap-2 font-medium">
-        <input type="checkbox" className="size-4 accent-ink" checked={on} disabled={busy} onChange={(e) => run(() => change(e.target.checked))} />
-        {label}
-      </label>
-      <p className="text-sm">{hint}</p>
+    <div className="space-y-3">
+      <Row title={label} hint={hint}>
+        <Toggle on={on} aria-label={label} disabled={busy} onClick={() => run(() => change(!on))} />
+      </Row>
       <Problem text={error} />
-    </Card>
+    </div>
   )
 }
 
@@ -277,7 +316,7 @@ export function Told({ friends }: { friends: Friend[] }) {
     })
   return (
     <Card>
-      <h3 className="font-medium">友達の子が、自分で遊びに来るようになります</h3>
+      <h3 className="text-lg font-bold">友達の子が、自分で遊びに来るようになります</h3>
       <Guests />
       <div className="flex flex-wrap gap-2">
         <Button primary disabled={busy} onClick={() => answer('auto')}>
@@ -292,61 +331,40 @@ export function Told({ friends }: { friends: Friend[] }) {
   )
 }
 
-const RECEIVE: Partial<Record<ReceiveMode, string>> = {
-  auto: '来ていい',
-  deny: '来ないで',
-}
-
 export function FriendCard({ friend, state }: { friend: Friend; state: State }) {
   const [leaves, setLeaves] = useState(false)
   const { busy, error, run } = useAction()
   return (
-    <Card>
-      <h3 className="font-medium">
-        <Name guest>{friend.mascotName}</Name>と{friend.name}
-      </h3>
-      <Words
-        label={`${friend.name}に伝えること`}
-        hint={`${state.me.mascotName}が次に行ったとき、そのまま伝わります`}
-        saved={friend.note}
-        save={(note) => host.setNote(friend.userId, note)}
-        canTakeBack
-      />
-      <label className="flex flex-wrap items-center gap-2 text-sm">
-        {friend.mascotName}は
-        <select
-          value={friend.receive}
-          disabled={busy}
-          className="min-h-10 rounded-lg bg-ink/8 px-2"
-          onChange={(e) => run(() => host.setReceive(friend.userId, e.target.value as ReceiveMode))}
-        >
-          {friend.receive === 'ask' && <option value="ask">まだ来ない</option>}
-          {Object.entries(RECEIVE).map(([mode, label]) => (
-            <option key={mode} value={mode}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {leaves ? (
-        <div className="space-y-2">
-          <p className="text-sm">
-            もらったピンも、あげたピンも、友達についての日記も消えます。元に戻せません。相手に通知は行きません。
-          </p>
-          <div className="flex gap-2">
-            <Button disabled={busy} onClick={() => run(() => host.unfriend(friend.userId))}>
-              友達をやめる
-            </Button>
-            <Button onClick={() => setLeaves(false)}>やめない</Button>
+    <section className="space-y-2">
+      <Rows>
+        <Row title={<Name guest>{friend.mascotName}</Name>} hint={`${friend.name}の子`} />
+        <SwitchRow label="遊びに来てもいい" on={friend.receive === 'auto'} change={(on) => host.setReceive(friend.userId, on ? 'auto' : 'deny')} />
+        <Words
+          label={`${friend.name}に伝えること`}
+          hint={`${state.me.mascotName}が次に行ったとき、そのまま伝わります`}
+          saved={friend.note}
+          save={(note) => host.setNote(friend.userId, note)}
+          canTakeBack
+        />
+        {leaves && (
+          <div className="space-y-3">
+            <Row title={`${friend.name}と友達をやめますか？`} hint="友達についての日記も消えます。元に戻せません。相手に通知は行きません。" />
+            <div className="flex gap-2">
+              <Button disabled={busy} onClick={() => run(() => host.unfriend(friend.userId))}>
+                友達をやめる
+              </Button>
+              <Button onClick={() => setLeaves(false)}>やめない</Button>
+            </div>
+            <Problem text={error} />
           </div>
-        </div>
-      ) : (
-        <button type="button" className="text-xs underline" onClick={() => setLeaves(true)}>
+        )}
+      </Rows>
+      {!leaves && (
+        <Link className="px-1" onClick={() => setLeaves(true)}>
           友達をやめる…
-        </button>
+        </Link>
       )}
-      <Problem text={error} />
-    </Card>
+    </section>
   )
 }
 
@@ -389,61 +407,52 @@ function Words({ label, hint, saved, save, canTakeBack }: WordsProps) {
 }
 
 export function Invites({ first }: { first: boolean }) {
-  const [code, setCode] = useState('')
+  const [code, setCode] = useState<string | null>(null)
   const [mine, setMine] = useState<{ code: string; expiresAt: number } | null>(null)
   const make = useAction()
   const redeem = useAction()
+  const given = mine && Date.now() < mine.expiresAt ? mine.code : null
   return (
-    <Card>
-      <h3 className="font-medium">{first ? '友達を呼ぼう' : '友達を増やす'}</h3>
-      {mine && Date.now() < mine.expiresAt ? (
-        <div className="space-y-1">
-          <Field label="友達に渡すコード" readOnly value={mine.code} onFocus={(e) => e.target.select()} />
-          <p className="text-xs">1人だけ、24時間</p>
-        </div>
-      ) : (
-        <Button disabled={make.busy} onClick={() => make.run(async () => setMine(await host.createInvite()))}>
-          招待コードを作る
-        </Button>
-      )}
-      <Problem text={make.error} />
-      <form
-        className="space-y-3"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          if (await redeem.run(() => host.redeemInvite(code.trim()))) setCode('')
-        }}
-      >
-        <Field label="もらったコード" required maxLength={200} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-        <Guests />
-        <Problem text={redeem.error} />
-        <Button type="submit" disabled={redeem.busy}>
-          友達になる
-        </Button>
-      </form>
-    </Card>
-  )
-}
-
-export function PinCard({ memory }: { memory: Memory }) {
-  const { busy, error, run } = useAction()
-  return (
-    <Card>
-      <div className="flex items-center gap-3">
-        <PinIcon pin={memory.pin} size={36} />
-        <div className="flex-1">
-          <p className="font-medium">
-            {memory.giverName}の{PIN_NAMES[memory.pin]}
-          </p>
-          <p className="text-xs">
-            {new Date(memory.at).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })}
-          </p>
-        </div>
-        <Button disabled={busy} onClick={() => run(() => host.setWorn(memory.visitId, !memory.worn))}>
-          {memory.worn ? 'しまう' : 'つける'}
-        </Button>
+    <section className="space-y-5">
+      <Heading title={first ? '友達を追加する' : '友達を増やす'}>anoneは、友達のおうちに遊びに行くことができます。</Heading>
+      {given ? (
+        <Card>
+          <Field label="友達に渡すコード" hint="1人だけ、24時間使えます" readOnly value={given} onFocus={(e) => e.target.select()} />
+        </Card>
+      ) : null}
+      <div className="flex flex-wrap justify-center gap-2.5">
+        {!given && (
+          <Button primary big disabled={make.busy} onClick={() => make.run(async () => setMine(await host.createInvite()))}>
+            友達を招待する
+          </Button>
+        )}
+        {code === null && (
+          <Button big onClick={() => setCode('')}>
+            招待コードを入力
+          </Button>
+        )}
       </div>
-      <Problem text={error} />
-    </Card>
+      <Problem text={make.error} />
+      {code !== null && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (await redeem.run(() => host.redeemInvite(code.trim()))) setCode(null)
+          }}
+        >
+          <Card>
+            <Field label="もらった招待コード" autoFocus required maxLength={200} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+            <Guests />
+            <Problem text={redeem.error} />
+            <div className="flex gap-2">
+              <Button primary type="submit" disabled={redeem.busy}>
+                友達になる
+              </Button>
+              <Button onClick={() => setCode(null)}>やめる</Button>
+            </div>
+          </Card>
+        </form>
+      )}
+    </section>
   )
 }

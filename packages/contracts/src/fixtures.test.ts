@@ -41,9 +41,12 @@ test.each(Object.entries({ ...schemas, ...unpublished }))('%s.json matches its s
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(`../fixtures/${path}.json`, import.meta.url), 'utf8'))
 
+/** Pins are gone. An app from before reads that there are none. */
+const EMPTIED = ['state.memories[0]', 'state.visits[0].pin']
+
 /** Everything that `old` has is still there, as the same kind of thing. */
 function expectStillThere(now: unknown, old: unknown, path: string) {
-  if (old === null) return
+  if (old === null || EMPTIED.includes(path)) return
   if (Array.isArray(old)) {
     if (old.length) expectStillThere((now as unknown[])[0], old[0], `${path}[0]`)
   } else if (typeof old === 'object') {

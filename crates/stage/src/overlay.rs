@@ -1,4 +1,4 @@
-//! What is around the mascots: names, pins, what is said and the cushion. It changes rarely, so it is an SVG that is painted to
+//! What is around the mascots: names, what is said and the cushion. It changes rarely, so it is an SVG that is painted to
 //! memory when it does, and the window only shows the picture.
 
 use crate::{
@@ -7,10 +7,7 @@ use crate::{
     marks::{Mark, Sign},
     theme::Theme,
 };
-use anone_core::{
-    Actor, Cushion, Place, Scene,
-    types::{Called, Pin},
-};
+use anone_core::{Actor, Cushion, Place, Scene, types::Called};
 use resvg::{
     tiny_skia::{Pixmap, Transform},
     usvg::{self, FontdbResolver, Resolvers, Tree, fontdb::Database},
@@ -41,7 +38,7 @@ pub const HEAD_TOP: f64 = HEAD - 58.0;
 /// Around a surface, for a wall behind the window that has the same color.
 const EDGE: f64 = 1.0;
 /// The corners of a surface.
-const ROUND: f64 = 12.0;
+const ROUND: f64 = 17.0;
 const LABEL_HEIGHT: f64 = 22.0;
 const LABEL_TOP: f64 = SIZE.1 - LABEL_HEIGHT - 4.0;
 const MARGIN: f64 = 8.0;
@@ -300,22 +297,7 @@ impl<'a> Sheet<'a> {
         if name.is_empty() || !is_named {
             return;
         }
-        // The pin hangs on the name, because the mascot moves and this picture does not.
-        let room = if actor.pin.is_some() { 20.0 } else { 0.0 };
-        // It hangs where the dot would be.
-        let dot = actor.pin.is_none().then(|| self.color(actor.place));
-        let (label, _) = self.label(&name, left + (BOX_WIDTH + room) / 2.0, BOX_WIDTH - room, dot);
-        if let Some(pin) = actor.pin {
-            let (x, y) = (label - 8.0, LABEL_TOP + LABEL_HEIGHT / 2.0);
-            let Theme { ink, gift, .. } = &self.painter.theme;
-            let shape = pin_shape(pin);
-            self.add(format_args!(
-                r#"<circle cx="{x}" cy="{y}" r="14" fill="{gift}"/>
-                <g transform="translate({} {})" fill="{ink}" stroke="{gift}" stroke-width="1.5" stroke-linejoin="round">{shape}</g>"#,
-                x - 12.0,
-                y - 12.0,
-            ));
-        }
+        self.label(&name, left + BOX_WIDTH / 2.0, BOX_WIDTH, Some(self.color(actor.place)));
     }
 
     fn mark(&mut self, mark: &Mark, is_high: bool) {
@@ -361,7 +343,7 @@ impl<'a> Sheet<'a> {
         let before = if dot.is_some() { DOT } else { 0.0 };
         let width = self.painter.width(&text, FONT) + before + 2.0 * PADDING;
         let left = (center - width / 2.0).min(SIZE.0 - MARGIN - width);
-        self.surface(left, LABEL_TOP, width, LABEL_HEIGHT, 7.0);
+        self.surface(left, LABEL_TOP, width, LABEL_HEIGHT, LABEL_HEIGHT / 2.0);
         if let Some(color) = dot {
             self.dot(left + PADDING, LABEL_TOP + LABEL_HEIGHT / 2.0, color);
         }
@@ -443,20 +425,6 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// The same shapes as in ui.tsx, 24 pixels wide. They are filled, and lines are in the color of what is around them.
-fn pin_shape(pin: Pin) -> &'static str {
-    match pin {
-        Pin::PaperPlane => r#"<path d="M4 12 20 5l-5 14-3.5-5.5L4 12Z" stroke="none"/><path d="M11.5 13.5 20 5"/>"#,
-        Pin::Star => {
-            r#"<path d="m12 4 2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8L7 19l1.1-5.5L4 9.7 9.6 9 12 4Z" stroke="none"/>"#
-        }
-        Pin::Leaf => r#"<path d="M5 19C4 10 10 5 20 4c0 10-5 16-15 15Z" stroke="none"/><path d="m4 20 10-10"/>"#,
-        Pin::Coffee => {
-            r#"<path d="M14 9h3.5a2.8 2.8 0 0 1 0 5.6H14V13h3a1.2 1.2 0 0 0 0-2.4h-3Z" stroke="none"/><path d="M5 7.5h10.5V14a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4Z" stroke="none"/>"#
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,7 +443,6 @@ mod tests {
             bond: Default::default(),
             fondness: Default::default(),
             loose: false,
-            pin: None,
             thinking: false,
             asleep: false,
             mood: None,

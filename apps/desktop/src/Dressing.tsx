@@ -1,7 +1,7 @@
 import type { Accessory, Look, State } from '@anone/contracts'
 import { useEffect, useState } from 'react'
 import { type Wardrobe, host, useAction } from './host.ts'
-import { Button, Footer, Problem } from './ui.tsx'
+import { Button, Footer, Page, Problem, Tabs } from './ui.tsx'
 
 const FACE = 'face'
 
@@ -55,19 +55,21 @@ export function Dressing({ wardrobe, me, done }: { wardrobe: Wardrobe; me: State
   useEffect(() => void host.tryOn(look), [look])
   useEffect(() => () => void host.tryOn(null), [])
   return (
-    <div className="space-y-6">
+    <Page>
       <Choices wardrobe={wardrobe} look={look} setLook={setLook} />
       <Problem text={error} />
       <Footer>
+        <Button disabled={busy} onClick={done}>
+          やめる
+        </Button>
+        <Button className="ml-auto" onClick={() => setLook(surprise(wardrobe))}>
+          おまかせ
+        </Button>
         <Button primary disabled={busy} onClick={async () => (await run(() => host.setLook(me.mascotId, look))) && done()}>
           これにする
         </Button>
-        <Button onClick={() => setLook(surprise(wardrobe))}>おまかせ</Button>
-        <Button className="ml-auto" disabled={busy} onClick={done}>
-          やめる
-        </Button>
       </Footer>
-    </div>
+    </Page>
   )
 }
 
@@ -94,20 +96,10 @@ export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
   }
   return (
     <>
-      <div role="tablist" className="sticky top-0 z-10 -mt-3 mb-3 flex flex-wrap gap-1 bg-paper py-3">
-        {tabs.map(({ id, name }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            className="min-h-9 rounded-lg px-3 text-sm font-medium hover:bg-ink/8 aria-selected:bg-ink aria-selected:text-paper"
-            onClick={() => setTab(id)}
-          >
-            {name}
-          </button>
-        ))}
+      <div className="sticky top-0 z-10 -mx-4 -mt-5 bg-paper py-2">
+        <Tabs name="どこを選ぶか" all={tabs} now={tab} choose={setTab} />
       </div>
+      {tab !== FIRST && <h1 className="text-[30px] leading-snug font-bold tracking-[-0.01em]">{tabs.find((t) => t.id === tab)?.name}は？</h1>}
 
       {colors.map(({ id, name, swatches }) => (
         <Swatches
@@ -130,7 +122,7 @@ export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-2.5">
         {tab === FIRST && first?.content}
         {slot && !slot.required && (
           <Choice name="なし" chosen={!look.parts[slot.id]} choose={() => setLook({ ...look, parts: { ...look.parts, [slot.id]: null } })} />
@@ -177,14 +169,14 @@ interface SwatchesProps {
 }
 
 const Swatches = ({ name, swatches, chosen, choose }: SwatchesProps) => (
-  <div role="group" aria-label={`${name}の色`} className="flex flex-wrap gap-2">
+  <div role="group" aria-label={`${name}の色`} className="flex flex-wrap gap-2.5">
     {swatches.map((color) => (
       <button
         key={color}
         type="button"
         aria-label={color}
         aria-pressed={chosen === color}
-        className="size-7 rounded-full inset-ring inset-ring-ink/15 ring-offset-2 ring-offset-paper aria-pressed:ring-2 aria-pressed:ring-ink"
+        className="size-9 rounded-full transition-transform hover:scale-110 motion-reduce:transition-none inset-ring inset-ring-ink/15 ring-offset-2 ring-offset-paper aria-pressed:ring-2 aria-pressed:ring-ink"
         style={{ background: color }}
         onClick={() => choose(color)}
       />
@@ -195,21 +187,19 @@ const Swatches = ({ name, swatches, chosen, choose }: SwatchesProps) => (
 interface ChoiceProps {
   name: string
   picture?: string
-  /** The picture says it all. */
-  hideName?: boolean
   chosen: boolean
   choose: () => void
 }
 
-export const Choice = ({ name, picture, hideName, chosen, choose }: ChoiceProps) => (
+export const Choice = ({ name, picture, chosen, choose }: ChoiceProps) => (
   <button
     type="button"
     aria-pressed={chosen}
     aria-label={name}
-    className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg bg-panel p-1.5 text-xs hover:bg-ink/10 aria-pressed:bg-own"
+    title={name}
+    className={`flex items-center justify-center rounded-[18px] bg-field p-1.5 text-[15px] font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-94 aria-pressed:bg-own motion-reduce:transition-none ${picture ? 'min-h-25' : 'min-h-15'}`}
     onClick={choose}
   >
-    {picture && <img src={picture} alt="" width={72} height={72} loading="lazy" />}
-    {!hideName && name}
+    {picture ? <img src={picture} alt="" width={84} height={84} loading="lazy" /> : name}
   </button>
 )

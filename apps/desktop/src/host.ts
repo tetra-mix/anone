@@ -1,4 +1,4 @@
-import type { Look, Pin, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
+import type { Look, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
@@ -134,12 +134,10 @@ export const host = {
   rest: (on: boolean) => invoke<void>('rest', { on }),
   remember: (on: boolean) => invoke<void>('remember', { on }),
   unfriend: (friend: string) => invoke<void>('unfriend', { friend }),
-  setWorn: (visit: string, worn: boolean) => invoke<void>('set_worn', { visit, worn }),
   wardrobe: () => invoke<Wardrobe | null>('wardrobe'),
   tryOn: (look: Look | null) => invoke<void>('try_on', { look }),
   setLook: (mascot: string, look: Look) => invoke<void>('set_look', { mascot, look }),
   act: (mascot: string, visit: string, action: VisitAction) => invoke<void>('act', { mascot, visit, action }),
-  givePin: (mascot: string, visit: string, pin: Pin) => invoke<void>('give_pin', { mascot, visit, pin }),
   /** `sentTo` is the company that the person has been told it goes to. */
   say: (mascot: string, text: string, sentTo?: string) => invoke<void>('say', { mascot, text, sentTo }),
   clearTurns: (mascot: string) => invoke<void>('clear_turns', { mascot }),

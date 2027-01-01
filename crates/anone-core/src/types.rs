@@ -10,15 +10,6 @@ pub const REVISION_HEADER: &str = "x-anone-revision";
 pub const BRAIN_HEADER: &str = "x-anone-brain";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Pin {
-    PaperPlane,
-    Star,
-    Leaf,
-    Coffee,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Receive {
     /// The person has not been told yet that mascots come without asking. So none comes.
@@ -355,7 +346,6 @@ pub enum Fondness {
 pub enum TaleKind {
     Played,
     Petted,
-    Pin,
     Quarrelled,
     MadeUp,
     HostSlept,
@@ -407,7 +397,6 @@ pub struct Visit {
     pub reply: Option<String>,
     pub called: Option<Called>,
     pub reason: Option<CloseReason>,
-    pub pin: Option<Pin>,
     pub version: u64,
     /// Only while it is on its way or there, and only when its head stays at home. Without it, the server speaks for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -476,20 +465,6 @@ pub struct Friend {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Memory {
-    pub visit_id: Uuid,
-    pub mascot_id: Uuid,
-    pub mascot_name: String,
-    pub giver_id: Uuid,
-    pub giver_name: String,
-    pub owner_id: Uuid,
-    pub pin: Pin,
-    pub worn: bool,
-    pub at: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Me {
     pub user_id: Uuid,
     pub name: String,
@@ -518,8 +493,6 @@ pub struct State {
     pub me: Me,
     pub friends: Vec<Friend>,
     pub visits: Vec<Visit>,
-    /// The latest first.
-    pub memories: Vec<Memory>,
     pub tales: Vec<Tale>,
 }
 
@@ -658,7 +631,18 @@ mod tests {
     fn round_trip<T: DeserializeOwned + Serialize>(json: &str) {
         let before: serde_json::Value = serde_json::from_str(json).unwrap();
         let typed: T = serde_json::from_value(before.clone()).unwrap();
-        assert_eq!(serde_json::to_value(typed).unwrap(), before);
+        assert_eq!(serde_json::to_value(typed).unwrap(), without_pins(before));
+    }
+
+    /// Servers still send where they were, for apps from before, and this one does not look at it.
+    fn without_pins(mut value: serde_json::Value) -> serde_json::Value {
+        if let Some(state) = value.as_object_mut() {
+            state.remove("memories");
+            for visit in state.get_mut("visits").and_then(|visits| visits.as_array_mut()).into_iter().flatten() {
+                visit.as_object_mut().unwrap().remove("pin");
+            }
+        }
+        value
     }
 
     macro_rules! fixture {

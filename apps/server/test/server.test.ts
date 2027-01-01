@@ -93,7 +93,7 @@ describe('joining', () => {
 })
 
 describe('the round trip', () => {
-  test('visit, pin, home', async () => {
+  test('visit, home', async () => {
     const { aki, ren } = await Person.pair()
     const { visit, lease } = await (async () => {
       await aki.ok('PUT', `/v1/friends/${ren.id}/note`, { note: '紙飛行機の続き、気になってるんだって' })
@@ -102,10 +102,6 @@ describe('the round trip', () => {
     expect((await aki.state()).friends[0]?.note, 'it is told once').toBeNull()
     expect(await aki.refused('POST', `/v1/mascots/${aki.mascot}/lease/claim`)).toBe('NOT_HERE')
     expect((await ren.visit(visit.id))?.note).toBe('紙飛行機の続き、気になってるんだって')
-
-    await ren.ok('PUT', `/v1/mascots/${aki.mascot}/visits/${visit.id}/pin`, { pin: 'paper-plane' })
-    expect((await ren.visit(visit.id))?.pin).toBe('paper-plane')
-    expect((await aki.visit(visit.id))?.pin).toBeNull()
 
     expect((await ren.act(visit, 'dismiss')).state).toBe('returning')
     expect(await aki.visit(visit.id)).toMatchObject({ reason: 'went_home', deadline: null })
@@ -116,26 +112,7 @@ describe('the round trip', () => {
 
     expect((await ren.act(visit, 'hidden')).state).toBe('closed')
     await aki.claim()
-    expect((await aki.state()).memories).toMatchObject([{ giverId: ren.id, pin: 'paper-plane', worn: true }])
-    expect((await ren.state()).memories).toMatchObject([{ giverId: ren.id, mascotId: aki.mascot }])
     expect(aki.events.some((e) => e.type === 'changed')).toBe(true)
-  })
-
-  test('a second pin waits beside the first, and only one is worn', async () => {
-    const { aki, ren } = await Person.pair()
-    const given: Visit[] = []
-    for (const pin of ['star', 'leaf']) {
-      const { visit } = await arrive(aki, ren)
-      await ren.ok('PUT', `/v1/mascots/${aki.mascot}/visits/${visit.id}/pin`, { pin })
-      await dismiss(ren, visit)
-      await pass(aki.mascot, 61 * 60_000)
-      given.push(visit)
-    }
-    const worn = async () => (await aki.state()).memories.filter((m) => m.worn).map((m) => m.pin)
-    expect(await worn()).toEqual(['star'])
-    await aki.ok('PATCH', `/v1/memories/${given[1]!.id}`, { worn: true })
-    expect(await worn()).toEqual(['leaf'])
-    expect(await ren.refused('PATCH', `/v1/memories/${given[1]!.id}`, { worn: true })).toBe('NOT_FOUND')
   })
 })
 
@@ -518,17 +495,16 @@ describe('what stays between whom', () => {
     })
   })
 
-  test('ending a friendship brings the mascot home and takes the memories', async () => {
+  test('ending a friendship brings the mascot home', async () => {
     const { aki, ren } = await Person.pair()
     const first = await arrive(aki, ren)
-    await ren.ok('PUT', `/v1/mascots/${aki.mascot}/visits/${first.visit.id}/pin`, { pin: 'star' })
     await dismiss(ren, first.visit)
     await pass(aki.mascot, 61 * 60_000)
     const { visit } = await arrive(aki, ren)
     await ren.ok('DELETE', `/v1/friends/${aki.id}`)
     expect(await ren.visit(visit.id)).toMatchObject({ state: 'returning', reason: 'unfriended' })
     await ren.act(visit, 'hidden')
-    for (const person of [aki, ren]) expect(await person.state()).toMatchObject({ friends: [], memories: [] })
+    for (const person of [aki, ren]) expect(await person.state()).toMatchObject({ friends: [] })
     await pass(aki.mascot, 61 * 60_000)
     expect(await setOut(aki)).toBeUndefined()
   })

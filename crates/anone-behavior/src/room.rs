@@ -46,8 +46,6 @@ const HAS_COMPANY: f32 = -15.0;
 pub enum Topic {
     FirstVisit,
     VisitAgain,
-    /// The person at this PC has given the guest a pin.
-    Pin,
     LeavesSoon,
     /// The own mascot comes home, and finds a guest there.
     CameBack,
