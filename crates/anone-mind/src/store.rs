@@ -48,7 +48,10 @@ const SHAPES: &[&str] = &["
     ) without rowid;
     create index goal_event on goal_from(event);
     create table settings (name text primary key, value integer not null);
-"];
+",
+    // The apps that it may look at.
+    "create table permits (app text primary key) without rowid;",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -131,7 +134,15 @@ impl Store {
         let is_private = said.is_some_and(|said| keeps_secret(said) || is_sensitive(said))
             || is_sensitive(&event.fact)
             || event.topics.iter().any(|topic| is_sensitive(topic));
-        let share = if is_private { Share::Private } else { Share::Held { left_ms: HOLD_MS } };
+        self.put_down(event, text, if is_private { Share::Private } else { Share::Held { left_ms: HOLD_MS } })
+    }
+
+    /// The same, and nobody else is told until the person says so. For what it only guesses.
+    pub fn remember_private(&mut self, event: &Event, text: &str) -> Result<EventId, Error> {
+        self.put_down(event, text, Share::Private)
+    }
+
+    fn put_down(&mut self, event: &Event, text: &str, share: Share) -> Result<EventId, Error> {
         let tx = self.sql.transaction()?;
         tx.execute(
             "insert into events (at, kind, source, who, fact, topics, feeling, peer, visit) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -270,6 +281,27 @@ impl Store {
         let told: Vec<(String, i64)> =
             query.query_map([event.0], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
         Ok(told.into_iter().filter_map(|(peer, at)| Some((peer.parse().ok()?, at))).collect())
+    }
+
+    /// Whether it may look at windows at all. Off to begin with.
+    pub fn looks(&self) -> Result<bool, Error> {
+        Ok(self.get("looks")? == 1)
+    }
+
+    pub fn set_looks(&mut self, on: bool) -> Result<(), Error> {
+        self.set("looks", u64::from(on))
+    }
+
+    /// The apps whose windows it may look at.
+    pub fn permits(&self) -> Result<Vec<String>, Error> {
+        let mut query = self.sql.prepare_cached("select app from permits order by app")?;
+        Ok(query.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?)
+    }
+
+    pub fn set_permit(&mut self, app: &str, on: bool) -> Result<(), Error> {
+        let sql = if on { "insert or ignore into permits values (?)" } else { "delete from permits where app = ?" };
+        self.sql.execute(sql, [app])?;
+        Ok(())
     }
 
     pub fn notes(&self) -> Result<Vec<Note>, Error> {
