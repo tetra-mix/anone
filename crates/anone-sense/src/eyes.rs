@@ -1,8 +1,8 @@
 //! What a system has to offer for looking at windows. It only says how things are. Whether that will do is decided in `job.rs`, in
 //! one place for all systems.
 
-use crate::tree::Node;
-use std::fmt;
+use crate::{picture::Picture, tree::Node};
+use std::{fmt, time::Duration};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct App {
@@ -96,6 +96,14 @@ pub trait Eyes: Send {
 
     /// What is in the window, as it is there for screen readers. Nothing is read before someone asks the node for it.
     fn content(&mut self, clear: Clear) -> Result<Box<dyn Node>, Refusal>;
+
+    /// Some apps only begin to get that ready when they are asked for it the first time. This is how long they get for it.
+    fn wait(&mut self) {
+        std::thread::sleep(Duration::from_millis(700));
+    }
+
+    /// What can be seen of this window, and of no other. It goes nowhere but into memory. `Unreadable` if the system does not let it.
+    fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal>;
 }
 
 /// Why it did not look, or why nothing came of it.

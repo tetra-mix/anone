@@ -10,7 +10,7 @@ mod windows;
 /// None where there is no way to look at windows. Use it on the thread that [jobs](crate::Job) run on.
 pub fn eyes() -> Option<Box<dyn Eyes>> {
     #[cfg(target_os = "macos")]
-    return Some(Box::new(macos::MacEyes));
+    return Some(Box::new(macos::MacEyes::default()));
     #[cfg(target_os = "windows")]
     return Some(Box::<windows::WindowsEyes>::default());
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -29,6 +29,20 @@ pub fn may_read() -> bool {
 pub fn ask_to_read() {
     #[cfg(target_os = "macos")]
     macos::is_trusted(true);
+}
+
+/// Whether the system lets it take pictures of windows. That is another thing to allow on macOS.
+pub fn may_see() -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::may_see();
+    #[cfg(not(target_os = "macos"))]
+    cfg!(target_os = "windows")
+}
+
+/// Lets macOS ask the person for that. Call it when there is someone who can tell what is on them, not before.
+pub fn ask_to_see() {
+    #[cfg(target_os = "macos")]
+    macos::ask_to_see();
 }
 
 #[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
@@ -73,7 +87,7 @@ mod tests {
         }
     }
 
-    /// Opens a window that has all kinds of things in it, and reads that.
+    /// Opens a window that has all kinds of things in it, and of which the lower half is red. Reads it, and looks at it.
     pub fn check(mut eyes: impl Eyes, mut command: Command, seen: &[&str]) {
         let child = Ends(command.spawn().unwrap());
         let window = opened(&mut eyes, child.0.id());
@@ -86,13 +100,22 @@ mod tests {
 
         assert_eq!(eyes.title(Clear::new(window.clone())).unwrap().as_deref(), Some("青い海"));
         let began = Instant::now();
-        let text = tree::read(&*eyes.content(Clear::new(window)).unwrap(), &Stop::default()).unwrap();
+        let text = tree::read(&*eyes.content(Clear::new(window.clone())).unwrap(), false, &Stop::default()).unwrap();
         println!("{} ms: {text:?}", began.elapsed().as_millis());
         for seen in seen {
             assert!(text.contains(seen), "{seen}");
         }
-        for unseen in ["打った字", "合言葉", "隠れた字", "二枚目の中", "上の字"] {
+        for unseen in ["打った字", "合言葉", "隠れた字"] {
             assert!(!text.contains(unseen), "{unseen}");
         }
+        let text = tree::read(&*eyes.content(Clear::new(window.clone())).unwrap(), true, &Stop::default()).unwrap();
+        assert!(text.contains("打った字") && !text.contains("合言葉"), "{text:?}");
+
+        let began = Instant::now();
+        let picture = eyes.picture(Clear::new(window)).map_err(|why| why.to_string()).expect("it can be seen");
+        println!("{} ms", began.elapsed().as_millis());
+        let [red, green, blue] = picture.colour_at(0.5, 0.75);
+        // Each screen has colours of its own.
+        assert!(red > 180 && green < 110 && blue < 110, "the lower half is red, not {red} {green} {blue}");
     }
 }

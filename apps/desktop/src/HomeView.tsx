@@ -128,7 +128,7 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
   }
 
   const hasTalks = me.remembers !== undefined && !snapshot.ownHead
-  const hasOffers = snapshot.ownHead && offers !== null && offers.length > 0
+  const hasOffers = snapshot.ownHead && offers !== null && offers.some((offer) => offer.job === 'words')
   const isGetting = Boolean(offers?.some((offer) => offer.getting !== null))
   const tabs: { id: Tab; name: string }[] = [
     { id: 'home', name: 'ホーム' },
@@ -224,12 +224,12 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
                     )}
                     {hasOffers && (
                       <Section title="言語モデル">
-                        <Offers offers={offers.filter((offer) => !offer.reads)} isBusy={isGetting} />
+                        <Offers offers={offers.filter((offer) => offer.job === 'words')} isBusy={isGetting} />
                       </Section>
                     )}
                     {hasOffers && (
                       <Section title="思い出の探し方">
-                        <Readers offers={offers.filter((offer) => offer.reads)} isBusy={isGetting} />
+                        <Readers offers={offers.filter((offer) => offer.job === 'meanings')} isBusy={isGetting} />
                       </Section>
                     )}
                     {snapshot.ownHead && (
@@ -389,39 +389,47 @@ function OfferRows({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
     <>
       <Rows>
         {offers.map((offer) => (
-          <div key={offer.id} className="space-y-3">
-            <Row title={offer.name} hint={`${offer.madeBy}・${mb(offer.bytes)}・使う間のメモリ 約${offer.needsMb}MB`}>
-              {offer.getting !== null ? (
-                <Button onClick={() => run(host.stopOffer)}>やめる</Button>
-              ) : offer.inUse ? (
-                <Button disabled={busy} onClick={() => run(() => host.removeOffer(offer.id))}>
-                  削除
-                </Button>
-              ) : (
-                <Button primary={!used} disabled={busy || isBusy} onClick={() => run(() => host.getOffer(offer.id))}>
-                  {used ? 'こちらに替える' : 'インストール'}
-                </Button>
-              )}
-            </Row>
-            {offer.getting !== null && (
-              <div
-                role="progressbar"
-                aria-label={`${offer.name}をインストールしています`}
-                aria-valuenow={Math.floor((offer.getting / offer.bytes) * 100)}
-                className="h-2.5 overflow-hidden rounded-full bg-line"
-              >
-                <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${(offer.getting / offer.bytes) * 100}%` }} />
-              </div>
-            )}
-            <p className="text-xs break-words text-sub select-text">
-              使うときの条件: {offer.terms} {offer.termsPage}
-            </p>
-            <Problem text={offer.failed && FAILED[offer.failed]} />
-          </div>
+          <OfferRow key={offer.id} offer={offer} get={used ? 'こちらに替える' : 'インストール'} primary={!used} waits={isBusy} />
         ))}
       </Rows>
-      <Problem text={error} />
     </>
+  )
+}
+
+/** One model, with all that the person should know before they get it. */
+export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: string; primary: boolean; waits: boolean }) {
+  const { busy, error, run } = useAction()
+  return (
+    <div className="space-y-3">
+      <Row title={offer.name} hint={`${offer.madeBy}・${mb(offer.bytes)}・使う間のメモリ 約${offer.needsMb}MB`}>
+        {offer.getting !== null ? (
+          <Button onClick={() => run(host.stopOffer)}>やめる</Button>
+        ) : offer.inUse ? (
+          <Button disabled={busy} onClick={() => run(() => host.removeOffer(offer.id))}>
+            削除
+          </Button>
+        ) : (
+          <Button primary={primary} disabled={busy || waits} onClick={() => run(() => host.getOffer(offer.id))}>
+            {get}
+          </Button>
+        )}
+      </Row>
+      {offer.getting !== null && (
+        <div
+          role="progressbar"
+          aria-label={`${offer.name}をインストールしています`}
+          aria-valuenow={Math.floor((offer.getting / offer.bytes) * 100)}
+          className="h-2.5 overflow-hidden rounded-full bg-line"
+        >
+          <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${(offer.getting / offer.bytes) * 100}%` }} />
+        </div>
+      )}
+      <p className="text-xs break-words text-sub select-text">
+        使うときの条件: {offer.terms} {offer.termsPage}
+      </p>
+      <Problem text={offer.failed && FAILED[offer.failed]} />
+      <Problem text={error} />
+    </div>
   )
 }
 

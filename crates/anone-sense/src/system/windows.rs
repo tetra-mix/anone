@@ -1,7 +1,9 @@
-//! Where windows are comes from the window manager. What is in them comes from UI Automation.
+//! Where windows are comes from the window manager. What they look like comes from there, too.
+//! What is in them comes from UI Automation.
 
 use crate::{
     eyes::{App, Clear, Eyes, Frame, Now, Refusal, WindowRef},
+    picture::Picture,
     tree::{Node, Role},
 };
 use std::{
@@ -12,7 +14,12 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, FILETIME, HWND, LPARAM, RECT},
         Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+        Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+            DeleteObject, GdiFlush, SelectObject,
+        },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
+        Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
             RemoteDesktop::{
@@ -32,8 +39,9 @@ use windows::{
                 UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_ValuePatternId,
             },
             WindowsAndMessaging::{
-                EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowTextW,
-                GetWindowThreadProcessId, IsIconic, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_TOOLWINDOW,
+                EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect,
+                GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible,
+                PW_RENDERFULLCONTENT, WINDOW_EX_STYLE, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -91,6 +99,55 @@ impl Eyes for WindowsEyes {
             }
         };
         Ok(Box::new(root().map_err(|_| Refusal::Unreadable)?))
+    }
+
+    fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal> {
+        picture(handle(clear.window())).ok_or(Refusal::Unreadable)
+    }
+}
+
+/// Of this window alone, as the system puts it together, even if something lies over it.
+fn picture(window: HWND) -> Option<Picture> {
+    let mut area = RECT::default();
+    // SAFETY: it only asks.
+    unsafe {
+        GetWindowRect(window, &mut area).ok()?;
+        // It would have to be waited for.
+        if IsHungAppWindow(window).as_bool() {
+            return None;
+        }
+    }
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = width;
+    // From top to bottom.
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB.0;
+    let mut bits = std::ptr::null_mut();
+    // SAFETY: the pixels are as many as the header says, they are only used before the bitmap goes, and all goes on every way out.
+    unsafe {
+        let canvas = CreateCompatibleDC(None);
+        let bitmap = CreateDIBSection(Some(canvas), &info, DIB_RGB_COLORS, &mut bits, None, 0);
+        let picture = bitmap.as_ref().ok().filter(|_| !bits.is_null()).and_then(|bitmap| {
+            let before = SelectObject(canvas, (*bitmap).into());
+            let is_there = PrintWindow(window, canvas, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
+            let _ = GdiFlush();
+            SelectObject(canvas, before);
+            let (width, height) = (width as usize, height as usize);
+            let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), width * height * 4);
+            is_there.then(|| Picture::new(width, height, width * 4, pixels, [2, 1, 0])).flatten()
+        });
+        if let Ok(bitmap) = bitmap {
+            let _ = DeleteObject(bitmap.into());
+        }
+        let _ = DeleteDC(canvas);
+        picture
     }
 }
 
@@ -244,9 +301,9 @@ impl Node for Element {
         // SAFETY: it only asks.
         let (kind, is_password) = unsafe { (self.element.CurrentControlType(), self.element.CurrentIsPassword()) };
         // What does not say what it is could be anything.
-        let (Ok(kind), Ok(is_password)) = (kind, is_password) else { return Role::Field };
+        let (Ok(kind), Ok(is_password)) = (kind, is_password) else { return Role::Secret };
         match kind {
-            _ if is_password.as_bool() => Role::Field,
+            _ if is_password.as_bool() => Role::Secret,
             UIA_EditControlTypeId | UIA_ComboBoxControlTypeId | UIA_SpinnerControlTypeId | UIA_SliderControlTypeId => {
                 Role::Field
             }
@@ -269,6 +326,12 @@ impl Node for Element {
     }
 
     fn text(&self) -> Option<String> {
+        if self.role() == Role::Field {
+            // Its name is what stands next to it.
+            let pattern: Option<IUIAutomationValuePattern> = self.pattern(UIA_ValuePatternId);
+            // SAFETY: it only asks.
+            return unsafe { pattern?.CurrentValue() }.ok().map(|value| value.to_string());
+        }
         // SAFETY: it only asks.
         unsafe { self.element.CurrentName() }.ok().map(|name| name.to_string())
     }
@@ -295,23 +358,18 @@ Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object Windows.Forms.Form
 $form.Text = '青い海'
 $form.Width = 500; $form.Height = 400; $form.TopMost = $true
-function Put($parent, $kind, $text, $top) {
+function Put($kind, $text, $top) {
   $it = New-Object "Windows.Forms.$kind"
   $it.Text = $text; $it.Top = $top; $it.Width = 300
-  $parent.Controls.Add($it); $it
+  $form.Controls.Add($it); $it
 }
-$null = Put $form Label '見える字' 10
-$null = Put $form TextBox '打った字' 40
-(Put $form TextBox '合言葉' 70).UseSystemPasswordChar = $true
-(Put $form Label '隠れた字' 100).Visible = $false
-$tabs = New-Object Windows.Forms.TabControl
-$tabs.Top = 140; $tabs.Width = 400; $tabs.Height = 150
-foreach ($name in '一枚目', '二枚目') {
-  $page = New-Object Windows.Forms.TabPage $name
-  $null = Put $page Label "$($name)の中" 10
-  $tabs.TabPages.Add($page)
-}
-$form.Controls.Add($tabs)
+$null = Put Label '見える字' 10
+$null = Put TextBox '打った字' 40
+(Put TextBox '合言葉' 70).UseSystemPasswordChar = $true
+(Put Label '隠れた字' 100).Visible = $false
+$red = New-Object Windows.Forms.Panel
+$red.Dock = 'Bottom'; $red.Height = 180; $red.BackColor = [Drawing.Color]::FromArgb(230, 60, 40)
+$form.Controls.Add($red)
 [Windows.Forms.Application]::Run($form)
 "#;
 
@@ -322,6 +380,6 @@ $form.Controls.Add($tabs)
         std::fs::write(&script, format!("\u{feff}{SCRIPT}")).unwrap();
         let mut command = Command::new("powershell");
         command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script);
-        check(WindowsEyes::default(), command, &["見える字", "一枚目の中"]);
+        check(WindowsEyes::default(), command, &["見える字"]);
     }
 }

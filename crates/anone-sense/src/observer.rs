@@ -17,8 +17,7 @@ use std::time::{Duration, Instant};
 pub const CUE: Duration = Duration::from_secs(2);
 /// Someone has to be at it for this long before it gets curious.
 const SETTLED: Duration = Duration::from_secs(3 * 60);
-const BETWEEN: Duration = Duration::from_secs(30 * 60);
-const MOST_A_DAY: u32 = 6;
+const BETWEEN: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -68,8 +67,6 @@ pub struct Observer {
     /// The window that the person is at, and since when.
     at: Option<(WindowRef, Instant)>,
     last: Option<Instant>,
-    /// A day, and how often it has set out on it.
-    day: (i64, u32),
     has_guest: bool,
     /// How many times as fast its days go by.
     haste: u32,
@@ -86,7 +83,6 @@ impl Observer {
             titles: Titles::default(),
             at: None,
             last: None,
-            day: (0, 0),
             has_guest: false,
             haste: 1,
         }
@@ -114,8 +110,9 @@ impl Observer {
     /// Tells it how things are, about once a second. Says why, if that has just put an end to what it was doing.
     pub fn notice(&mut self, front: Option<&WindowRef>, has_guest: bool, now: Instant) -> Option<Refusal> {
         self.has_guest = has_guest;
-        match (front, &self.at) {
-            (Some(front), Some((known, _))) if front.is_same(known) => {}
+        match (front, &mut self.at) {
+            // It may have been moved.
+            (Some(front), Some((known, _))) if front.is_same(known) => known.frame = front.frame,
             _ => self.at = front.map(|front| (front.clone(), now)),
         }
         let target = self.target.as_ref()?;
@@ -137,20 +134,18 @@ impl Observer {
         Some(why)
     }
 
-    /// The window that it could get curious about now. `today` is any number that changes at midnight.
-    pub fn is_curious(&self, now: Instant, today: i64) -> Option<&WindowRef> {
+    /// The window that it could get curious about now.
+    pub fn is_curious(&self, now: Instant) -> Option<&WindowRef> {
         let (window, since) = self.at.as_ref()?;
-        let had_enough = self.day.0 == today && self.day.1 >= MOST_A_DAY;
         let is_time = now.duration_since(*since) >= SETTLED / self.haste
             && self.last.is_none_or(|last| now.duration_since(last) >= BETWEEN / self.haste)
-            && !had_enough
             && !self.has_guest
             && self.target.is_none();
         (is_time && self.permits.target(window).is_ok()).then_some(window)
     }
 
     /// Sets out to the window that it [is curious](Self::is_curious) about. It counts even if it is stopped on the way.
-    pub fn begin(&mut self, window: &WindowRef, now: Instant, today: i64) -> Result<(), Refusal> {
+    pub fn begin(&mut self, window: &WindowRef, now: Instant) -> Result<(), Refusal> {
         if self.target.is_some() {
             return Err(Refusal::Busy);
         }
@@ -162,7 +157,6 @@ impl Observer {
         self.turn += 1;
         self.stop = Stop::default();
         self.last = Some(now);
-        self.day = (today, if self.day.0 == today { self.day.1 + 1 } else { 1 });
         Ok(())
     }
 
@@ -197,7 +191,7 @@ impl Observer {
         self.target.take().is_some()
     }
 
-    /// Stops it because something else comes first. It need not wait as long as after a look then, but this counts for the day.
+    /// Stops it because something else comes first. It need not wait as long as after a look then.
     pub fn interrupt(&mut self) -> bool {
         let was_busy = self.stop();
         if was_busy {

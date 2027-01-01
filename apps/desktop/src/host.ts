@@ -116,7 +116,7 @@ export interface DiaryLine {
   told: string[]
 }
 
-/** A model that runs on this PC, and finds the words of the mascots or what they remember. See words.rs. */
+/** A model that runs on this PC. See words.rs. */
 export interface Offer {
   id: string
   name: string
@@ -126,8 +126,8 @@ export interface Offer {
   termsPage: string
   bytes: number
   needsMb: number
-  /** It is for remembering, and not for words. */
-  reads: boolean
+  /** To find the words, to tell what a text means, or what is on a picture. */
+  job: 'words' | 'meanings' | 'pictures'
   inUse: boolean
   /** The bytes that are here, while it is coming. */
   getting: number | null
@@ -146,11 +146,13 @@ export interface Manner {
 export interface Watching {
   /** Not on every system. */
   possible: boolean
-  /** The system lets the app read titles. */
+  /** The system lets the app read what is in windows. */
   mayRead: boolean
+  /** The system lets the app take pictures of windows. */
+  maySee: boolean
   on: boolean
   /** Those that are allowed, and those that have a window open and could be. */
-  apps: { id: string; name: string; allowed: boolean }[]
+  apps: { id: string; name: string; allowed: boolean; /** It may also read what the person has typed there. */ typed: boolean }[]
 }
 
 export const host = {
@@ -163,9 +165,9 @@ export const host = {
   offers: () => invoke<Offer[]>('offers'),
   getOffer: (id: string) => invoke<void>('get_offer', { id }),
   stopOffer: () => invoke<void>('stop_offer'),
+  removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   manners: () => invoke<Manner[]>('manners'),
   setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
-  removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),
@@ -173,6 +175,7 @@ export const host = {
   watching: () => invoke<Watching>('watching'),
   setWatching: (on: boolean) => invoke<void>('set_watching', { on }),
   allowApp: (id: string, name: string, allowed: boolean) => invoke<void>('allow_app', { id, name, allowed }),
+  allowTyped: (id: string, allowed: boolean) => invoke<void>('allow_typed', { id, allowed }),
   crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),
   forget: (id: number) => invoke<void>('forget', { id }),

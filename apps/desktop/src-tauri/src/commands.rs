@@ -55,6 +55,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         watching,
         set_watching,
         allow_app,
+        allow_typed,
         cross_out,
         correct,
         forget,
@@ -215,6 +216,11 @@ async fn set_watching(handle: AppHandle, on: bool) {
 #[tauri::command]
 async fn allow_app(handle: AppHandle, id: String, name: String, allowed: bool) -> Answer {
     watch::allow(&handle, anone_sense::App { id, name }, allowed).map_err(|_| "INVALID".into())
+}
+
+#[tauri::command]
+async fn allow_typed(handle: AppHandle, id: String, allowed: bool) {
+    watch::allow_typed(&handle, &id, allowed);
 }
 
 /// Whether nobody has said yet if friends may be told.

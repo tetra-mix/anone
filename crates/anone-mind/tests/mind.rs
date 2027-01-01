@@ -1,7 +1,7 @@
 //! What it remembers, wants and does.
 
 use anone_mind::{
-    sight::{Activity, Sight, Sureness},
+    sight::{Activity, Motif, Sight, Sureness, Topic},
     wire::{Envelope, Message},
     *,
 };
@@ -140,7 +140,16 @@ fn a_window_to_look_at_beats_doing_nothing_but_not_a_friend() {
             source: Source::Seen, ..event(0, Who::Owner, None, "アキが青い絵を描いていた", &["絵", "青"])
         },
     ]);
-    assert_eq!(first(&now, &news.entries().unwrap()), GoalKind::Visit);
+    let mut news = news.entries().unwrap();
+    assert_eq!(first(&now, &news), GoalKind::Visit);
+    let seen = news.iter().position(|entry| entry.event.source == Source::Seen).unwrap();
+    let is_a_reason =
+        |memories: &[Entry]| candidates(&now, memories).iter().any(|it| it.because.contains(&memories[seen].id));
+    assert!(is_a_reason(&news));
+    for share in [Share::Private, Share::Blocked] {
+        news[seen].share = share;
+        assert!(!is_a_reason(&news), "it would have nothing to say there");
+    }
 }
 
 #[test]
@@ -166,6 +175,25 @@ fn what_was_interrupted_is_taken_up_again_if_it_still_makes_sense() {
 }
 
 #[test]
+fn a_sight_says_what_a_text_was_about() {
+    let about = |activity, subject| Sight::new(activity, subject, Sureness::Read).about(Topic::Travel);
+    for (activity, fact) in [
+        (Activity::Unknown, "レンが旅行のことを見ていたみたいだった"),
+        (Activity::LooksUp, "レンが旅行のことを調べていたみたいだった"),
+        (Activity::Writes, "レンが旅行の文章を書いていたみたいだった"),
+        (Activity::Watches, "レンが旅行の動画を見ていたみたいだった"),
+        (Activity::Makes, "レンが旅行のなにかを作っていたみたいだった"),
+        // What one listens to is not what stands around it.
+        (Activity::Listens, "レンが音楽を聴いていた"),
+    ] {
+        assert_eq!(about(activity, None).event("レン", NOW).unwrap().fact, fact);
+    }
+    let named = about(Activity::Watches, Some("猫の一日"));
+    assert_eq!(named.sure, Sureness::Read, "the name says more, and may be told");
+    assert_eq!(about(Activity::Unknown, None).event("レン", NOW).unwrap().topics, ["画面", "旅行"]);
+}
+
+#[test]
 fn a_sight_keeps_a_name_and_nothing_else() {
     let sight = |subject| Sight::new(Activity::Draws, Some(subject), Sureness::Read);
     let event = sight("青い鳥").event("レン", NOW).unwrap();
@@ -175,6 +203,25 @@ fn a_sight_keeps_a_name_and_nothing_else() {
         assert_eq!(sight(text).subject(), None);
     }
     assert!(Sight::new(Activity::Unknown, None, Sureness::Read).event("レン", NOW).is_none());
+}
+
+#[test]
+fn what_a_picture_shows_is_only_guessed() {
+    let sight = |activity, subject, motif| Sight::new(activity, subject, Sureness::Read).showing(motif);
+    let fact = |sight: Sight| sight.event("レン", NOW).unwrap().fact;
+    let cat = sight(Activity::Draws, None, Motif::Cat);
+    assert_eq!(cat.sure, Sureness::Guessed);
+    let event = cat.event("レン", NOW).unwrap();
+    assert_eq!(
+        (event.fact.as_str(), &event.topics[..]),
+        ("レンが猫の絵を描いていたみたいだった", &["絵".into(), "猫".into()][..])
+    );
+    assert_eq!(fact(sight(Activity::Watches, None, Motif::Sea)), "レンが海の動画を見ていたみたいだった");
+    // These stay as they were.
+    let named = sight(Activity::Draws, Some("青い鳥"), Motif::Bird);
+    assert_eq!((named.sure, fact(named)), (Sureness::Read, "レンが「青い鳥」の絵を描いていた".into()));
+    assert_eq!(fact(sight(Activity::Watches, None, Motif::Person)), "レンが動画を見ていた");
+    assert_eq!(fact(sight(Activity::Writes, None, Motif::Cat)), "レンが文章を書いていた");
 }
 
 #[test]

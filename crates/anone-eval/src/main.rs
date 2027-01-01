@@ -2,9 +2,11 @@
 
 mod dice;
 mod goals;
+mod pages;
 mod public;
 mod recalls;
 mod report;
+mod screens;
 mod stats;
 mod voices;
 
@@ -20,6 +22,8 @@ const GOALS: usize = 20;
 const PART: usize = 5;
 
 const USAGE: &str = "anone-eval recall|goals|voices [--holdout] [--model a.gguf] [--out a/directory]
+anone-eval screens --model clip.onnx a/directory
+anone-eval pages --model a.gguf a/directory
 anone-eval locomo|longmemeval a.json [--model a.gguf] [--out a/directory]
 anone-eval check-judge|judge --model a.gguf [one/scores.jsonl other/scores.jsonl]
   --holdout      only once, when everything is decided
@@ -87,6 +91,15 @@ fn main() {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
             let name = name.as_deref().unwrap_or_default();
             (voices::rows(name, is_holdout, &only, manner, &ways, &mut open(writer(path))), name)
+        }
+        "screens" => {
+            let (Some(path), [folder]) = (&model, &files[..]) else { return eprintln!("{USAGE}") };
+            return screens::run(path, folder);
+        }
+        "pages" => {
+            let (Some(path), [folder]) = (&model, &files[..]) else { return eprintln!("{USAGE}") };
+            let helper = Helper::reader(path).expect("this program knows where it is");
+            return pages::run(Box::new(open(helper)), folder);
         }
         "check-judge" | "judge" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };

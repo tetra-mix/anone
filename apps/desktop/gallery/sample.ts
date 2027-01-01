@@ -137,7 +137,7 @@ const offer = {
   terms: 'MIT License',
   termsPage: 'https://example.com/model/LICENSE',
   needsMb: 900,
-  reads: false,
+  job: 'words' as const,
   inUse: false,
   getting: null,
   failed: null,
@@ -157,15 +157,18 @@ export const manners: Manner[] = [
   { id: 'kansai', sample: 'ボールで遊んだで。たのしいわ', chosen: false },
 ]
 
-export const reader: Offer = { ...offer, id: 'reader', name: '意味のわかるモデル', bytes: 77_000_000, needsMb: 150, reads: true }
+export const reader: Offer = { ...offer, id: 'reader', name: '意味のわかるモデル', bytes: 77_000_000, needsMb: 150, job: 'meanings' }
+export const pictures: Offer = { ...offer, id: 'pictures', name: '絵を見分けるモデル', bytes: 89_000_000, needsMb: 220, job: 'pictures' }
 
 export const watching: Watching = {
   possible: true,
   mayRead: true,
+  maySee: true,
   on: true,
   apps: [
-    { id: 'jp.co.celsys.CLIPSTUDIOPAINT', name: 'CLIP STUDIO PAINT', allowed: true },
-    { id: 'com.spotify.client', name: 'Spotify', allowed: true },
-    { id: 'com.google.Chrome', name: 'Google Chrome', allowed: false },
+    { id: 'jp.co.celsys.CLIPSTUDIOPAINT', name: 'CLIP STUDIO PAINT', allowed: true, typed: false },
+    { id: 'com.spotify.client', name: 'Spotify', allowed: true, typed: false },
+    { id: 'com.google.Chrome', name: 'Google Chrome', allowed: true, typed: true },
+    { id: 'com.microsoft.Word', name: 'Microsoft Word', allowed: false, typed: false },
   ],
 }

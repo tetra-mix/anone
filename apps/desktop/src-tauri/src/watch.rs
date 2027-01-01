@@ -2,11 +2,14 @@
 //! app: eyes on a thread of their own, the body that goes there and shows it, and the diary that what it saw ends up in.
 
 use anone_head::Looked;
-use anone_mind::{Kind, model::Model};
-use anone_sense::{App as Program, Eyes, Found, Observer, Permits, Refusal, Stage, WindowRef, can_be_allowed, system};
+use anone_mind::Kind;
+use anone_sense::{
+    App as Program, Eyes, Found, Judge, Observer, Permits, Reader, Refusal, Stage, Topics, WindowRef, Wits,
+    can_be_allowed, system,
+};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         Mutex, MutexGuard, PoisonError,
         mpsc::{self, RecvTimeoutError},
@@ -64,6 +67,8 @@ impl Watch {
 struct Saved {
     on: bool,
     apps: BTreeMap<String, String>,
+    /// Those of them in which it may also read what the person has typed.
+    typed: BTreeSet<String>,
 }
 
 /// What the window shows.
@@ -72,8 +77,10 @@ struct Saved {
 pub struct Shown {
     /// Whether windows can be looked at on this system at all.
     possible: bool,
-    /// The system lets it read titles. macOS wants the person to allow that.
+    /// The system lets it read what is in windows. macOS wants the person to allow that.
     may_read: bool,
+    /// The system lets it take pictures of windows. macOS wants the person to allow that, too.
+    may_see: bool,
     on: bool,
     apps: Vec<Allowed>,
 }
@@ -84,6 +91,8 @@ struct Allowed {
     id: String,
     name: String,
     allowed: bool,
+    /// It may also read what the person has typed there.
+    typed: bool,
 }
 
 pub fn start(app: &AppHandle) {
@@ -93,6 +102,7 @@ pub fn start(app: &AppHandle) {
         for (id, name) in saved.apps {
             // One that an older version allowed may be among those that are never looked at by now.
             if watch.permits.allow(&Program { id: id.clone(), name: name.clone() }).is_ok() {
+                watch.permits.set_typed(&id, saved.typed.contains(&id));
                 inner.names.insert(id, name);
             }
         }
@@ -124,6 +134,10 @@ fn eyes() -> Option<Box<dyn Eyes>> {
 
 fn may_read() -> bool {
     system::may_read() || cfg!(all(target_os = "linux", debug_assertions))
+}
+
+fn may_see() -> bool {
+    system::may_see() || cfg!(all(target_os = "linux", debug_assertions))
 }
 
 fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot::Sender<Vec<Program>>>) {
@@ -160,8 +174,15 @@ fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot
             over(app, how);
         }
         let Some(job) = job else { continue };
-        let mut model = words::reader(app);
-        let answer = job.run(eyes, model.as_mut().map(|model| &mut **model as &mut dyn Model));
+        // They go again right after this look. The judge takes its room with it, and the process that reads ends a while later.
+        let mut reader = words::meanings(app).map(|(_, model)| Topics::new(model));
+        let mut judge = words::judge(app);
+        let wits = Wits {
+            reader: reader.as_mut().map(|reader| reader as &mut dyn Reader),
+            judge: judge.as_mut().map(|judge| judge as &mut dyn Judge),
+        };
+        let answer = job.run(eyes, wits);
+        drop(judge);
         // None: the person has stopped it meanwhile, and has been told so.
         let Some(result) = watch.lock().observer.take(answer) else { continue };
         if let Err(why) = &result {
@@ -211,9 +232,7 @@ fn over(app: &AppHandle, how: Looked) {
 
 /// Whether there is a window that it could look at now, with someone there to see that it does.
 pub fn is_curious(app: &AppHandle) -> bool {
-    may_read()
-        && stage::is_seen(app)
-        && app.state::<Watch>().lock().observer.is_curious(Instant::now(), day(unix_now())).is_some()
+    may_read() && stage::is_seen(app) && app.state::<Watch>().lock().observer.is_curious(Instant::now()).is_some()
 }
 
 /// Sets out to that window.
@@ -222,9 +241,8 @@ pub fn begin(app: &AppHandle) -> bool {
     let watch = app.state::<Watch>();
     let window: Option<WindowRef> = {
         let mut inner = watch.lock();
-        let today = day(unix_now());
-        let window = inner.observer.is_curious(now, today).cloned();
-        let window = window.filter(|window| inner.observer.begin(window, now, today).is_ok());
+        let window = inner.observer.is_curious(now).cloned();
+        let window = window.filter(|window| inner.observer.begin(window, now).is_ok());
         inner.began = window.is_some().then_some(now);
         window
     };
@@ -301,6 +319,15 @@ pub fn allow(app: &AppHandle, program: Program, allowed: bool) -> Result<(), Ref
     Ok(())
 }
 
+/// The person lets it also read what they have typed in an app that they allow, or takes that back.
+pub fn allow_typed(app: &AppHandle, id: &str, allowed: bool) {
+    app.state::<Watch>().permits.set_typed(id, allowed);
+    if !allowed {
+        drop_it(app);
+    }
+    changed(app);
+}
+
 /// Whether it is on.
 fn shows(app: &AppHandle) {
     menu::check_watch(app, is_on(app));
@@ -310,6 +337,11 @@ fn shows(app: &AppHandle) {
 fn changed(app: &AppHandle) {
     save(app);
     shows(app);
+    tell(app);
+}
+
+/// Lets the window know how it is now.
+pub fn tell(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let shown = shown(&handle).await;
@@ -327,14 +359,18 @@ pub async fn shown(app: &AppHandle) -> Shown {
     let mut apps: BTreeMap<String, Allowed> = open
         .into_iter()
         .filter(can_be_allowed)
-        .map(|Program { id, name }| (id.clone(), Allowed { allowed: allowed.contains_key(&id), id, name }))
+        .map(|Program { id, name }| {
+            let typed = watch.permits.may_read_typed(&id);
+            (id.clone(), Allowed { allowed: allowed.contains_key(&id), typed, id, name })
+        })
         .collect();
     for (id, name) in allowed {
-        apps.entry(id.clone()).or_insert(Allowed { id, name, allowed: true });
+        let typed = watch.permits.may_read_typed(&id);
+        apps.entry(id.clone()).or_insert(Allowed { id, name, allowed: true, typed });
     }
     let mut apps: Vec<_> = apps.into_values().collect();
     apps.sort_by(|a, b| b.allowed.cmp(&a.allowed).then_with(|| a.name.cmp(&b.name)));
-    Shown { possible, may_read: may_read(), on: watch.permits.is_on(), apps }
+    Shown { possible, may_read: may_read(), may_see: may_see(), on: watch.permits.is_on(), apps }
 }
 
 fn saved(app: &AppHandle) -> Option<Saved> {
@@ -343,7 +379,10 @@ fn saved(app: &AppHandle) -> Option<Saved> {
 
 fn save(app: &AppHandle) {
     let Some(file) = stage::config_file(app, "watch") else { return };
-    let saved = Saved { on: is_on(app), apps: app.state::<Watch>().lock().names.clone() };
+    let watch = app.state::<Watch>();
+    let apps = watch.lock().names.clone();
+    let typed = apps.keys().filter(|id| watch.permits.may_read_typed(id)).cloned().collect();
+    let saved = Saved { on: is_on(app), apps, typed };
     if let Err(error) = stage::write_config(&file, &saved) {
         log::note(&format!("which windows it may look at was not saved: {error}"));
     }

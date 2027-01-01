@@ -33,6 +33,12 @@ impl Meaning {
         times(&self.0, &other.0) / (times(&self.0, &self.0) * times(&other.0, &other.0)).sqrt()
     }
 
+    /// Where it is: a direction of length one.
+    pub fn place(&self) -> Vec<f32> {
+        let length = self.0.iter().map(|x| f32::from(*x).powi(2)).sum::<f32>().sqrt();
+        self.0.iter().map(|x| f32::from(*x) / length).collect()
+    }
+
     pub(crate) fn bytes(&self) -> Vec<u8> {
         self.0.iter().map(|x| *x as u8).collect()
     }

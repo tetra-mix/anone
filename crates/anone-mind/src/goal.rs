@@ -2,6 +2,7 @@
 
 use crate::{
     event::{EventId, Feeling, Kind, Source, Who, names},
+    policy::Share,
     store::{Entry, Error, Store},
 };
 use rusqlite::params;
@@ -181,6 +182,8 @@ fn is_about(entry: &Entry, peer: &Peer) -> bool {
 fn something_to_tell(memories: &[Entry], peer: &Peer, now: i64) -> Option<(EventId, EventId)> {
     let is_news = |entry: &&Entry| {
         matches!(entry.event.source, Source::Seen | Source::Did)
+            // It would get there and have nothing to say.
+            && !matches!(entry.share, Share::Blocked | Share::Private)
             && !is_about(entry, peer)
             && now - entry.event.at < DAY_MS
     };
