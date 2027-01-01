@@ -20525,7 +20525,7 @@ Ambit  (MIT)  https://github.com/tetra-mix/ambit-character-engine
 
 MIT License
 
-Copyright (c) 2026 tetra-mix
+Copyright (c) 2026 Ryouma Yoshitaka
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
