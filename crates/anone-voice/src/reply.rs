@@ -40,16 +40,16 @@ pub struct Grounds<'a> {
     pub hour: u8,
 }
 
-/// It writes several, and says the one that fits best.
-const ENOUGH: usize = 6;
+/// It writes as many, and says the one that fits best. Three or six were not seen to be better, and take longer.
+const ENOUGH: usize = 2;
 const TRIES: u32 = 10;
-/// For all of it together, and until when it begins another one. A person sees it think, and rather waits than hears nonsense.
+/// Until it has a good one. A person sees it think, and rather waits than hears nonsense.
 const WITHIN: Duration = Duration::from_secs(20);
-const WRITES_WITHIN: Duration = Duration::from_secs(7);
+/// Once it has one, until when it begins another, and until when it chooses. A slow PC says the first one.
+const WRITES_WITHIN: Duration = Duration::from_secs(4);
+const CHOOSES_WITHIN: Duration = Duration::from_secs(10);
 /// When it has written the same so often, it has nothing else to say.
 const REPEATS: u32 = 2;
-/// Only the likeliest are looked at closely, which takes the longest.
-const CLOSELY: usize = 4;
 /// How much it counts against a text that it would go well with anything.
 const FITS_ALL: f32 = 0.4;
 /// And that its person might just as well have said it. Small models lose track of who is who.
@@ -122,6 +122,8 @@ pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop)
     if let Some(atom) = known {
         prompt = prompt.said("おぼえていること", atom.text());
     }
+    // What to say back to a greeting is plain, so the first good one will do, and comes soon.
+    let enough = if happens(heard.words, heard.hour).is_some() { 1 } else { ENOUGH };
     let asked = now(prompt, heard.words).said("相手", heard.words);
     let prompt = asked.clone().open("返事");
 
@@ -132,10 +134,11 @@ pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop)
         if repeats >= REPEATS {
             break;
         }
-        if fine.len() >= ENOUGH || (!fine.is_empty() && since.elapsed() >= WRITES_WITHIN) {
+        if fine.len() >= enough || (!fine.is_empty() && since.elapsed() >= WRITES_WITHIN) {
             break;
         }
-        let within = WITHIN.saturating_sub(since.elapsed());
+        let most = if fine.is_empty() { WITHIN } else { CHOOSES_WITHIN };
+        let within = most.saturating_sub(since.elapsed());
         let seed = scene.seed.wrapping_mul(31).wrapping_add(i);
         let limits = Limits { tokens: MOST, within, grammar: Some(LETTERS.into()), seed, temperature: 0.7 };
         let text = match model.complete(&prompt, &limits, stop) {
@@ -151,7 +154,7 @@ pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop)
     if !fine.is_empty() {
         let any = Prompt::new(&examples).said("相手", "うん").open("返事");
         let prompts = [&prompt, &any, &asked.open("相手")];
-        let best = best(&fine, prompts, WITHIN.saturating_sub(since.elapsed()), model, stop).unwrap_or(0);
+        let best = best(&fine, prompts, CHOOSES_WITHIN.saturating_sub(since.elapsed()), model, stop).unwrap_or(0);
         return Answer { text: fine.swap_remove(best), is_set: false, refused };
     }
     if let Some(text) = scene.manner.greets_back(heard.words) {
@@ -164,7 +167,7 @@ pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop)
 /// and less so from the other one. None if it cannot tell.
 fn best(
     texts: &[String],
-    [here, prompts @ ..]: [&Prompt; 3],
+    prompts: [&Prompt; 3],
     within: Duration,
     model: &mut dyn Model,
     stop: &Stop,
@@ -174,16 +177,12 @@ fn best(
     }
     let since = Instant::now();
     let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let mut weights: Vec<(usize, f32)> =
-        model.weigh(here, &texts, within, stop).ok()?.into_iter().enumerate().collect();
-    weights.sort_by(|a, b| b.1.total_cmp(&a.1));
-    weights.truncate(CLOSELY);
-    let likeliest: Vec<&str> = weights.iter().map(|(at, _)| texts[*at]).collect();
-    for (prompt, counts) in prompts.into_iter().zip([FITS_ALL, FITS_THEM]) {
-        let all = model.weigh(prompt, &likeliest, within.saturating_sub(since.elapsed()), stop).ok()?;
-        weights.iter_mut().zip(all).for_each(|((_, weight), one)| *weight -= counts * one);
+    let mut weights = vec![0.0; texts.len()];
+    for (prompt, counts) in prompts.into_iter().zip([1.0, -FITS_ALL, -FITS_THEM]) {
+        let all = model.weigh(prompt, &texts, within.saturating_sub(since.elapsed()), stop).ok()?;
+        weights.iter_mut().zip(all).for_each(|(weight, one)| *weight += counts * one);
     }
-    weights.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
+    weights.into_iter().enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
 }
 
 /// What is going on when the person says something that is only said then. A small model often takes a greeting for something else. It
