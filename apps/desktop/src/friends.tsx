@@ -209,8 +209,8 @@ interface HousesProps {
   homes: FriendsHome[]
   /** The mascot goes when it feels like it, and nobody sends it. None: that is not for this PC to say. */
   byItself: boolean | null
-  /** What to read on the button of a home. None: it cannot go there now. */
-  canGo: (id: string) => string | null
+  /** Or else what it does there already. */
+  canGo: (id: string) => boolean | string
   go: (id: string) => Promise<void>
   open?: (id: string) => void
   scroller: RefObject<HTMLDivElement | null>
@@ -218,7 +218,7 @@ interface HousesProps {
 }
 
 export function Houses({ homes, byItself, canGo, go, open, scroller, more }: HousesProps) {
-  const { busy, error, run } = useAction()
+  const { busy, error, code, run } = useAction()
   return (
     <>
       <Middle top={194}>
@@ -250,8 +250,8 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
                     <p className="truncate text-sm text-sub">{now}</p>
                   </div>
                   {byItself === false && (
-                    <Button primary disabled={busy || goes === null} onClick={() => run(() => go(id))}>
-                      {goes ?? '遊びに行く'}
+                    <Button primary disabled={busy || goes !== true} onClick={() => run(() => go(id))}>
+                      {typeof goes === 'string' ? goes : '遊びに行く'}
                     </Button>
                   )}
                 </div>
@@ -261,7 +261,8 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
         </div>
         <p className="mt-3 text-sub">{byItself === null ? '' : byItself ? 'オフにすると、行き先はあなたが決めます。' : '行き先は、あなたが決めます。'}</p>
         <div className="mt-2">
-          <Problem text={error} />
+          {/* Why, it is not told either. */}
+          <Problem text={code === 'UNAVAILABLE' ? 'いまは遊びに行けません。あとでもう一度どうぞ' : error} />
         </div>
         {more}
       </Middle>

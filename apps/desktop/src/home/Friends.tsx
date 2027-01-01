@@ -44,7 +44,8 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
   const isHome = snapshot.here.includes(me.mascotId)
 
   return (
-    <div className="absolute inset-0 z-3">
+    // Below the picture, which has the faces in the list.
+    <div className="absolute inset-0 z-1">
       <div key={page} className="absolute inset-x-0 h-full" style={{ top: LOWER }}>
         {page === 'adds' && (
           <AddFriend
@@ -74,7 +75,7 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
                 : `${friend.mascotName}と暮らしています`,
             }))}
             byItself={snapshot.ownHead ? snapshot.goesByItself : null}
-            canGo={(id) => (out?.hostId === id ? 'おでかけ中' : isHome && !out ? '遊びに行く' : null)}
+            canGo={(id) => (out?.hostId === id ? 'おでかけ中' : isHome && !out)}
             go={host.visit}
             open={open}
             scroller={list}

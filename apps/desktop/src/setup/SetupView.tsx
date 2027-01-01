@@ -384,7 +384,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
             <Houses
               homes={friends.map((friend) => ({ id: friend.userId, person: friend.name, mascot: friend.mascotName, now: `${friend.mascotName}と暮らしています` }))}
               byItself={snapshot.goesByItself}
-              canGo={(id) => (id === newborn?.sentTo ? 'このあと行きます' : '遊びに行く')}
+              canGo={(id) => (id === newborn?.sentTo ? 'このあと行きます' : true)}
               go={async (id) => {
                 await host.visit(id)
                 director.cheer(performance.now() / 1000)
