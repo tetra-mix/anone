@@ -25,7 +25,6 @@ fn scene(has_guest: bool) -> Scene {
         bond: Default::default(),
         fondness: Default::default(),
         loose: false,
-        pin: None,
         thinking: false,
         asleep: false,
         mood: None,

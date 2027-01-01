@@ -86,7 +86,6 @@ export function Make({ wardrobe, look, done }: { wardrobe: Wardrobe; look: Look 
                 key={id}
                 name={`${i + 1}人目`}
                 picture={`${import.meta.env.BASE_URL}candidates/${id}.png`}
-                hideName
                 chosen={sameLook(complete(wardrobe, look), now)}
                 choose={() => setNow(complete(wardrobe, look))}
               />

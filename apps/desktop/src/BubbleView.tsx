@@ -1,7 +1,6 @@
-import { PINS, type Visit } from '@anone/contracts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Snapshot, host, useAction, useHost } from './host.ts'
-import { PIN_NAMES, PinIcon, useEscape, whoAnswers, whoHears } from './ui.tsx'
+import { useEscape, whoAnswers, whoHears } from './ui.tsx'
 
 /** Where the mascot is from here. */
 export interface Tail {
@@ -44,7 +43,6 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
           ) : (
             <WritingToOne key={mascotId} mascotId={mascotId} name={name ?? ''} here={here} online={snapshot.online || (direct && !visit)} sentTo={direct ? undefined : state?.me.answersBy} direct={direct} />
           )}
-          {here && !(both && toAll) && visit && !visit.pin && <Pins key={visit.id} visit={visit} />}
           {here && state && !direct && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
           {here && state?.me.answersBy && !direct && !(both && toAll) && <Once id={`answers:${state.me.answersBy}`}>{whoAnswers(state.me.answersBy)}</Once>}
           {here && state?.me.remembers && !direct && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」でやめられます</Once>}
@@ -84,31 +82,7 @@ function Once({ id, children }: { id: string; children: React.ReactNode }) {
   const key = `explained:${id}`
   const [isNew] = useState(() => !localStorage.getItem(key))
   useEffect(() => localStorage.setItem(key, '1'), [key])
-  return isNew && <p className="mt-1.5 text-xs">{children}</p>
-}
-
-function Pins({ visit }: { visit: Visit }) {
-  const { busy, error, run } = useAction()
-  return (
-    <>
-      <div role="group" aria-label={`${visit.ownerName}へのおみやげ`} className="mt-2 flex items-center gap-1.5">
-        <span className="mr-0.5 text-xs">おみやげ</span>
-        {PINS.map((pin) => (
-          <button
-            key={pin}
-            type="button"
-            disabled={busy}
-            title={PIN_NAMES[pin]}
-            className="rounded-full transition-transform hover:scale-115 disabled:opacity-50"
-            onClick={() => run(() => host.givePin(visit.mascotId, visit.id, pin))}
-          >
-            <PinIcon pin={pin} />
-          </button>
-        ))}
-      </div>
-      <Alert text={error} />
-    </>
-  )
+  return isNew && <p className="mt-1.5 text-xs text-sub">{children}</p>
 }
 
 const Alert = ({ text }: { text: string | null }) =>
@@ -127,7 +101,7 @@ function To({ name, toAll, change }: { name: string; toAll: boolean; change: (to
           key={String(all)}
           type="button"
           aria-pressed={toAll === all}
-          className={`max-w-40 truncate rounded-full px-2.5 py-1 ${toAll === all ? 'bg-ink text-paper' : 'bg-panel'}`}
+          className={`max-w-40 truncate rounded-full px-3 py-1 font-semibold ${toAll === all ? 'bg-ink text-paper' : 'bg-quiet'}`}
           onClick={() => change(all)}
         >
           {all ? 'ふたりに' : `${name}だけに`}
@@ -160,7 +134,7 @@ function WritingToOne({ mascotId, name, here, online, sentTo, direct }: ToOne) {
       label={`${name}に話しかける`}
       waits={waits}
     >
-      <button type="button" title={before} aria-label={before} className="shrink-0" onClick={() => void (direct ? host.openDiary() : host.openHistory())}>
+      <button type="button" title={before} aria-label={before} className="shrink-0 rounded-full text-sub hover:text-ink" onClick={() => void (direct ? host.openDiary() : host.openHistory())}>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 7.5V12l3 2M4 5v4h4M4.5 9a8.5 8.5 0 1 1-1 4" />
         </svg>
@@ -179,7 +153,7 @@ function WritingToAll({ visitId }: { visitId: string }) {
   return (
     <>
       <Writing draftId={visitId} keep={(text) => host.setDraftToAll(visitId, text)} send={send} label="ふたりに話しかける" waits={null} />
-      <p role="status" className="mt-1.5 truncate text-xs">
+      <p role="status" className="mt-1.5 truncate text-xs text-sub">
         {said ? `届いた「${said}」` : 'ふたりに聞こえます。あとに残りません'}
       </p>
     </>
@@ -215,7 +189,7 @@ function Writing({ draftId, keep, send, label, waits, children }: WritingProps) 
           readOnly={busy}
           aria-label={`${label}。Enterで送る`}
           placeholder={label}
-          className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent outline-0! placeholder:text-ink/70"
+          className="field-sizing-content block max-h-28 min-w-0 flex-1 resize-none bg-transparent font-medium outline-0! placeholder:text-sub"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             // WebKit ends the composition before the Enter that did it, and marks that key with 229.

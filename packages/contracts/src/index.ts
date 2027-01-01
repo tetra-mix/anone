@@ -9,10 +9,7 @@ export const REVISION_HEADER = 'x-anone-revision'
 /** `local`: this app thinks for its mascot itself, and the server does not. Apps that do not send it leave that to the server. */
 export const BRAIN_HEADER = 'x-anone-brain'
 
-export const PINS = ['paper-plane', 'star', 'leaf', 'coffee'] as const
-
 export const id = z.uuid()
-export const pin = z.enum(PINS)
 /** `ask`: this person has not been told yet that mascots come without asking, so none comes. */
 export const receiveMode = z.enum(['ask', 'auto', 'deny'])
 /** `connecting` is only for visits with a `link`. Apps without a brain of their own never hear of it. */
@@ -121,8 +118,8 @@ export const visit = z.object({
   /** What the mascot said to its owner, who called it. The host is not told. */
   called: z.enum(['coming', 'staying']).nullable(),
   reason: closeReason.nullable(),
-  /** The host sees it at once. The owner sees it when the mascot is back. */
-  pin: pin.nullable(),
+  /** There are no pins any more. Apps from before look for one, and are told that there is none. */
+  pin: z.string().nullable().optional(),
   version: z.number().int(),
   /** Only while the mascot is on its way or there, and only when its head stays at home. Without it, the server speaks for it. */
   link: link.optional(),
@@ -143,7 +140,6 @@ export const friend = z.object({
 export const taleKind = z.enum([
   'played',
   'petted',
-  'pin',
   'quarrelled',
   'made_up',
   'host_slept',
@@ -163,18 +159,6 @@ export const tale = z.object({
   /** It waits to be asked. */
   asked: z.boolean(),
   /** From when on it tells that, in Unix milliseconds. */
-  at: z.number().int(),
-})
-
-export const memory = z.object({
-  visitId: id,
-  mascotId: id,
-  mascotName: z.string(),
-  giverId: id,
-  giverName: z.string(),
-  ownerId: id,
-  pin,
-  worn: z.boolean(),
   at: z.number().int(),
 })
 
@@ -200,7 +184,8 @@ export const state = z.object({
   }),
   friends: z.array(friend),
   visits: z.array(visit),
-  memories: z.array(memory),
+  /** Were the pins. Apps from before need the list, which is always empty. */
+  memories: z.array(z.unknown()).optional(),
   tales: z.array(tale),
 })
 
@@ -252,8 +237,6 @@ export const actOnVisit = z.union([z.object({ action: visitAction }), z.object({
 /** The own mascot wants to go and see someone. Only for apps that think for it. */
 export const setOut = z.object({ hostId: id })
 export const setLook = z.object({ look })
-export const givePin = z.object({ pin })
-export const updateMemory = z.object({ worn: z.boolean() })
 export const sendTurn = z.object({
   id,
   mascotId: id,
@@ -331,7 +314,6 @@ export type Fondness = z.infer<typeof fondness>
 export type TaleKind = z.infer<typeof taleKind>
 export type Tale = z.infer<typeof tale>
 export type Deeds = z.infer<typeof deeds>
-export type Pin = z.infer<typeof pin>
 export type ReceiveMode = z.infer<typeof receiveMode>
 export type VisitState = z.infer<typeof visitState>
 export type VisitAction = z.infer<typeof visitAction>
@@ -341,7 +323,6 @@ export type Signal = z.infer<typeof signal>
 export type CloseReason = z.infer<typeof closeReason>
 export type Visit = z.infer<typeof visit>
 export type Friend = z.infer<typeof friend>
-export type Memory = z.infer<typeof memory>
 export type State = z.infer<typeof state>
 export type Turn = z.infer<typeof turn>
 export type SendTurn = z.infer<typeof sendTurn>

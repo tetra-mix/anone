@@ -49,12 +49,12 @@ test('a quarrel always ends', () => {
 })
 
 const trip = (over: Partial<Trip>) =>
-  ({ id: 'v', hostName: 'レン', hostMascotName: 'ポポ', bond: 'plain', reply: null, pin: null, startedAt: Date.UTC(2026, 0, 1, 3), ...over }) as Trip
+  ({ id: 'v', hostName: 'レン', hostMascotName: 'ポポ', bond: 'plain', reply: null, startedAt: Date.UTC(2026, 0, 1, 3), ...over }) as Trip
 const like = (extraversion: number, conscientiousness: number): Traits => ({ ...traitsOf(id(), newborn()), extraversion, conscientiousness })
 
 test('nothing is told that has not happened', () => {
   expect(happened(trip({}), nothing(), false)).toEqual([])
-  expect(happened(trip({ pin: 'star' }), deeds({ plays: 1, naps: 1, busy: 1 }), false)).toEqual(['pin', 'played', 'busy', 'host_slept'])
+  expect(happened(trip({}), deeds({ strokes: 1, plays: 1, naps: 1, busy: 1 }), false)).toEqual(['played', 'petted', 'busy', 'host_slept'])
   expect(happened(trip({}), deeds({}), true)).toEqual(['host_out'])
   expect(happened(trip({ startedAt: Date.UTC(2026, 0, 1, 15) }), nothing(), false), 'midnight in Japan').toEqual(['late'])
   expect(happened(trip({ bond: 'made_up' }), deeds({ chats: 1 }), false)).toEqual(['made_up'])
@@ -62,7 +62,7 @@ test('nothing is told that has not happened', () => {
 })
 
 test('how much it tells is up to its nature', () => {
-  const all: TaleKind[] = ['pin', 'played', 'busy', 'host_slept']
+  const all: TaleKind[] = ['made_up', 'played', 'busy', 'host_slept']
   const tell = (traits: Traits, reply: string | null = null) =>
     Array.from({ length: 200 }, () => talesOf(trip({ reply }), all, traits, 1000, Math.random, 1))
   const [chatty, silent] = [like(90, 10), like(10, 90)]

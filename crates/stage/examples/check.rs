@@ -1,7 +1,7 @@
 //! Opens the window with two mascots, takes hold of the real mouse and looks at what arrives. `check <picture.png>` also
 //! lets the screenshot command of the system make a picture of the screen.
 
-use anone_core::{Actor, Cushion, Place, Scene, types::Pin};
+use anone_core::{Actor, Cushion, Place, Scene};
 use anone_stage::{Event, Frame, Options, Stage, Target, Wishes};
 use enigo::{
     Button, Coordinate,
@@ -36,7 +36,6 @@ fn scene() -> Scene {
         bond: Default::default(),
         fondness: Default::default(),
         loose: false,
-        pin: None,
         thinking: false,
         asleep: false,
         mood: None,
@@ -47,7 +46,7 @@ fn scene() -> Scene {
     Scene {
         actors: vec![
             actor(Place::Own, 1, "ポポ"),
-            Actor { owner_name: Some("アキ".into()), pin: Some(Pin::PaperPlane), ..actor(Place::Guest, 2, "ミモ") },
+            Actor { owner_name: Some("アキ".into()), ..actor(Place::Guest, 2, "ミモ") },
         ],
         ..Scene::default()
     }

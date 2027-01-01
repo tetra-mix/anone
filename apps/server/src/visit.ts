@@ -1,4 +1,4 @@
-import type { Bond, CloseReason, Link, Look, Nature, Pin, Visit } from '@anone/contracts'
+import type { Bond, CloseReason, Link, Look, Nature, Visit } from '@anone/contracts'
 
 const MINUTE = 60_000
 
@@ -25,7 +25,7 @@ export interface Line {
   lostAt: number | null
 }
 
-/** The visit as the mascot's home base knows it. `pin` is there from the moment the host picks it. */
+/** The visit as the mascot's home base knows it. */
 export type Trip = Omit<Visit, 'loose' | 'link'> & {
   deadline: number
   bond: Bond
@@ -57,7 +57,6 @@ export type Input =
   | { type: 'lost'; by: Party; nonce: string; next: string }
   /** The owner would like to have it back. It has made up its mind already, and when it comes, that takes `inMs`. */
   | { type: 'call'; by: Party; answer: 'coming' | 'staying'; inMs: number }
-  | { type: 'give'; by: Party; pin: Pin }
   | { type: 'reply'; by: Party; note: string }
   | { type: 'unfriend' }
   | { type: 'change'; to: { look?: Look; nature?: Nature } }
@@ -139,10 +138,6 @@ function decide(trip: Trip, input: Input, { now }: World): Trip | null {
     case 'reply':
       if (input.by !== 'host') return null
       return trip.state === 'active' ? { ...trip, reply: input.note } : null
-    case 'give':
-      if (input.by !== 'host') return null
-      if (trip.pin) return trip.pin === input.pin ? trip : null
-      return trip.state === 'active' ? { ...trip, pin: input.pin } : null
   }
 }
 
@@ -202,7 +197,8 @@ export function viewFor(party: Party, trip: Trip, loose: boolean, ice: Link['ice
   const { line, stayMs, hostReady, sourceHidden, startedAt, calledAt, endedAt, hostMascotId, hostMascotName, epochs, goalId, ...rest } =
     trip
   const link = line && isOnItsWay(trip) && { epoch: line.epoch, nonce: line.nonce, up: isLinked(trip), ice }
-  const visit = { ...rest, ...(link && { link }) }
+  // Trips from before may still have a pin.
+  const visit = { ...rest, pin: null, ...(link && { link }) }
   if (party === 'host') return { ...visit, loose, called: null }
   return {
     ...visit,
@@ -210,7 +206,6 @@ export function viewFor(party: Party, trip: Trip, loose: boolean, ice: Link['ice
     deadline: null,
     bond: null,
     reply: null,
-    pin: trip.state === 'closed' ? visit.pin : null,
     reason: visit.reason === 'dismissed' ? 'went_home' : visit.reason,
   }
 }

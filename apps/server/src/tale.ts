@@ -8,7 +8,7 @@ const DAY = 24 * HOUR
 const JAPAN_MS = 9 * HOUR
 
 /** What comes to mind first. */
-const KINDS: TaleKind[] = ['quarrelled', 'made_up', 'pin', 'played', 'host_out', 'petted', 'late', 'busy', 'host_slept']
+const KINDS: TaleKind[] = ['quarrelled', 'made_up', 'played', 'host_out', 'petted', 'late', 'busy', 'host_slept']
 
 /** How easily it tells what it has seen, from 0 to 100. The same as in crates/anone-behavior. */
 export const gossip = ({ extraversion, conscientiousness }: Traits) => (extraversion + 100 - conscientiousness) / 2
@@ -23,7 +23,6 @@ export function happened(trip: Trip, deeds: Deeds, hostWasOut: boolean): TaleKin
   const is: Partial<Record<TaleKind, boolean>> = {
     quarrelled: deeds.quarrels > 0,
     made_up: trip.bond === 'made_up' && !deeds.quarrels && deeds.plays + deeds.chats > 0,
-    pin: trip.pin !== null,
     played: deeds.plays > 0,
     host_out: hostWasOut,
     petted: deeds.strokes > 0,

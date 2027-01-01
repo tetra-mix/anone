@@ -105,10 +105,6 @@ impl Api {
         self.call(Method::DELETE, &format!("/v1/friends/{friend}"), ()).await
     }
 
-    pub async fn set_worn(&self, visit: Uuid, worn: bool) -> Result<(), Error> {
-        self.call(Method::PATCH, &format!("/v1/memories/{visit}"), json!({ "worn": worn })).await
-    }
-
     pub async fn set_look(&self, mascot: Uuid, look: &Look) -> Result<(), Error> {
         self.call(Method::PUT, &format!("/v1/mascots/{mascot}/look"), json!({ "look": look })).await
     }
@@ -116,10 +112,6 @@ impl Api {
     pub async fn act(&self, mascot: Uuid, visit: Uuid, action: VisitAction) -> Result<Visit, Error> {
         let path = format!("/v1/mascots/{mascot}/visits/{visit}/actions");
         self.call(Method::POST, &path, json!({ "action": action })).await
-    }
-
-    pub async fn give_pin(&self, mascot: Uuid, visit: Uuid, pin: Pin) -> Result<Visit, Error> {
-        self.call(Method::PUT, &format!("/v1/mascots/{mascot}/visits/{visit}/pin"), json!({ "pin": pin })).await
     }
 
     /// The own mascot wants to go and see a friend. Refused with `Unavailable`, it may not know why.

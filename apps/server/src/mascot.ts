@@ -1,4 +1,4 @@
-import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, LinkAction, Look, Mood, Nature, Pastime, Pin, Signal, Visit, VisitAction } from '@anone/contracts'
+import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, LinkAction, Look, Mood, Nature, Pastime, Signal, Visit, VisitAction } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Outcome, type Ties, areCross, bondOf, closeness, lived, outcomeOf, strangers } from './bond.ts'
 import { type Env, homeOf, iceOf, mascotOf } from './env.ts'
@@ -211,10 +211,6 @@ export class Mascot extends DurableObject<Env> {
   /** The host gives it something to say at home. */
   async reply(userId: string, visitId: string, note: string): Promise<Result<Visit>> {
     return this.change(userId, visitId, (by) => ({ type: 'reply', by, note }))
-  }
-
-  async give(userId: string, visitId: string, pin: Pin): Promise<Result<Visit>> {
-    return this.change(userId, visitId, (by) => ({ type: 'give', by, pin }))
   }
 
   /** Changes the look, also for whoever has the mascot over right now. */
@@ -462,7 +458,7 @@ export class Mascot extends DurableObject<Env> {
     const { wasOut, theirs } = await mascotOf(this.env, trip.hostMascotId).met(from, outcome, had, trip.startedAt!, trip.endedAt!, mine, together)
     if (outcome.met && !deeds.quarrels) await this.catchOn(trip.id, theirs, together)
     if (!this.isElsewhere && this.ties().some((ties) => ties.mascotId === trip.hostMascotId)) {
-      const alone = [deeds.strokes > 0 && ('petted' as const), trip.pin && ('pin' as const), wasOut && ('host_out' as const)]
+      const alone = [deeds.strokes > 0 && ('petted' as const), wasOut && ('host_out' as const)]
       this.thoughts.remember({
         id: trip.id,
         kind: 'visit',
@@ -617,7 +613,6 @@ export class Mascot extends DurableObject<Env> {
       deadline: this.now() + (links ? CONNECT_MS : PREPARE_MS),
       called: null,
       reason: null,
-      pin: null,
       version: 1,
       stayMs,
       hostReady: false,

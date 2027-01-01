@@ -219,7 +219,6 @@ struct Member {
     /// The eyes that someone has given it in its sleep, and until when it opens them to show that.
     eyes: Option<Eyes>,
     stirs: Option<Instant>,
-    has_pin: bool,
     /// Looks at someone for a moment, whatever else it does. One after the other.
     glances: Vec<Glance>,
     petted: Option<Petted>,
@@ -339,7 +338,6 @@ impl Director {
                     asleep: a.asleep,
                     eyes: a.look.as_ref().map(eyes),
                     stirs: None,
-                    has_pin: a.pin.is_some(),
                     glances: Vec::new(),
                     petted: None,
                     eyed: Eyed::default(),
@@ -582,10 +580,7 @@ impl Director {
     /// Looks for what a guest could talk about.
     fn notice_topics(&mut self, scene: &Scene, now: Instant) {
         let guest = scene.actors.iter().find(|a| a.place == Place::Guest);
-        let (Some(actor), Some(member)) = (guest, &mut self.guest) else { return };
-        if std::mem::replace(&mut member.has_pin, actor.pin.is_some()) != actor.pin.is_some() && actor.pin.is_some() {
-            self.room.happens(Place::Guest, Topic::Pin);
-        }
+        let (Some(actor), Some(_)) = (guest, &self.guest) else { return };
         let mut leaves = false;
         let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         if !self.farewell && actor.leaves_at.is_some_and(|at| at - clock <= LEAVES_SOON) {
@@ -615,7 +610,7 @@ impl Director {
         match entrance {
             Entrance::FirstVisit | Entrance::VisitAgain if self.own.is_none() => self.miss_the_host(now),
             Entrance::Born => self.wake(place, now),
-            Entrance::CameHome | Entrance::BringsPin if self.guest.is_some() => {
+            Entrance::CameHome if self.guest.is_some() => {
                 self.room.comes_home(place);
                 self.room.happens(place, Topic::CameBack);
                 self.beat(now, place, "PerkLittleHop");
@@ -624,29 +619,22 @@ impl Director {
                 self.glance(Place::Guest, Toward::Other, now + FOLLOWS, GLANCES);
                 self.busy_until = Some(now + ms(2700));
             }
-            Entrance::CameHome | Entrance::BringsPin => {
+            Entrance::CameHome => {
                 self.room.comes_home(place);
-                let is_glad = entrance == Entrance::BringsPin && !self.still;
-                let first = if is_glad { "PerkLittleHop" } else { "SlowNod" };
-                if is_glad {
-                    // Look what it has.
-                    let proud = Pose { face: Some(Face::Proud), ..Pose::default() };
-                    self.poses(place, proud, now + ms(900), ms(4000));
-                }
                 match self.fondness {
                     // Straight to the person.
                     Fondness::Close => {
                         self.glance(place, Toward::Person, now, HEEDS);
                         if !self.still {
                             self.beat(now, place, "ComeCloser");
-                            self.beat(now + ms(1900), place, if is_glad { first } else { "EyeSmile" });
+                            self.beat(now + ms(1900), place, "EyeSmile");
                         }
                     }
                     Fondness::Plain => {
                         self.glance(place, Toward::Person, now, GLANCES);
-                        self.beat(now, place, first);
+                        self.beat(now, place, "SlowNod");
                     }
-                    Fondness::Apart => self.beat(now, place, first),
+                    Fondness::Apart => self.beat(now, place, "SlowNod"),
                 }
             }
             Entrance::SetsOut => {
@@ -1204,7 +1192,7 @@ mod tests {
     use anone_behavior::Subject;
     use anone_core::{
         Actor, Cue,
-        types::{Bond, Pin},
+        types::Bond,
     };
     use uuid::Uuid;
 
@@ -1243,7 +1231,6 @@ mod tests {
             bond: Default::default(),
             fondness: Default::default(),
             loose: false,
-            pin: None,
             thinking: false,
             asleep: false,
             mood: None,
@@ -1426,13 +1413,6 @@ mod tests {
     fn they_talk_about_what_has_happened() {
         let says = |play: &Play, line| play.heard.contains(&(Guest, line));
         find(|m| Play::pair(m, Some(Entrance::FirstVisit)), |play| says(play, "おじゃまします"));
-        let pin = |mascot| {
-            let mut play = Play::pair(mascot, None);
-            play.goes_on(100);
-            play.scene.actors[1].pin = Some(Pin::Star);
-            play
-        };
-        find(pin, |play| says(play, "見て、もらった！"));
         let leaves = |mascot| {
             let mut play = Play::pair(mascot, None);
             play.scene.actors[1].leaves_at = Some(0);

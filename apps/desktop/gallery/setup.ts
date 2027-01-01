@@ -1,9 +1,11 @@
 import { mockIPC } from '@tauri-apps/api/mocks'
 import wardrobe from './made/wardrobe.json'
+import { offers } from './sample.ts'
 
 // The parts ask the Rust side of the app. Here nothing is behind them, so whatever is asked for just works.
 const answers: Record<string, unknown> = {
   wardrobe,
+  offers,
   draft: '',
   asks_to_share: false,
   create_invite: { code: 'anone-himitsu-no-code', expiresAt: Date.now() + 86_400_000 },
