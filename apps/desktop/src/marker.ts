@@ -16,20 +16,16 @@ interface Stroke {
 }
 
 /**
- * The marker for what friends are not to hear of. A stroke over the sentences draws the mark, and another one takes it away, with
- * the pen in the hand or not. With it in the hand, a press does so too. `explain` is for a sentence that there is more to say about.
+ * The marker for what friends are not to hear of. A stroke over the sentences draws the mark, and another one takes it away.
+ * `explain` is for a sentence that there is more to say about.
  */
 export function useMarker(lines: DiaryLine[], explain: (id: number | null) => void) {
-  const [isHeld, setHeld] = useState(false)
-  const [isDrawing, setDrawing] = useState(false)
   /** What was drawn here, until the diary has it too. */
   const [drawn, setDrawn] = useState<Record<number, boolean>>({})
   const [error, setError] = useState<string | null>(null)
   const stroke = useRef<Stroke | null>(null)
   const isPress = useRef(true)
   const writing = useRef(Promise.resolve())
-  const hand = useRef<HTMLDivElement>(null)
-  const place = useRef<[x: number, y: number]>([-999, 0])
 
   const isMarked = (line: DiaryLine) => drawn[line.id] ?? line.share.state === 'blocked'
   const undraw = (ids: number[]) => setDrawn((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !ids.includes(Number(id)))))
@@ -69,15 +65,12 @@ export function useMarker(lines: DiaryLine[], explain: (id: number | null) => vo
 
   useEffect(() => {
     const onMove = ({ clientX: x, clientY: y }: PointerEvent) => {
-      place.current = [x, y]
-      if (hand.current) hand.current.style.translate = `${x}px ${y}px`
       const now = stroke.current
       if (!now) return
       const far = Math.hypot(x - now.x, y - now.y)
       if (!now.isDrawn) {
         if (far < STROKE_PX) return
         now.isDrawn = true
-        setDrawing(true)
         explain(null)
       }
       // A quick hand leaves out much of the way.
@@ -90,7 +83,6 @@ export function useMarker(lines: DiaryLine[], explain: (id: number | null) => vo
       const now = stroke.current
       stroke.current = null
       if (!now?.isDrawn) return
-      setDrawing(false)
       // The click that comes after it is not one.
       isPress.current = false
       setTimeout(() => (isPress.current = true))
@@ -98,66 +90,25 @@ export function useMarker(lines: DiaryLine[], explain: (id: number | null) => vo
       else if (now.on !== null) mark(now.ids, now.on)
       else if (now.fixed !== null) explain(now.fixed)
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !isHeld) return
-      // It is for the pen, and not for the window.
-      e.stopPropagation()
-      setHeld(false)
-    }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onEnd)
     window.addEventListener('pointercancel', onEnd)
-    window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onEnd)
       window.removeEventListener('pointercancel', onEnd)
-      window.removeEventListener('keydown', onKey, true)
     }
   })
 
-  const [x, y] = place.current
   return {
     isMarked,
     mark,
     error,
-    isHeld,
-    /** Picks it up, or puts it down. */
-    hold: () => {
-      setHeld(!isHeld)
-      explain(null)
-    },
     /** For the paper. */
     begin: (e: Press) => {
       if (e.button === 0) stroke.current = { x: e.clientX, y: e.clientY, isDrawn: false, on: null, ids: [], fixed: null }
     },
-    /** A press on a sentence, or the key for it. Says whether the pen took it. */
-    press: (line: DiaryLine) => {
-      if (!isPress.current) return true
-      if (!isHeld || line.share.state === 'never') return false
-      explain(null)
-      mark([line.id], !isMarked(line))
-      return true
-    },
-    isInHand: isHeld || isDrawing,
-    inHand: (isHeld || isDrawing) && (
-      <div ref={hand} aria-hidden className="pointer-events-none fixed top-0 left-0 z-10" style={{ translate: `${x}px ${y}px` }}>
-        <Pen className="origin-[0_50%] -translate-y-1/2 -rotate-52 drop-shadow-[0_3px_3px_#0003]" />
-      </div>
-    ),
+    /** Whether a click is a press, and not the end of a stroke. */
+    isPress: () => isPress.current,
   }
 }
-
-/** It says what it is for. Its tip is at the left. */
-export const Pen = ({ className = '' }: { className?: string }) => (
-  <svg width="156" height="26" viewBox="0 0 156 26" aria-hidden className={className}>
-    <path d="M0 15 12 7v12L0 19Z" className="fill-guest" />
-    <path d="M11 6.5 26 3v20l-15-3.5Z" className="fill-edge" />
-    <path d="M25 0h125a6 6 0 0 1 6 6v14a6 6 0 0 1-6 6H25Z" className="fill-paper" />
-    <path d="M132 0h18a6 6 0 0 1 6 6v14a6 6 0 0 1-6 6h-18Z" className="fill-guest" />
-    <path d="M25 0h5v26h-5Z" className="fill-guest" />
-    <text x="81" y="18" textAnchor="middle" className="fill-ink text-[14px] font-semibold">
-      話さない
-    </text>
-  </svg>
-)

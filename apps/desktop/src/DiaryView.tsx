@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { type Leaf, type Sheet, pagesOf, spreadsOf } from './book.ts'
 import { type Diary, type DiaryLine, host, messageOf, useAction, useHost } from './host.ts'
-import { Pen, useMarker } from './marker.tsx'
+import { useMarker } from './marker.ts'
 import { Button, Field, Name, Problem, useEscape } from './ui.tsx'
 
 const close = () => void host.close()
@@ -105,8 +105,7 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
     const look = (line: DiaryLine): Look => ({
       isChosen: line.id === chosenId,
       isMarked: marker.isMarked(line),
-      isPenReady: marker.isHeld && line.share.state !== 'never',
-      press: () => marker.press(line) || setChosenId(line.id === chosenId ? null : line.id),
+      press: () => marker.isPress() && setChosenId(line.id === chosenId ? null : line.id),
     })
     const number = place * 2 + side + 1
     return (
@@ -130,7 +129,7 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
       <Problem text={error ?? marker.error} />
       <div className="flex items-center gap-1">
         <Turn label="前のページ" shape="M10 3 5 8l5 5" disabled={now <= 0} onClick={() => turn(now - 1)} />
-        <div className={`book ${marker.isInHand ? 'has-pen' : ''}`}>
+        <div className="book">
           <div className="book-side">{draw(left, 0)}</div>
           <div className="book-side book-right">{draw(right, 1)}</div>
           {now === last && !turning && <div className="bookmark" aria-hidden />}
@@ -152,25 +151,13 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
         </div>
         <Turn label="次のページ" shape="m6 3 5 5-5 5" disabled={now === last || now === COVER} onClick={() => turn(now + 1)} />
       </div>
-      <div className="flex h-13 items-center gap-5 text-sm">
+      <p className="h-13 pt-2 text-sm">
         {diary && (
           <>
-            <button
-              type="button"
-              aria-label="話さないことに引くマーカー"
-              aria-pressed={marker.isHeld}
-              className="group rounded-lg bg-ink/5 p-1 transition-colors hover:bg-ink/10"
-              onClick={marker.hold}
-            >
-              <Pen className="drop-shadow-[0_1px_2px_#0003] transition-transform group-hover:-translate-y-0.5 group-aria-pressed:invisible motion-reduce:transition-none" />
-            </button>
-            <p className="w-72 whitespace-pre-line" aria-live="polite">
-              {marker.isHeld ? '話してほしくない文を、なぞってください。\nもう一度なぞると、線が消えます。' : '線を引いたことは、友達に話しません。'}
-            </p>
+            なぞって<span className="sentence-marked">線を引いたこと</span>は、友達に話しません。もう一度なぞると、線が消えます。
           </>
         )}
-      </div>
-      {marker.inHand}
+      </p>
     </main>
   )
 }
@@ -193,7 +180,6 @@ const Cover = ({ name }: { name: string | null }) => (
 interface Look {
   isChosen: boolean
   isMarked: boolean
-  isPenReady: boolean
   press: () => void
 }
 
@@ -260,13 +246,13 @@ function DayName({ day }: { day: number }) {
 }
 
 /** A button cannot go on in the next line, and a sentence has to. */
-function Sentence({ line, isChosen, isMarked, isPenReady, press }: Look & { line: DiaryLine }) {
-  const look = isChosen ? 'bg-ink/10' : isPenReady ? 'hover:bg-guest/25' : 'hover:bg-ink/5'
+function Sentence({ line, isChosen, isMarked, press }: Look & { line: DiaryLine }) {
+  const look = isChosen ? 'bg-ink/10' : 'hover:bg-ink/5'
   return (
     <span
       role="button"
       tabIndex={0}
-      aria-pressed={isPenReady ? isMarked : isChosen}
+      aria-pressed={isChosen}
       aria-description={isMarked ? '友達に話さない' : undefined}
       data-line={line.id}
       className={`sentence ${isMarked ? 'sentence-marked' : ''} ${look}`}
