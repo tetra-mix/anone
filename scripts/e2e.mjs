@@ -20,13 +20,15 @@ const runs = [
   { test: 'visit', vars: ['STUN:'], secrets: SECRETS },
 ]
 
-const freePort = () =>
-  new Promise((resolve) => {
-    const probe = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = probe.address()
-      probe.close(() => resolve(port))
-    })
-  })
+/** All are taken before the first is given back, so that no two are the same. */
+async function freePorts(count) {
+  const listen = () => new Promise((resolve) => { const probe = createServer().listen(0, '127.0.0.1', () => resolve(probe)) })
+  const probes = await Promise.all(Array.from({ length: count }, listen))
+  return Promise.all(probes.map((probe) => {
+    const { port } = probe.address()
+    return new Promise((resolve) => probe.close(() => resolve(port)))
+  }))
+}
 
 const finished = (child) => new Promise((resolve) => child.on('close', resolve))
 
@@ -46,13 +48,11 @@ async function leaks(store, secrets) {
     const data = await readFile(join(parentPath, name))
     if (secrets.some((text) => data.includes(text) || data.includes(Buffer.from(text, 'utf16le')))) found.push(name)
   }
-  if (!files.length) throw new Error('the server has written nothing at all')
   return found
 }
 
-async function run({ test, vars, secrets = [] }) {
+async function run({ test, vars, secrets = [] }, port) {
   const store = await mkdtemp(join(tmpdir(), 'anone-e2e-'))
-  const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const given = [`SIGNUP_CODE:${code}`, ...vars].flatMap((value) => ['--var', value])
   const args = ['dev', '--ip', '127.0.0.1', '--port', String(port), '--persist-to', store, ...given]
@@ -71,17 +71,23 @@ async function run({ test, vars, secrets = [] }) {
       const args = ['test', '-p', 'anone-core', '--test', test, '--', '--ignored', '--nocapture']
       isFine = (await finished(spawn('cargo', args, options))) === 0
     }
-    if (!isFine) console.error(log)
+    if (!isFine) {
+      console.error(log)
+      return false
+    }
     server.kill()
     await stopped
+    // Everyone's names are there. If not even those are found, this looks in the wrong place.
+    if (secrets.length && !(await leaks(store, ['レン'])).length) throw new Error('nothing that the server has written can be read')
     const found = [...(await leaks(store, secrets)), ...(secrets.some((text) => log.includes(text)) ? ['the log'] : [])]
     if (found.length) console.error(`${test}: the server has kept what was said, in ${found.join(', ')}`)
-    return isFine && !found.length
+    return !found.length
   } finally {
     server.kill()
     await rm(store, { recursive: true, force: true })
   }
 }
 
-const results = await Promise.all(runs.map(run))
+const ports = await freePorts(runs.length)
+const results = await Promise.all(runs.map((one, i) => run(one, ports[i])))
 process.exit(results.every(Boolean) ? 0 : 1)

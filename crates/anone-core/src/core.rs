@@ -968,6 +968,93 @@ mod tests {
         assert!(core.scene().cushion.is_some());
     }
 
+    /// Aki's PC, whose mascot would like to see Ren. Both have brains of their own.
+    fn sets_out(up: bool) -> State {
+        let mut state = state();
+        let visit = &mut state.visits[0];
+        let nonce = Uuid::from_u128(70);
+        (visit.state, visit.deadline) = (VisitState::Connecting, None);
+        visit.link = Some(LinkTo { epoch: 4, nonce, up, ice: Vec::new() });
+        state.me.user_id = visit.owner_id;
+        state.me.mascot_id = visit.mascot_id;
+        state.friends[0].user_id = visit.host_id;
+        state.friends[0].mascot_id = Uuid::from_u128(4);
+        state.visits.truncate(1);
+        state
+    }
+
+    fn link_jobs(jobs: &[Job]) -> Vec<LinkAction> {
+        jobs.iter().filter_map(|job| if let Job::Link { action, .. } = job { Some(*action) } else { None }).collect()
+    }
+
+    #[test]
+    fn it_stays_until_both_pcs_have_found_each_other() {
+        let mut core = Core::default();
+        let asked = run(&mut core, &sets_out(false), at(0));
+        assert!(!asked.iter().any(|job| matches!(job, Job::Report { .. })), "{asked:?}");
+        assert_eq!((places(&core), core.scene().cushion, core.lines().len()), (vec![Place::Own], None, 1));
+        let nonce = Uuid::from_u128(70);
+        core.link_changed(nonce, true);
+        assert_eq!(link_jobs(&run(&mut core, &sets_out(false), at(1))), [LinkAction::Connected]);
+        assert_eq!(core.meetings(), [], "it is not there yet");
+
+        let mut next = sets_out(true);
+        next.revision += 1;
+        core.saw_revision(next.revision);
+        run(&mut core, &next, at(2));
+        assert_eq!(core.scene().actors[0].cue.map(|cue| cue.entrance), Some(Entrance::SetsOut));
+        let asked = run(&mut core, &next, at(7));
+        assert!(asked.iter().any(|job| matches!(job, Job::Report { action: VisitAction::Hidden, .. })), "{asked:?}");
+        assert!(core.scene().cushion.is_some());
+        next.visits[0].state = VisitState::Active;
+        next.revision += 1;
+        core.saw_revision(next.revision);
+        run(&mut core, &next, at(8));
+        let visit = &next.visits[0];
+        let together = Together { visit: visit.id, friend: visit.host_id };
+        assert_eq!(core.meetings(), [Meeting { side: Side::Head, together, mascot: Uuid::from_u128(4) }]);
+
+        // They part, and that counts at once, whatever the server knows.
+        core.part(visit.host_id, true);
+        assert_eq!((core.meetings(), core.lines()), (vec![], vec![]));
+        core.part(visit.host_id, false);
+        assert_eq!(core.meetings().len(), 1);
+        core.link_changed(nonce, false);
+        core.link_changed(nonce, true);
+        assert_eq!((core.meetings(), core.lines()), (vec![], vec![]), "what is over is over");
+        assert_eq!(link_jobs(&core.poll(at(9))), [LinkAction::Lost]);
+    }
+
+    #[test]
+    fn a_connection_from_before_the_app_started_is_no_connection() {
+        let mut core = Core::default();
+        let mut there = sets_out(true);
+        there.visits[0].state = VisitState::Active;
+        assert_eq!(link_jobs(&run(&mut core, &there, at(0))), [LinkAction::Lost]);
+        assert_eq!(core.lines(), []);
+        // The server has made a new one of it.
+        there.revision += 1;
+        there.visits[0].link = Some(LinkTo { epoch: 4, nonce: Uuid::from_u128(71), up: false, ice: Vec::new() });
+        core.saw_revision(there.revision);
+        assert_eq!(link_jobs(&run(&mut core, &there, at(1))), []);
+        assert_eq!(core.lines()[0].call.nonce, Uuid::from_u128(71));
+    }
+
+    #[test]
+    fn a_visit_that_is_to_end_is_asked_for_until_the_server_knows() {
+        let mut core = Core::default();
+        let mut there = sets_out(false);
+        there.visits[0].state = VisitState::Active;
+        run(&mut core, &there, at(0));
+        core.end_visit(there.visits[0].id);
+        assert_eq!(core.lines(), []);
+        let leaves =
+            |jobs: Vec<Job>| jobs.into_iter().find(|job| matches!(job, Job::Report { action: VisitAction::Leave, .. }));
+        let job = leaves(core.poll(at(1))).unwrap();
+        core.finished(job, Err(Error::Offline), at(1), at(1));
+        assert_eq!(leaves(core.poll(at(5))), Some(job));
+    }
+
     #[test]
     fn a_lost_lease_hides_at_once_and_reads_the_state() {
         let mut core = Core::default();
