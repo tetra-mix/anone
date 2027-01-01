@@ -22,27 +22,11 @@ export function complete(wardrobe: Wardrobe, look: Look | null): Look {
 const idOf = (part: string | null | undefined) => part?.split('@')[0]
 const pick = <T,>(from: readonly T[]) => from[Math.floor(Math.random() * from.length)]!
 
-export function surprise(wardrobe: Wardrobe): Look {
-  // The same swatches, such as those of hair and brows, give the same color.
-  const chosen = new Map<string, string>()
-  const colorFor = (swatches: string[]) => {
-    const key = swatches.join()
-    if (!chosen.has(key)) chosen.set(key, pick(swatches))
-    return chosen.get(key)!
-  }
-  return {
-    version: 2,
-    characterId: wardrobe.characterId,
-    parts: Object.fromEntries(
-      wardrobe.slots.map(({ id, parts, required }) => [id, pick([...parts.map((p) => p.part), ...(required ? [] : [null])])]),
-    ),
-    morphs: pick(wardrobe.faces).morphs,
-    materials: Object.fromEntries(wardrobe.colors.map(({ id, swatches }) => [id, { color: colorFor(swatches) }])),
-    // Most of them wear one thing or nothing, so that the face stays the main thing.
-    accessories: Object.fromEntries(
-      wardrobe.wear.slots.filter(({ assets }) => assets.length > 0 && Math.random() < 0.25).map(({ id, assets }) => [id, { asset: pick(assets).id }]),
-    ),
-  }
+/** Leaves this one part to chance, with its colors, and keeps the rest. It is never what it was. */
+export function surprise(part: Part, look: Look): Look {
+  const others = part.choices.filter((choice) => !choice.has(look))
+  const next = others.length > 0 ? pick(others).put(look) : look
+  return (part.paints ?? []).reduce((look, { swatches, put }) => (swatches.length > 0 ? put(pick(swatches))(look) : look), next)
 }
 
 /** Everything there is, one thing after the other, as on the first day. */
@@ -228,7 +212,7 @@ export function Dressing({ wardrobe, me, room, tries, wear, isLast, setLast, don
       <Foot>
         <Soft onClick={done}>やめる</Soft>
         <div className="flex gap-2.5">
-          <Soft onClick={() => change(surprise(wardrobe), true)}>おまかせ</Soft>
+          <Soft onClick={() => change(surprise(part, look), part.id === 'hair')}>おまかせ</Soft>
           {at + 1 < parts.length && <Soft onClick={() => setAt(at + 1)}>つぎへ</Soft>}
           <Strong onClick={finish}>これにする</Strong>
         </div>
