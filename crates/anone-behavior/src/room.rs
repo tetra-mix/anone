@@ -141,6 +141,8 @@ pub struct Around {
     pub is_still: bool,
     /// The person is at work. Nobody begins anything that is heard or seen from afar.
     pub is_hushed: bool,
+    /// A magnifier says that it looks at what the person does. So nobody plays with one.
+    pub lens_tells: bool,
 }
 
 /// One or two mascots in the same place. Each decides for itself, and here is only one voice and one ground for both.
@@ -660,6 +662,7 @@ impl Room {
                 bond: if shared { self.bond } else { Bond::Plain },
                 silent: self.silent,
                 unplayed: self.unplayed,
+                lens_tells: around.lens_tells,
             };
             if self.run_errand(place, chances, around, acts) {
                 if self.plays.is_some() || self.mind(place).is_some_and(|mind| mind.activity() == Activity::Wander) {
@@ -760,7 +763,7 @@ impl Room {
             (Game::Hop, 2.0 * lively),
             (Game::With(Thing::Book), 3.0),
             (Game::With(Thing::Computer), 3.0),
-            (Game::With(Thing::Magnifier), 3.0),
+            (Game::With(Thing::Magnifier), if around.lens_tells { 0.0 } else { 3.0 }),
         ];
         let weights =
             games.map(|(game, weight)| if last == Some(game) { 0.0 } else { weight * mind.favors(game.pastime()) });

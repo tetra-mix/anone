@@ -71,6 +71,8 @@ pub struct Observer {
     /// A day, and how often it has set out on it.
     day: (i64, u32),
     has_guest: bool,
+    /// How many times as fast its days go by.
+    haste: u32,
 }
 
 impl Observer {
@@ -86,7 +88,13 @@ impl Observer {
             last: None,
             day: (0, 0),
             has_guest: false,
+            haste: 1,
         }
+    }
+
+    /// To try things out. For how long it shows that it is about to look stays the same.
+    pub fn hurried(self, haste: u32) -> Self {
+        Self { haste: haste.max(1), ..self }
     }
 
     pub fn stage(&self) -> Stage {
@@ -111,16 +119,21 @@ impl Observer {
             _ => self.at = front.map(|front| (front.clone(), now)),
         }
         let target = self.target.as_ref()?;
+        let is_allowed = self.permits.still_allow(target);
         let why = if has_guest {
             Refusal::Guest
-        } else if !self.permits.still_allow(target) {
+        } else if !is_allowed {
             Refusal::NotAllowed
         } else if !front.is_some_and(|front| front.is_same(&target.window)) {
             Refusal::Changed
         } else {
             return None;
         };
-        self.stop();
+        if is_allowed {
+            self.interrupt()
+        } else {
+            self.stop()
+        };
         Some(why)
     }
 
@@ -128,8 +141,8 @@ impl Observer {
     pub fn is_curious(&self, now: Instant, today: i64) -> Option<&WindowRef> {
         let (window, since) = self.at.as_ref()?;
         let had_enough = self.day.0 == today && self.day.1 >= MOST_A_DAY;
-        let is_time = now.duration_since(*since) >= SETTLED
-            && self.last.is_none_or(|last| now.duration_since(last) >= BETWEEN)
+        let is_time = now.duration_since(*since) >= SETTLED / self.haste
+            && self.last.is_none_or(|last| now.duration_since(last) >= BETWEEN / self.haste)
             && !had_enough
             && !self.has_guest
             && self.target.is_none();
@@ -182,6 +195,15 @@ impl Observer {
         self.stop.stop();
         self.state = State::Idle;
         self.target.take().is_some()
+    }
+
+    /// Stops it because something else comes first. It need not wait as long as after a look then, but this counts for the day.
+    pub fn interrupt(&mut self) -> bool {
+        let was_busy = self.stop();
+        if was_busy {
+            self.last = None;
+        }
+        was_busy
     }
 
     /// What has come of a job. None if nobody waits for it any more. Found is None if it could not make anything of what it saw.

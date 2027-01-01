@@ -4,6 +4,7 @@ import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
 import { type Offer, type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
 import { Button, Card, Field, Guests, Heading, Link, Name, Page, Problem, Row, Rows, Tabs, Toggle, whoAnswers } from './ui.tsx'
+import { WatchView } from './WatchView.tsx'
 
 export function HomeView() {
   const snapshot = useHost('snapshot', host.snapshot)
@@ -53,7 +54,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
   const tabs: { id: Tab; name: string }[] = [
     { id: 'home', name: 'ホーム' },
     { id: 'friends', name: '友達' },
-    ...(hasTalks || hasOffers ? [{ id: 'settings' as const, name: '設定' }] : []),
+    ...(hasTalks || snapshot.ownHead ? [{ id: 'settings' as const, name: '設定' }] : []),
   ]
   return (
     <Page>
@@ -95,6 +96,11 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
           {hasOffers && (
             <Section title="言語モデル">
               <Offers offers={offers} />
+            </Section>
+          )}
+          {snapshot.ownHead && (
+            <Section title="見てもいいもの">
+              <WatchView name={me.mascotName} />
             </Section>
           )}
         </>
@@ -277,7 +283,7 @@ export const Switch = (props: SwitchProps) => (
   </Rows>
 )
 
-function SwitchRow({ label, hint, on, change }: SwitchProps) {
+export function SwitchRow({ label, hint, on, change }: SwitchProps) {
   const { busy, error, run } = useAction()
   return (
     <div className="space-y-3">

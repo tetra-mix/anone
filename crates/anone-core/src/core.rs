@@ -518,8 +518,7 @@ impl Core {
         let is_own = self.state.as_ref().is_some_and(|s| s.me.mascot_id == mascot);
         if arrives {
             self.cues.remove(&mascot);
-            let entrance =
-                if is_own { self.was_out.take().map(|_| Entrance::CameHome) } else { self.guest_arrives() };
+            let entrance = if is_own { self.was_out.take().map(|_| Entrance::CameHome) } else { self.guest_arrives() };
             if let Some(entrance) = entrance {
                 self.cues_given += 1;
                 self.cues.insert(mascot, Cue { id: self.cues_given, entrance });

@@ -186,6 +186,7 @@ pub struct Director {
     typed: Option<Instant>,
     /// The person is at work.
     hushed: bool,
+    lens_tells: bool,
     /// They go back as soon as they can.
     goes_home: bool,
     /// When the person last moved the window, until the mascots have looked round.
@@ -487,6 +488,11 @@ impl Director {
         }
     }
 
+    /// Whether the lens is for windows that it looks at, and no toy.
+    pub fn set_lens_tells(&mut self, tells: bool) {
+        self.lens_tells = tells;
+    }
+
     /// The person is about to say something to everyone.
     pub fn set_typed(&mut self, at: Option<Instant>) {
         self.typed = at;
@@ -754,6 +760,7 @@ impl Director {
             is_away: self.ground.is_some_and(|ground| (ground.x - ground.home).abs() >= 1.0),
             is_still: self.still,
             is_hushed: self.hushed,
+            lens_tells: self.lens_tells,
         };
         let was_cross = self.room.is_cross();
         for act in self.room.advance(now, around) {
@@ -1190,10 +1197,7 @@ impl Director {
 mod tests {
     use super::*;
     use anone_behavior::Subject;
-    use anone_core::{
-        Actor, Cue,
-        types::Bond,
-    };
+    use anone_core::{Actor, Cue, types::Bond};
     use uuid::Uuid;
 
     pub(super) struct Play {

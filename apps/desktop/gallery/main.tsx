@@ -9,12 +9,13 @@ import { History } from '../src/HistoryView.tsx'
 import { FriendCard, House, Invites, MayShare, Rejected, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Button, Card, Field, Name, Page, Problem } from '../src/ui.tsx'
+import { Watch } from '../src/WatchView.tsx'
 import drawings from './made/desktop.json'
 import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, going, newborn, snapshot, state, offers, visited } from './sample.ts'
+import { aki, coming, diary, going, newborn, snapshot, state, offers, visited, watching } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -121,11 +122,16 @@ function Gallery() {
       <Section id="home">
         <Grid wide>
           <Window title="家" height={640}>
-            <House snapshot={snapshot} state={state} />
+            <House snapshot={{ ...snapshot, here: [] }} state={state} />
           </Window>
           <Window title="言語モデル" height={430}>
             <Page>
               <Offers offers={offers} />
+            </Page>
+          </Window>
+          <Window title="見てもいいアプリを選ぶ" height={700}>
+            <Page>
+              <Watch name={state.me.mascotName} watching={watching} />
             </Page>
           </Window>
           <Window title="はじめての日に聞く" height={200}>

@@ -284,6 +284,41 @@ pub fn flees(sight: &Sight) -> Steps {
     Some(vec![Step::Walk(to), stay(3.0, Look::Pointer), stay(1.5, Look::Person)])
 }
 
+/// To a certain window, on top of it if that is possible, and otherwise below it. Then it bends over it for as long as it is let.
+pub fn goes_to(sight: &Sight, window: &Ledge) -> Vec<Step> {
+    const LONG: f32 = 600.0;
+    let bends = |look| stay(LONG, Show { lean: 6.0, ..Show::from(look) });
+    if sight.on.is_some_and(|on| on.id == window.id) {
+        return vec![bends(Look::Down)];
+    }
+    let up = if sight.on.is_none() { sight.nearest(|ledge| ledge.id == window.id) } else { None };
+    if let Some((from, ledge, x)) = up.filter(|_| !sight.is_wary) {
+        let mut steps = Vec::new();
+        if from != sight.at.0 {
+            steps.push(Step::Walk(from));
+        }
+        let better = on_screen(sight, x);
+        let x = if sight.desk.holds(&ledge, better) { better } else { x };
+        steps.extend([stay(0.8, Look::Up), sight.onto(ledge, x), bends(Look::Down)]);
+        return steps;
+    }
+    // It may fill the screen, and then it is there already.
+    let Frame { x, width, .. } = window.frame;
+    let inside = HALF * sight.desk.units;
+    let foot = sight.foot().clamp(x + inside, (x + width - inside).max(x + inside));
+    let walks = sight.walks_to(on_screen(sight, sight.window(foot))).map(Step::Walk);
+    walks.into_iter().chain([bends(Look::Up)]).collect()
+}
+
+/// As near to `x` as all of its window is on the screen, so that what it says there can be read.
+fn on_screen(sight: &Sight, x: f64) -> f64 {
+    let wide = SIZE.0 * sight.desk.units;
+    let middle = x + wide / 2.0;
+    let far = |area: &Frame| (area.x - middle).max(middle - area.x - area.width).max(0.0);
+    let area = sight.desk.areas.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+    area.map_or(x, |area| x.clamp(area.x, (area.x + area.width - wide).max(area.x)))
+}
+
 /// The way to look from one place to another, in degrees to the right and down, as if both were a little in front of the screen.
 pub fn toward(from: (f64, f64), to: (f64, f64), most: (f32, f32)) -> (f32, f32) {
     const DEPTH: f64 = 220.0;
@@ -373,7 +408,7 @@ impl Sight<'_> {
         if let Some(ledge) = self.on {
             return Some((Vec::new(), ledge, self.at.0));
         }
-        let (from, ledge, x) = self.nearest().filter(|_| !self.is_wary)?;
+        let (from, ledge, x) = self.nearest(|_| true).filter(|_| !self.is_wary)?;
         let mut steps = Vec::new();
         if from != self.at.0 {
             steps.extend([Step::Walk(from), stay(1.2, Look::Up)]);
@@ -383,12 +418,12 @@ impl Sight<'_> {
     }
 
     /// The first place, from where it is on to both sides, that it can leap up to a window from: that place, and where to.
-    fn nearest(&self) -> Option<(f64, Ledge, f64)> {
+    fn nearest(&self, which: impl Fn(&Ledge) -> bool) -> Option<(f64, Ledge, f64)> {
         let stride = 100.0 * self.desk.units;
         (0..=(FAR / 100.0) as i32)
             .flat_map(|step| [f64::from(step), f64::from(-step)])
             .filter_map(|step| self.walks_to(self.at.0 + step * stride))
-            .find_map(|from| self.desk.invites((from, self.at.1)).map(|(ledge, x)| (from, ledge, x)))
+            .find_map(|from| self.desk.invites_to((from, self.at.1), &which).map(|(ledge, x)| (from, ledge, x)))
     }
 
     fn onto(&self, ledge: Ledge, x: f64) -> Step {
@@ -702,6 +737,40 @@ mod tests {
     use uuid::Uuid;
 
     const SCREEN: Frame = Frame { x: 0.0, y: 0.0, width: 1600.0, height: 900.0 };
+    #[test]
+    fn it_goes_to_the_window_that_it_is_to_look_at() {
+        let near = Ledge { id: 1, frame: Frame { x: 900.0, y: 500.0, width: 400.0, height: 300.0 } };
+        let far = Ledge { id: 2, frame: Frame { x: 100.0, y: 300.0, width: 400.0, height: 300.0 } };
+        let full = Ledge { id: 3, frame: SCREEN };
+        let ledges = [near, far, full];
+        let desk = || Desk { ledges: &ledges, areas: std::slice::from_ref(&SCREEN), units: 1.0, feet: &[247.0] };
+        let sight = |on| Sight {
+            desk: desk(),
+            at: (800.0, 620.0),
+            on,
+            is_wary: false,
+            pointer: None,
+            rests: Duration::ZERO,
+            idle: Duration::ZERO,
+            new: None,
+            into: &[],
+        };
+        let steps = goes_to(&sight(None), &far);
+        assert!(steps.iter().any(|step| matches!(step, Step::Leap(_, Some(ledge)) if *ledge == far)), "{steps:?}");
+        let at_the_side = Ledge { frame: Frame { x: 20.0, ..far.frame }, ..far };
+        let ledges = [at_the_side];
+        for at in [-150.0, 40.0] {
+            let side = Sight { at: (at, 620.0), desk: Desk { ledges: &ledges, ..desk() }, ..sight(None) };
+            let steps = goes_to(&side, &at_the_side);
+            let on = steps.iter().find_map(|step| if let Step::Leap((x, _), _) = step { Some(*x) } else { None });
+            assert!(on.is_some_and(|x| x >= 0.0), "what it says is off the screen: {steps:?}");
+        }
+        assert!(matches!(goes_to(&sight(Some(far)), &far)[..], [Step::Stay(..)]), "it is there");
+        let steps = goes_to(&sight(None), &full);
+        assert_eq!(steps[0], Step::Walk(800.0), "there is no room on top of it");
+        assert!(!steps.iter().any(|step| matches!(step, Step::Leap(..))));
+    }
+
     const NEXT: Frame = Frame { x: 1600.0, y: 0.0, width: 1600.0, height: 1000.0 };
     const FEET: [f64; 1] = [247.0];
     const FLOOR: f64 = 900.0 - SIZE.1;

@@ -15,7 +15,7 @@
 | `apps/server` | Cloudflare Workers と Durable Objects |
 | `crates/anone-core` | 端末側の状態、通信、表示の権利。画面に依存しない |
 | `crates/anone-behavior` | マスコットの性格、気分、二体のやりとり。画面も通信も、人の言葉も知らない |
-| `crates/anone-mind` | v2 の頭。記憶、許し、目標、計画。アプリでは、いまは日記の画面だけが使う。設計は [docs/design/v2](docs/design/v2/README.md) |
+| `crates/anone-mind` | v2 の頭。記憶、許し、目標。設計は [docs/design/v2](docs/design/v2/README.md) |
 | `crates/ambit` | Ambit の描画ライブラリを Rust から呼ぶ層 |
 | `crates/stage` | マスコットの窓。WebView を使わない |
 | `apps/desktop` | Tauri 2 のアプリと、会話・家の React の画面 |

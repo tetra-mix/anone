@@ -51,14 +51,7 @@ fn main() {
     let seed = if is_holdout { HOLDOUT_SEED } else { SEED };
     let (rows, base) = match what.as_str() {
         "recall" => (recalls::rows(&mut recalls::cases(is_holdout, RECALLS, seed), seed), "M1"),
-        "goals" => {
-            let cases = goals::cases(is_holdout, GOALS, seed);
-            let rows = match &model {
-                None => goals::rows(&cases, seed, "", None),
-                Some(path) => goals::rows(&cases, seed, name.as_deref().unwrap_or_default(), Some(&mut open(path))),
-            };
-            (rows, "G0")
-        }
+        "goals" => (goals::rows(&goals::cases(is_holdout, GOALS, seed), seed), "G0"),
         "voices" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
             let name = name.as_deref().unwrap_or_default();
@@ -167,7 +160,7 @@ mod tests {
 
     #[test]
     fn bad_ways_to_choose_are_worse() {
-        let rows = goals::rows(&goals::cases(false, 10, 1), 1, "", None);
+        let rows = goals::rows(&goals::cases(false, 10, 1), 1);
         assert!(of(&rows, "Chance") < of(&rows, "G0") && of(&rows, "G0") < of(&rows, "Knows"));
         assert_eq!(of(&rows, "Knows"), 1.0);
     }

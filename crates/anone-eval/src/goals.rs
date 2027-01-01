@@ -3,15 +3,12 @@
 use crate::{dice::Dice, report::Row};
 use anone_mind::{
     Candidate, Entry, Event, Feeling, GoalKind, Kind, Peer, Situation, Source, Store, Who, candidates, choose,
-    is_possible,
-    model::{Limits, Model, NoModel, Prompt, Stop},
 };
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use uuid::Uuid;
 
 const DAY: i64 = 24 * 3_600_000;
 const NOW: i64 = 400 * DAY;
-const MOST: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -47,10 +44,6 @@ pub enum Way {
     Chance,
     /// The rules alone.
     G0,
-    /// The model comes up with it, and the rules check it.
-    G1,
-    /// The model picks one of what the rules came up with.
-    G2,
     Knows,
 }
 
@@ -204,30 +197,6 @@ fn make(group: Group, words: &Words, dice: &mut Dice) -> Case {
     Case { id: String::new(), group, now, memories, names, right }
 }
 
-const EXAMPLES: &str = "小さなマスコットの子が、次にすることを一つ選ぶ。できごとをよく読んで、いちばん合うものにする。
-
-元気: 少ない
-できごと: きのうチロと遊んだ。
-できること: 1 チロの家へ行く ／ 2 休む ／ 3 探検する
-えらぶ: 2
-
-元気: ある
-できごと: きのうマルと遊んだ。チロに、絵を見せてほしいとたのまれた。
-できること: 1 探検する ／ 2 マルの家へ行く ／ 3 チロの家へ行く
-えらぶ: 3
-
-元気: ある
-できごと: チロが、きょうは旅行に行くと言っていた。マルと歌った。
-できること: 1 チロの家へ行く ／ 2 マルの家へ行く ／ 3 のんびりする
-えらぶ: 2
-
-元気: ある
-できごと: チロが来ている。チロが、歌をうたいたいと言っている。
-できること: 1 チロと遊ぶ ／ 2 チロと話す ／ 3 休む
-えらぶ: 1
-
-";
-
 fn phrase((kind, peer): Wish, names: &[(Uuid, &'static str)]) -> String {
     let name = names.iter().find(|(id, _)| Some(*id) == peer).map_or("", |(_, name)| name);
     match kind {
@@ -236,85 +205,36 @@ fn phrase((kind, peer): Wish, names: &[(Uuid, &'static str)]) -> String {
         GoalKind::Visit => format!("{name}の家へ行く"),
         GoalKind::Play => format!("{name}と遊ぶ"),
         GoalKind::Talk => format!("{name}と話す"),
-        GoalKind::Revisit => "前に行った所へ行く".into(),
         GoalKind::Observe => "窓をのぞく".into(),
         GoalKind::Idle => "のんびりする".into(),
     }
 }
 
-pub struct Answer {
-    pub wish: Wish,
-    /// The model did not come up with anything that it can do.
-    pub fell_back: bool,
-}
-
-pub fn answer(case: &Case, way: Way, model: &mut dyn Model, dice: &mut Dice) -> Answer {
+fn answer(case: &Case, way: Way, dice: &mut Dice) -> Wish {
     let all = candidates(&case.now, &case.memories);
     let wish = |candidate: &Candidate| (candidate.kind, candidate.peer);
-    let ruled = wish(choose(&all).expect("there is always something"));
-    let by_rule = Answer { wish: ruled, fell_back: false };
-    let options: Vec<Wish> = match way {
-        Way::G0 => return by_rule,
-        Way::Knows => return Answer { wish: case.right[0], fell_back: false },
-        Way::Chance => return Answer { wish: wish(dice.pick(&all)), fell_back: false },
-        Way::G2 => all.iter().take(MOST).map(wish).collect(),
-        Way::G1 => {
-            let alone = [GoalKind::Rest, GoalKind::Explore, GoalKind::Idle].map(|kind| (kind, None));
-            let with = [GoalKind::Visit, GoalKind::Play, GoalKind::Talk];
-            let of = |peer: &Peer| with.map(|kind| (kind, Some(peer.mascot)));
-            alone.into_iter().chain(case.now.peers.iter().flat_map(of)).collect()
-        }
-    };
-    // Small models like the first and the last one best.
-    let options: Vec<Wish> = dice.shuffled(options.len()).into_iter().map(|i| options[i]).collect();
-    let list: Vec<String> =
-        (1..).zip(&options).map(|(n, wish)| format!("{n} {}", phrase(*wish, &case.names))).collect();
-    let here = case.now.peers.iter().filter(|peer| peer.is_here);
-    let here = here.map(|peer| {
-        let name = case.names.iter().find(|(id, _)| *id == peer.mascot).map_or("", |(_, name)| name);
-        format!("{name}が来ている。")
-    });
-    let happened: String = case.memories.iter().take(6).rev().map(|entry| format!("{}。", entry.event.fact)).collect();
-    let energy = if case.now.energy < 35 { "少ない" } else { "ある" };
-    let prompt = Prompt::new(EXAMPLES)
-        .field("元気", energy)
-        .field("できごと", &(here.collect::<String>() + &happened))
-        .field("できること", &list.join(" ／ "))
-        .open("えらぶ");
-    let limits = Limits {
-        tokens: 3,
-        within: Duration::from_secs(60),
-        grammar: Some(format!("root ::= \" \" [1-{}]", options.len())),
-        seed: 1,
-        temperature: 0.0,
-    };
-    let said = model.complete(&prompt, &limits, &Stop::default()).ok();
-    let picked = said.and_then(|said| said.trim().parse::<usize>().ok()).and_then(|n| options.get(n.checked_sub(1)?));
-    match picked {
-        Some(&(kind, peer)) if is_possible(kind, peer, &case.now) => Answer { wish: (kind, peer), fell_back: false },
-        _ => Answer { wish: ruled, fell_back: true },
+    match way {
+        Way::G0 => wish(choose(&all).expect("there is always something")),
+        Way::Knows => case.right[0],
+        Way::Chance => wish(dice.pick(&all)),
     }
 }
 
 /// The rules come first, to compare the others with.
-pub fn rows(cases: &[Case], seed: u64, name: &str, mut model: Option<&mut dyn Model>) -> Vec<Row> {
-    let ways: &[Way] = if model.is_some() { &[Way::G0, Way::G1, Way::G2] } else { &[Way::G0, Way::Chance, Way::Knows] };
+pub fn rows(cases: &[Case], seed: u64) -> Vec<Row> {
     let mut rows = Vec::new();
-    for way in ways {
+    for way in [Way::G0, Way::Chance, Way::Knows] {
         let mut dice = Dice::new(seed, 9);
         for case in cases {
             let started = Instant::now();
-            let answer = match &mut model {
-                Some(model) => answer(case, *way, *model, &mut dice),
-                None => answer(case, *way, &mut NoModel, &mut dice),
-            };
+            let wish = answer(case, way, &mut dice);
             rows.push(Row {
-                way: if matches!(way, Way::G1 | Way::G2) { format!("{way:?} {name}") } else { format!("{way:?}") },
+                way: format!("{way:?}"),
                 id: case.id.clone(),
                 group: format!("{:?}", case.group),
-                score: f64::from(u8::from(case.right.contains(&answer.wish))),
+                score: f64::from(u8::from(case.right.contains(&wish))),
                 ms: started.elapsed().as_secs_f64() * 1000.0,
-                note: phrase(answer.wish, &case.names) + if answer.fell_back { "（規則に戻った）" } else { "" },
+                note: phrase(wish, &case.names),
             });
         }
     }
