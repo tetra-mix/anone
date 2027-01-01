@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { type Leaf, type Sheet, pagesOf, spreadsOf } from './book.ts'
 import { type Diary, type DiaryLine, host, messageOf, useAction, useHost } from './host.ts'
 import { Button, Field, Name, Problem, useEscape } from './ui.tsx'
+import { StopWatching } from './WatchView.tsx'
 
 const close = () => void host.close()
 
@@ -13,7 +14,7 @@ export function DiaryView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const { diary, error } = useDiary()
   useEscape(close)
-  return <DiaryBook diary={diary} error={error} state={snapshot?.state ?? null} />
+  return <DiaryBook diary={diary} error={error} state={snapshot?.state ?? null} stop={<StopWatching />} />
 }
 
 /** What is in the diary, from now on. It is undefined until it has been read, and null when nobody lives here. */
@@ -51,6 +52,7 @@ interface DiaryBookProps {
   state: State | null
   /** Which pages it is open at. Without that it is closed at first, and opens at the latest ones. */
   openAt?: number
+  stop?: React.ReactNode
 }
 
 /** Between two places in the book. `from` is the older one. */
@@ -63,7 +65,7 @@ interface Turning {
 /** Where the book is while its cover is still closed. */
 const COVER = -1
 
-export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps) {
+export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBookProps) {
   // Null is the latest place, and stays so when more is written.
   const [at, setAt] = useState<number | null>(openAt ?? COVER)
   const [turning, setTurning] = useState<Turning | null>(null)
@@ -144,7 +146,10 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
         </div>
         <Turn label="次のページ" shape="m6 3 5 5-5 5" disabled={now === last || now === COVER} onClick={() => turn(now + 1)} />
       </div>
-      <div className="min-h-13">{diary && <Shares on={diary.shares} />}</div>
+      <div className="flex min-h-13 items-center gap-6">
+        {diary && <Shares on={diary.shares} />}
+        {stop}
+      </div>
     </main>
   )
 }

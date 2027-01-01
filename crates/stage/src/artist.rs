@@ -239,6 +239,7 @@ impl Artist {
         director.set_seen(is_seen && !has_given_up, now);
         director.set(scene, wishes.heed, answers, window.reduced_motion(), now);
         director.set_typed(wishes.typed);
+        director.set_lens_tells(wishes.lens_tells);
         window.attend();
         let (input, pointer) = (window.input(), window.pointer().filter(|_| is_seen));
         let (frame, units) = (window.frame(), window.units());

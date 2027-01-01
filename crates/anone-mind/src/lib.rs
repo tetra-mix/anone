@@ -6,7 +6,6 @@
 mod event;
 mod goal;
 pub mod model;
-mod plan;
 mod policy;
 mod recall;
 pub mod sight;
@@ -15,8 +14,7 @@ pub mod wire;
 mod words;
 
 pub use event::{Event, EventId, Feeling, Kind, Source, Who};
-pub use goal::{Candidate, Goal, GoalKind, MOST_GOALS, Peer, Situation, candidates, choose, is_possible};
-pub use plan::{Command, End, Plan, Report, Step};
+pub use goal::{Candidate, End, Goal, GoalKind, MOST_GOALS, Peer, Situation, candidates, choose, is_possible, resume};
 pub use policy::{Atom, Draft, Epoch, HOLD_MS, Listener, Refusal, Released, Share, Together};
 pub use recall::{Cue, Method, recall};
 pub use store::{Entry, Error, Note, Store};

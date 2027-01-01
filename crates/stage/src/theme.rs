@@ -17,6 +17,13 @@ impl Theme {
         Self::from(|name| color(name).into())
     }
 
+    /// The color of the own mascot, as red, green and blue.
+    pub fn light() -> (u8, u8, u8) {
+        let color = color("own");
+        let part = |at: usize| u8::from_str_radix(&color[at..at + 2], 16).expect("a color is #rrggbb");
+        (part(1), part(3), part(5))
+    }
+
     /// `color` gets the names in theme.css.
     pub fn from(mut color: impl FnMut(&'static str) -> String) -> Self {
         Self {

@@ -81,6 +81,17 @@ export interface Offer {
   failed: 'DISK' | 'OFFLINE' | 'GONE' | null
 }
 
+/** Which windows the own mascot may look at. See watch.rs. */
+export interface Watching {
+  /** Not on every system. */
+  possible: boolean
+  /** The system lets the app read titles. */
+  mayRead: boolean
+  on: boolean
+  /** Those that are allowed, and those that have a window open and could be. */
+  apps: { id: string; name: string; allowed: boolean }[]
+}
+
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   readAgain: () => invoke<void>('read_again'),
@@ -95,6 +106,9 @@ export const host = {
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),
+  watching: () => invoke<Watching>('watching'),
+  setWatching: (on: boolean) => invoke<void>('set_watching', { on }),
+  allowApp: (id: string, name: string, allowed: boolean) => invoke<void>('allow_app', { id, name, allowed }),
   crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),
   forget: (id: number) => invoke<void>('forget', { id }),

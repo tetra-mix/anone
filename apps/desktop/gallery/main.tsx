@@ -9,13 +9,14 @@ import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
 import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
+import { Watch } from '../src/WatchView.tsx'
 import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
 import drawings from './made/desktop.json'
 import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, given, going, newborn, pin, snapshot, state, offers, visited } from './sample.ts'
+import { aki, coming, diary, given, going, newborn, pin, snapshot, state, offers, visited, watching } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -113,7 +114,7 @@ function Gallery() {
           </Part>
           <Part title="前のページ">
             <Spread>
-              <DiaryBook diary={diary} state={state} openAt={0} />
+              <DiaryBook diary={diary} state={state} openAt={0} stop={<Button>窓を見るのをやめてもらう</Button>} />
             </Spread>
           </Part>
           <Part title="まだ何もない">
@@ -136,6 +137,9 @@ function Gallery() {
           </Window>
           <Window title="ことばのモデル" height={430}>
             <Offers offers={offers} />
+          </Window>
+          <Window title="見ていい窓を選ぶ" height={470}>
+            <Watch name={state.me.mascotName} watching={watching} />
           </Window>
           <Window title="はじめての日に聞く" height={200}>
             <MayShare name={state.me.mascotName} done={() => {}} />
