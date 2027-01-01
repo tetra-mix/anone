@@ -462,6 +462,7 @@ Home DO と Mascot DO は、それぞれ保存の形の番号（`schema`）を�
 | 名前と座布団の絵、長い名前 | `crates/stage/src/overlay.rs` のテスト |
 | 透過、クリック、背後へのクリックの通り抜け、ドラッグ、座布団だけの窓 | `crates/stage/examples/check.rs`。CI が macOS、Windows、Linux の実際の画面でマウスを動かす。Ambit なし |
 | 訪問、会話、帰宅、メニュー、隠すこと。Ambit あり | Linux（X11、GPU なし）で手動 |
+| Windows で、書く吹き出しとメニューが開き、字が打て、返事が来て、ほかを押すと閉じること。Ambit なし | Windows 版を Wine と本物の WebView2 で動かして手動。WebView2 は窓とページの間でフォーカスを移すので、フォーカスを失った知らせだけでは閉じない |
 
 **まだ確かめていないこと**
 

@@ -29,6 +29,9 @@ uuid.workspace = true
 # Only to try things out. See try_eyes.rs.
 x11rb = "0.13"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
 [features]
 # Draws the mascots with Ambit, which `pnpm ambit` gets. Without it they are simple drawings that do not move.
 ambit = ["dep:ambit", "anone-stage/ambit"]

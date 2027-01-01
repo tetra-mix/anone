@@ -197,7 +197,7 @@ fn beside_mascot(app: &AppHandle, label: &'static str, place: fn(&AppHandle)) ->
         // What they wrote is kept.
         WindowEvent::Focused(false) => {
             if let Some(window) = handle.get_webview_window(label) {
-                let _ = window.close();
+                tauri::async_runtime::spawn(close_if_left(window));
             }
         }
         // Its place depends on its size, which the system changes a little later.
@@ -218,6 +218,34 @@ fn beside_mascot(app: &AppHandle, label: &'static str, place: fn(&AppHandle)) ->
         _ => {}
     });
     Ok(())
+}
+
+/// On Windows the focus goes to and fro between the window and the page in it, also while nothing is to be seen yet. So that
+/// it is gone for a moment does not mean that the person has turned to something else.
+async fn close_if_left(window: WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    {
+        const SETTLES: Duration = Duration::from_millis(50);
+        sleep(SETTLES).await;
+        if !window.is_visible().unwrap_or(false) || has_keyboard(&window) {
+            return;
+        }
+    }
+    let _ = window.close();
+}
+
+/// Whether what the person types goes to this window.
+#[cfg(target_os = "windows")]
+fn has_keyboard(window: &WebviewWindow) -> bool {
+    // Tauri only knows whether the window has the focus itself, and it gives that to the page.
+    // SAFETY: it only asks.
+    let front = unsafe { ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    window.hwnd().is_ok_and(|window| window.0 == front.0)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn has_keyboard(window: &WebviewWindow) -> bool {
+    window.is_focused().unwrap_or(true)
 }
 
 /// Not to be seen before something is in it. See `fit_bubble`.
@@ -325,7 +353,7 @@ async fn focus(window: WebviewWindow) {
     for _ in 0..10 {
         let _ = window.set_focus();
         sleep(Duration::from_millis(50)).await;
-        if window.is_focused().unwrap_or(true) {
+        if has_keyboard(&window) {
             return;
         }
     }
