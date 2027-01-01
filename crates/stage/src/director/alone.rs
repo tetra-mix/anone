@@ -24,7 +24,22 @@ const NODS_OFF: f32 = 60.0;
 const HUMS: f32 = 25.0;
 const THINKS: f32 = 45.0;
 const WONDERS: f32 = 30.0;
-const BUMPS: f32 = 50.0;
+const BUMPS: f32 = 80.0;
+
+/// What it does now and then for no reason, and what of that is small enough while the person is at work. In seconds.
+const QUIRKS: [&str; 9] = [
+    "EyesClosed",
+    "Squint",
+    "OneEyeAtATime",
+    "PulseTwoTicksAndAHold",
+    "Shimmy",
+    "BusyAugerWalk",
+    "TraceATriangle",
+    "LowSweep",
+    "BlossieLookAround",
+];
+const SMALL: usize = 4;
+const QUIRKS_AFTER: (f32, f32) = (40.0, 100.0);
 
 /// How far a mascot goes behind the edge of the screen, how far it still does when the pointer comes for it, and how long.
 const HIDES: f64 = 62.0;
@@ -97,7 +112,36 @@ impl Director {
                 gaze.next = Some(now + pause(dice));
             }
         }
+        for place in BOTH {
+            self.has_quirks(place, now);
+        }
         self.hide(now);
+    }
+
+    fn has_quirks(&mut self, place: Place, now: Instant) {
+        let is_idle = self.is_free(place)
+            && !self.still
+            && !self.playing.is_on
+            && !self.near
+            && self.regards(place).is_none()
+            && self.looks_through(place).is_none()
+            && self.own_thing(place).is_none()
+            && self.line.is_none()
+            && self.hiding.until.is_none()
+            && self
+                .room
+                .mind(place)
+                .is_some_and(|mind| matches!(mind.activity(), Activity::Watch | Activity::Daydream));
+        let Some(member) = self.seat(place) else { return };
+        let next = *member
+            .quirk_at
+            .get_or_insert_with(|| now + Duration::from_secs_f32(between(&mut member.whims, QUIRKS_AFTER)));
+        if now < next || !is_idle || member.eyed.until.is_some() {
+            return;
+        }
+        member.quirk_at = None;
+        let motion = self.one_of(place, if self.hushed { &QUIRKS[..SMALL] } else { &QUIRKS });
+        self.beat(now, place, motion);
     }
 
     /// What it shows when it begins something.
@@ -279,7 +323,14 @@ impl Director {
             let end = if right { ground.ends.1 } else { ground.ends.0 };
             (x - end).abs() <= AT_EDGE
         });
-        if !at_edge || self.unseen || self.still {
+        if !at_edge || self.still {
+            return;
+        }
+        // Half of the time it stops just in time.
+        if self.seat(place).as_mut().is_some_and(|member| member.whims.up_to(2.0) < 1.0) {
+            return self.beat(now, place, "BankAtTheEdge");
+        }
+        if self.unseen {
             return;
         }
         let Some(member) = self.seat(place).as_mut().filter(|member| !member.asleep) else { return };
@@ -406,5 +457,22 @@ mod tests {
         find(Play::alone, |play| {
             play.x == 1000.0 && play.director.member(Own).is_some_and(|m| m.sign.is_some_and(|s| s.sign == Sign::Alert))
         });
+    }
+
+    #[test]
+    fn it_does_something_small_for_no_reason_now_and_then() {
+        let plays = |hushed: bool| {
+            let mut all = std::collections::BTreeSet::new();
+            for mascot in 1..12 {
+                let mut play = Play::alone(mascot);
+                play.step();
+                play.director.set_hushed(hushed, play.now());
+                all.extend(play.goes_on(20 * 60_000).into_iter().map(|(_, motion)| motion));
+            }
+            all
+        };
+        let (free, hushed) = (plays(false), plays(true));
+        assert!(QUIRKS.iter().all(|motion| free.contains(motion)), "{free:?}");
+        assert!(hushed.contains("OneEyeAtATime") && !hushed.contains("TraceATriangle"), "{hushed:?}");
     }
 }
