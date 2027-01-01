@@ -3,9 +3,9 @@
 use crate::{
     api::Api,
     core::Line,
-    types::{Signal, SignalKind},
+    types::{IceServer, Signal, SignalKind},
 };
-use anone_peer::{Ask, Dial, Got, Link, Side, Tell, Untold, answer, keep, offer};
+use anone_peer::{Ask, Dial, Got, Ice, Link, Side, Tell, Untold, Ways, answer, keep, offer};
 use std::{
     collections::{HashMap, VecDeque},
     time::Duration,
@@ -125,9 +125,10 @@ pub fn start(api: Api, line: Line, out: mpsc::Sender<(Uuid, News)>) -> Running {
 }
 
 async fn find(api: &Api, line: &Line, mut signals: mpsc::Receiver<Signal>) -> Option<Link> {
+    let ways = ways(api, line).await;
     match line.call.side {
         Side::Head => {
-            let (sdp, dial) = offer(&line.ice).await.ok()?;
+            let (sdp, dial) = offer(&ways).await.ok()?;
             let answer = loop {
                 send(api, line, SignalKind::Offer, &sdp).await;
                 if let Ok(answer) = timeout(SAY_AGAIN, signals.recv()).await {
@@ -139,10 +140,21 @@ async fn find(api: &Api, line: &Line, mut signals: mpsc::Receiver<Signal>) -> Op
         }
         Side::Body => {
             let call = signals.recv().await?;
-            let (sdp, dial) = answer(&line.ice, &call.sdp).await.ok()?;
+            let (sdp, dial) = answer(&ways, &call.sdp).await.ok()?;
             reply(api, line, &sdp, dial, signals).await
         }
     }
+}
+
+async fn ways(api: &Api, line: &Line) -> Ways {
+    let known = loop {
+        match api.ways(line.mascot, line.call.visit, line.call.nonce).await {
+            Ok(known) => break known,
+            Err(_) => sleep(RETRY).await,
+        }
+    };
+    let ice = known.ice.into_iter().map(|IceServer { urls, username, credential }| Ice { urls, username, credential });
+    Ways { ice: ice.collect(), relay_only: api.uses_relay_only() }
 }
 
 /// Whoever calls again has not heard the answer.

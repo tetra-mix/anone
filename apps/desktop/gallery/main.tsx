@@ -7,7 +7,7 @@ import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryPage } from '../src/DiaryView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
+import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, RelayOnly, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Watch } from '../src/WatchView.tsx'
 import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
@@ -161,6 +161,9 @@ function Gallery() {
           </Part>
           <Part title="誰にも来てほしくない日">
             <Rest until={state.serverTime + 3_600_000} />
+          </Part>
+          <Part title="友達にIPアドレスを見せない">
+            <RelayOnly on={false} />
           </Part>
           <Part title="会話を覚えること">
             <Remembers on />

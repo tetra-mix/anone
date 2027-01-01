@@ -4,7 +4,7 @@ use crate::{
     types::*,
 };
 use anone_mind::Together;
-use anone_peer::{Call, Ice, Side};
+use anone_peer::{Call, Side};
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -90,7 +90,6 @@ pub struct Line {
     pub call: Call,
     /// The guest.
     pub mascot: Uuid,
-    pub ice: Vec<Ice>,
 }
 
 struct Held {
@@ -566,9 +565,7 @@ impl Core {
                 return None;
             }
             let call = Call { side, visit: visit.id, epoch: link.epoch, nonce: link.nonce };
-            let ice = link.ice.iter().cloned();
-            let ice = ice.map(|IceServer { urls, username, credential }| Ice { urls, username, credential });
-            Some(Line { call, mascot: visit.mascot_id, ice: ice.collect() })
+            Some(Line { call, mascot: visit.mascot_id })
         };
         self.visits_with_sides().filter_map(|(visit, side)| line(visit, side)).collect()
     }
@@ -977,7 +974,7 @@ mod tests {
         let visit = &mut state.visits[0];
         let nonce = Uuid::from_u128(70);
         (visit.state, visit.deadline) = (VisitState::Connecting, None);
-        visit.link = Some(LinkTo { epoch: 4, nonce, up, ice: Vec::new() });
+        visit.link = Some(LinkTo { epoch: 4, nonce, up });
         state.me.user_id = visit.owner_id;
         state.me.mascot_id = visit.mascot_id;
         state.friends[0].user_id = visit.host_id;
@@ -1037,7 +1034,7 @@ mod tests {
         assert_eq!(core.lines(), []);
         // The server has made a new one of it.
         there.revision += 1;
-        there.visits[0].link = Some(LinkTo { epoch: 4, nonce: Uuid::from_u128(71), up: false, ice: Vec::new() });
+        there.visits[0].link = Some(LinkTo { epoch: 4, nonce: Uuid::from_u128(71), up: false });
         core.saw_revision(there.revision);
         assert_eq!(link_jobs(&run(&mut core, &there, at(1))), []);
         assert_eq!(core.lines()[0].call.nonce, Uuid::from_u128(71));
