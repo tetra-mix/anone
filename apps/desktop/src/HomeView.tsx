@@ -359,8 +359,8 @@ export function Offers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean })
       <p className="px-1 text-sm text-sub">
         {used
           ? `${used.name}が、このPCの中で返事を作ります。`
-          : 'インストールすると、決まった言い方だけでなく、会話に合わせた返事ができるようになります。処理はこのPCの中で行います。'}
-        会話の内容が、モデルの開発元に送られることはありません。
+          : 'インストールすると、会話に合わせて返事ができるようになります。返事は、このPCの中で作ります。'}
+        話したことは、モデルの開発元には届きません。
       </p>
       <OfferRows offers={offers} isBusy={isBusy} />
     </>
@@ -373,9 +373,9 @@ export function Readers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }
     <>
       <p className="px-1 text-sm text-sub">
         {offers.some((offer) => offer.inUse)
-          ? '言い方が違っても、関連する記憶を見つけられます。'
-          : 'インストールすると、言い方が違っても、関連する記憶を見つけられるようになります。'}
-        処理はこのPCの中だけで行います。画面の文字の読み取りにも使います。
+          ? '言い方が違っても、前のことを思い出せます。'
+          : 'インストールすると、言い方が違っても、前のことを思い出せるようになります。'}
+        このPCの中だけで動き、画面の文字を読むときにも使います。
       </p>
       <OfferRows offers={offers} isBusy={isBusy} />
     </>
@@ -512,7 +512,7 @@ export const Rest = ({ until }: { until: number | null }) => (
 export const RelayOnly = ({ on }: { on: boolean }) => (
   <Switch
     label="友達にIPアドレスを見せない"
-    hint="通常は友達のPCと直接通信するため、IPアドレスが伝わることがあります。オンにすると、常にサーバーを経由します。次の接続から反映されます。"
+    hint="ふだんは友達のPCと直接つながるので、IPアドレスが伝わることがあります。オンにすると、次からサーバーを通してつながります。"
     on={on}
     change={host.setRelayOnly}
   />
@@ -520,7 +520,7 @@ export const RelayOnly = ({ on }: { on: boolean }) => (
 
 /** Whether mascots recall what this person has said to them before. */
 export const Remembers = ({ on }: { on: boolean }) => (
-  <Switch label="会話を記憶する" hint="オフにしても、「前の話」は30日間残ります。いつでも削除できます。" on={on} change={host.remember} />
+  <Switch label="会話を記憶する" hint="オフにしても、「前の話」は30日残ります。いつでも消せます。" on={on} change={host.remember} />
 )
 
 interface SwitchProps {

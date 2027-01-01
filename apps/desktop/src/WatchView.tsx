@@ -45,7 +45,7 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
     <>
       <Switch
         label="アプリの画面を見る"
-        hint={`選んだアプリの画面を約10分おきに見て、日記に書いたり、話題にしたりします。見る2秒前にウィンドウのふちが光り、その間に${name}をクリックすると中止できます。`}
+        hint={`アプリの画面をたまに見て、日記に書いたり、話題にしたりします。${name}をクリックすると、「見ないで」と伝えられます。`}
         on={on}
         change={host.setWatching}
       />
@@ -72,22 +72,14 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
                   <SwitchRow key={app.id} label={app.name} on={app.typed} change={(on) => host.allowTyped(app.id, on)} />
                 ))}
               </Rows>
-              <p className="px-1 text-[13px] text-sub">オフのアプリでは、入力中の文章や検索語句を読み取りません。パスワードは、オンにしても読み取りません。</p>
+              <p className="px-1 text-[13px] text-sub">オフの間は、入力中の文章や検索の言葉を読みません。パスワードは、オンにしても読みません。</p>
             </>
           )}
-          <h3 className="px-1 pt-2 font-medium">プライバシー</h3>
-          <ul className="list-disc space-y-1.5 pr-1 pl-6 text-[13px] text-sub">
-            <li>読み取った文字や画像は、このPCの中で処理してすぐに削除します。保存や外部への送信はしません。</li>
-            <li>日記には「旅行のことを見ていたみたいだった」のような一言だけを残します。日記からいつでも削除できます。</li>
-            <li>推測した内容は友達に話しません。ウィンドウのタイトルから分かった作品名や曲名は、友達に話すことを許可している場合だけ、話すことがあります。</li>
-            <li>お金や健康など、人に知られたくない内容だと判断したときは、何も残しません。</li>
-            <li>パスワード管理、銀行、メール、チャットのアプリは選べません。友達の子が来ている間は、画面を見ません。</li>
-          </ul>
           {/* Once it is here, it is found where memories are looked for. */}
           {reader && !reader.inUse && (
             <>
               <h3 className="px-1 pt-2 font-medium">画面の文字を読み取る</h3>
-              <p className="px-1 text-[13px] text-sub">インストールすると、画面の文字から話題を見つけます。それまでは、ウィンドウのタイトルだけを見ます。</p>
+              <p className="px-1 text-[13px] text-sub">インストールすると、画面の文字からも話題を見つけます。それまでは、タイトルだけを見ます。</p>
               <Rows>
                 <OfferRow offer={reader} get="インストール" primary waits={isBusy} />
               </Rows>
@@ -96,7 +88,7 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
           {pictures && (
             <>
               <h3 className="px-1 pt-2 font-medium">画像を見分ける</h3>
-              <p className="px-1 text-[13px] text-sub">{pictures.inUse ? 'イラストや動画など、文字の少ない画面に何が写っているかを見分けます。' : 'インストールすると、イラストや動画など、文字の少ない画面も見分けられるようになります。'}</p>
+              <p className="px-1 text-[13px] text-sub">{pictures.inUse ? 'イラストや動画に、何が写っているかが分かります。' : 'インストールすると、イラストや動画に何が写っているかも分かるようになります。'}</p>
               {pictures.inUse && !maySee && (
                 <Problem text="画像を見分けるには、Macの「システム設定」→「プライバシーとセキュリティ」→「画面収録とシステムオーディオ録音」でanoneをオンにし、anoneを開き直してください。" />
               )}
@@ -107,6 +99,17 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
           )}
         </>
       )}
+      {/* Also before it is on, so that one knows all of it before. */}
+      <h3 className="px-1 pt-2 font-medium">プライバシー</h3>
+      <ul className="list-disc space-y-1.5 pr-1 pl-6 text-[13px] text-sub">
+        <li>見るのは、許可したアプリだけです。約10分おきに見ます。</li>
+        <li>見る2秒前に、ウィンドウのふちが光ります。その間に{name}をクリックすると、見るのをやめます。</li>
+        <li>読み取った文字や画像は、このPCの中だけで使い、すぐに消します。</li>
+        <li>日記に残るのは「旅行のことを見ていたみたいだった」のような一言だけで、いつでも消せます。</li>
+        <li>推測したことは、友達に話しません。タイトルから分かった作品名や曲名は、友達に話すことを許可していれば、話すことがあります。</li>
+        <li>お金や健康など、人に知られたくない内容だと判断したときは、何も残しません。</li>
+        <li>パスワード管理、銀行、メール、チャットのアプリは選べません。友達の子が来ている間も見ません。</li>
+      </ul>
     </>
   )
 }
