@@ -77,6 +77,7 @@ export const snapshot: Snapshot = {
   drawnSimply: false,
   ownHead: true,
   relayOnly: false,
+  goesByItself: true,
   newborn: null,
   online: true,
   rejected: false,
@@ -92,7 +93,7 @@ export const snapshot: Snapshot = {
   },
 }
 
-export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', person: '' }
+export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', person: '', registered: false, friends: [], explained: false, sentTo: null }
 
 /** While ミモ is here. */
 export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }
@@ -138,6 +139,7 @@ const offer = {
   inUse: false,
   getting: null,
   failed: null,
+  waits: false,
 }
 
 export const offers: Offer[] = [

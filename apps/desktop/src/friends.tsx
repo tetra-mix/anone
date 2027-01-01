@@ -62,7 +62,7 @@ export const TellsFriends = () => (
         <span className="setup-line">
           <span className="setup-mark">きょうは、ちょっと疲れたらしい。</span>
         </span>
-        <span className="setup-kept text-sm leading-[2.5] font-semibold text-sub">話さない</span>
+        <span className="setup-kept text-sm leading-[2.5] font-semibold text-sub">友達に話さない</span>
       </p>
       <p>
         <span className="setup-line">夜は、映画の話をした。</span>
@@ -201,8 +201,8 @@ export interface FriendsHome {
 
 interface HousesProps {
   homes: FriendsHome[]
-  /** The mascot goes when it feels like it, and nobody sends it. */
-  byItself: boolean
+  /** The mascot goes when it feels like it, and nobody sends it. None: that is not for this PC to say. */
+  byItself: boolean | null
   /** What to read on the button of a home. None: it cannot go there now. */
   canGo: (id: string) => string | null
   go: (id: string) => Promise<void>
@@ -216,11 +216,13 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
   return (
     <>
       <Middle top={194}>
-        <Heading size={36}>{byItself ? '友達のおうち' : 'どこへ遊びに行く？'}</Heading>
+        <Heading size={36}>{byItself === false ? 'どこへ遊びに行く？' : '友達のおうち'}</Heading>
         <div className="mt-4 w-150 text-left">
-          <Rows>
-            <Choice label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
-          </Rows>
+          {byItself !== null && (
+            <Rows>
+              <Choice label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
+            </Rows>
+          )}
         </div>
         <div ref={scroller} className="mt-3 max-h-54 w-150 overflow-y-auto rounded-[20px] text-left">
           <Rows>
@@ -241,7 +243,7 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
                     </p>
                     <p className="truncate text-sm text-sub">{now}</p>
                   </div>
-                  {!byItself && (
+                  {byItself === false && (
                     <Button primary disabled={busy || goes === null} onClick={() => run(() => go(id))}>
                       {goes ?? '遊びに行く'}
                     </Button>
@@ -251,7 +253,7 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
             })}
           </Rows>
         </div>
-        <p className="mt-3 text-sub">{byItself ? 'オフにすると、行き先はあなたが決めます。' : '行き先は、あなたが決めます。'}</p>
+        <p className="mt-3 text-sub">{byItself === null ? '' : byItself ? 'オフにすると、行き先はあなたが決めます。' : '行き先は、あなたが決めます。'}</p>
         <div className="mt-2">
           <Problem text={error} />
         </div>
@@ -261,18 +263,18 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
   )
 }
 
-export interface Face {
+interface FacePlace {
   id: string
   at: Place
 }
 
 /** Where the faces in a list are to be drawn. The page only leaves room for them. Those that are scrolled away are not among them. */
-export function useFaces(scroller: RefObject<HTMLDivElement | null>, key: unknown): Face[] {
-  const [faces, setFaces] = useState<Face[]>([])
+export function useFaces(scroller: RefObject<HTMLDivElement | null>, key: unknown): FacePlace[] {
+  const [faces, setFaces] = useState<FacePlace[]>([])
   const look = useCallback(() => {
     const list = scroller.current
     const area = list?.getBoundingClientRect()
-    const next = [...(list?.querySelectorAll<HTMLElement>('[data-face]') ?? [])].flatMap((element): Face[] => {
+    const next = [...(list?.querySelectorAll<HTMLElement>('[data-face]') ?? [])].flatMap((element): FacePlace[] => {
       const { left, top, width, height } = element.getBoundingClientRect()
       const isSeen = area && top > area.top - 4 && top + height < area.bottom + 4
       return isSeen ? [{ id: element.dataset.face!, at: [left + width / 2, top + height - 2, 74] }] : []

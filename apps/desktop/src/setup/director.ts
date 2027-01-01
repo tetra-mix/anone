@@ -1,6 +1,7 @@
 import type { Look } from '@anone/contracts'
 import { ADDS, CODES, DOOR, HOUSES, TELLS } from '../friends.tsx'
 import type { Act } from '../host.ts'
+import { type Face, Faces } from './faces.ts'
 import { SAMPLES } from './looks.ts'
 import { type Key, along, clamp, during, gently, leap } from './motion.ts'
 import { type Actor, PARTS, SCALE, actorsAt, timeIn } from './play.ts'
@@ -117,7 +118,7 @@ export class Director {
   /** Whoever has just become a friend, and since when. */
   private met: { look: Look | null; since: number } | null = null
   /** The faces in the list of the friends. */
-  private faces: { id: string; look: Look | null; at: Place; since: number }[] = []
+  private readonly faces = new Faces()
   private typed = false
   private readonly still: boolean
 
@@ -147,7 +148,7 @@ export class Director {
     this.hops = []
     this.says = null
     this.met = null
-    this.faces = []
+    this.faces.set([], now)
     if (scene === 'hello' || scene === 'yours') {
       this.hops.push({ at: now + 0.55, height: 46, takes: 0.42 }, { at: now + 1.02, height: 26, takes: 0.34 })
     }
@@ -189,8 +190,8 @@ export class Director {
     this.glad = now + 0.7
   }
 
-  list(faces: { id: string; look: Look | null; at: Place }[], now: number) {
-    this.faces = faces.map((face) => ({ ...face, since: this.faces.find(({ id }) => id === face.id)?.since ?? now }))
+  list(faces: Face[], now: number) {
+    this.faces.set(faces, now)
   }
 
   /** Whether it watches the model come in, and whether there is something in the field already. */
@@ -283,11 +284,7 @@ export class Director {
       frame.shadows.push(shadow(friend, ground))
       this.others.push({ act: friend, ground })
     }
-    for (const { id, look, at, since } of this.faces) {
-      const [x, y, side] = at
-      const size = this.still ? 1 : along(now - since, [[0.25, 0], [0.55, 1, 'over']])
-      if (size > 0.02) frame.acts.push({ who: `face-${id}`, look: look ?? undefined, x, y, side: side * size, yaw: -10 })
-    }
+    frame.acts.push(...this.faces.acts(now, this.still))
     if (this.scene === 'watch') {
       const t = this.still ? 9 : now - this.since
       const size = along(t, [[0.7, 0], [1.05, 1, 'over']])

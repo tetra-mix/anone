@@ -1,10 +1,11 @@
 import './setup.ts'
-import { useState } from 'react'
+import { type ComponentProps, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryBook } from '../src/DiaryView.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { FriendCard, House, Invites, Tells, Rejected, RelayOnly, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
+import { FriendCard, House, Tells, Rejected, Remembers, Rest, Told, Offers, Readers, VisitCard } from '../src/HomeView.tsx'
+import { useInvite } from '../src/friends.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Manners } from '../src/Manners.tsx'
 import type { Scene } from '../src/setup/director.ts'
@@ -27,6 +28,7 @@ const STEPS: Record<string, { scene: Scene; part?: number }> = {
   '見た目を1つずつ選ぶ（色）': { scene: 'part', part: 0 },
   '見た目を1つずつ選ぶ（絵）': { scene: 'part', part: 1 },
   'これでいい？': { scene: 'ok' },
+  どんなふうに話す: { scene: 'manner' },
   はじめまして: { scene: 'hello' },
   紹介の1つめ: { scene: 'about' },
   紹介の2つめ: { scene: 'about', part: 1 },
@@ -35,6 +37,14 @@ const STEPS: Record<string, { scene: Scene; part?: number }> = {
   名前をつける: { scene: 'name' },
   あなたの名前: { scene: 'person' },
   言語モデル: { scene: 'model' },
+  埋め込みモデル: { scene: 'reader' },
+  友達を追加する: { scene: 'friends' },
+  日記のことを友達に話す: { scene: 'tells' },
+  友達を招待する: { scene: 'invite' },
+  招待コードを入力: { scene: 'enter' },
+  友達のおうち: { scene: 'houses' },
+  見てもいいアプリ: { scene: 'watch' },
+  Macの許可: { scene: 'permit' },
   デスクトップへ: { scene: 'yours' },
 }
 
@@ -83,7 +93,7 @@ function Gallery() {
         <Grid one>
           {Object.entries(STEPS).map(([title, start]) => (
             <Window key={title} title={title} height={650} width={900}>
-              <Setup snapshot={{ newborn, unreadable: false }} wardrobe={wardrobe as Wardrobe} start={start} />
+              <Setup snapshot={{ ...snapshot, newborn: scene(start.scene) }} wardrobe={wardrobe as Wardrobe} start={start} />
             </Window>
           ))}
         </Grid>
@@ -139,13 +149,16 @@ function Gallery() {
       <Section id="home">
         <Grid one>
           <Window title="家。着せ替えもここから" height={650} width={900}>
-            <House snapshot={snapshot} state={{ ...state, visits: [] }} />
+            <Home snapshot={snapshot} state={{ ...state, visits: [] }} />
           </Window>
           <Window title="友達" height={650} width={900}>
-            <House snapshot={snapshot} state={{ ...state, visits: [] }} start="friends" />
+            <Home snapshot={snapshot} state={{ ...state, visits: [] }} start="friends" />
+          </Window>
+          <Window title="友達（行き先を自分で選ぶ）" height={650} width={900}>
+            <Home snapshot={{ ...snapshot, goesByItself: false }} state={{ ...state, visits: [] }} start="friends" />
           </Window>
           <Window title="まだ友達がいない" height={650} width={900}>
-            <House snapshot={{ ...snapshot, alone: true }} state={{ ...state, visits: [], friends: [] }} start="friends" />
+            <Home snapshot={{ ...snapshot, alone: true }} state={{ ...state, visits: [], friends: [] }} start="friends" />
           </Window>
         </Grid>
         <Grid wide>
@@ -198,17 +211,11 @@ function Gallery() {
           <Part title="誰にも来てほしくない日">
             <Rest until={state.serverTime + 3_600_000} />
           </Part>
-          <Part title="友達にIPアドレスを見せない">
-            <RelayOnly on={false} />
-          </Part>
           <Part title="会話を覚えること">
             <Remembers on />
           </Part>
           <Part title="前からの友達について、はじめに一度だけ">
             <Told friends={[aki]} />
-          </Part>
-          <Part title="招待">
-            <Invites />
           </Part>
         </Grid>
       </Section>
@@ -247,6 +254,15 @@ function Gallery() {
       </Section>
     </main>
   )
+}
+
+/** Nobody has a friend before the page where one is made. */
+const scene = (name: Scene) => (name === 'houses' ? { ...newborn, registered: true, friends: [aki] } : newborn)
+
+function Home(props: Pick<ComponentProps<typeof House>, 'snapshot' | 'state' | 'start'>) {
+  const [page, setPage] = useState<ComponentProps<typeof House>['page']>(null)
+  const [isFirst, setFirst] = useState(true)
+  return <House {...props} page={page} setPage={setPage} invites={useInvite()} later={{ isFirst, close: () => setFirst(false) }} />
 }
 
 interface ChooseProps<T extends string> {

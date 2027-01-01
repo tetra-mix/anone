@@ -1,8 +1,8 @@
 import type { Look } from '@anone/contracts'
 import type { Act } from '../host.ts'
 import { type Frame, shadow } from '../setup/director.ts'
+import { type Face, Faces } from '../setup/faces.ts'
 import { clamp, during, gently, leap } from '../setup/motion.ts'
-import { GROUND, TALK, actorsAt, timeIn } from '../setup/play.ts'
 import type { Leads } from '../setup/Theater.tsx'
 
 /** Where its feet are, and how wide the square is that it is drawn in. In the measure of the window. */
@@ -104,18 +104,13 @@ class Member {
   }
 }
 
-/** What the friend is called in the talk of the introduction. */
-export const SAMPLE = 'friend'
-/** How large the picture of the introduction is in the window then, and how far it is moved. */
-const TALK_AT = { scale: 0.44, x: 22, y: -112 }
-
 /** Leads those who are at home through the window. Times are in seconds. */
 export class Room implements Leads {
   waits = false
   private members = new Map<string, Member>()
   private last = 0
   private pointer: [x: number, y: number] | null = null
-  private talks: number | null = null
+  private readonly faces = new Faces()
 
   constructor(private readonly still: boolean) {}
 
@@ -135,9 +130,9 @@ export class Room implements Leads {
     }
   }
 
-  /** Whether they act out how it is to have a friend. */
-  setTalk(talks: boolean, now: number) {
-    this.talks = talks ? (this.talks ?? now) : null
+  /** The friends in a list. */
+  list(faces: Face[], now: number) {
+    this.faces.set(faces, now)
   }
 
   /** The same turn again goes on where it was. */
@@ -189,7 +184,7 @@ export class Room implements Leads {
       const isShown = this.show(id, member, now, before, frame)
       if (!isShown) this.members.delete(id)
     }
-    if (this.talks !== null) this.talk(now - this.talks, before - this.talks, frame)
+    frame.acts.push(...this.faces.acts(now, this.still))
     // The own one is in front.
     frame.acts.sort((a, b) => Number(a.who === 'own') - Number(b.who === 'own'))
     return frame
@@ -257,33 +252,5 @@ export class Room implements Leads {
     if (!cast.attends || !this.pointer) return [cast.yaw, 0]
     const [toX, toY] = [this.pointer[0] - x, this.pointer[1] - (y - cast.at[2] * 0.35)]
     return [clamp(toX / 14, -28, 28), clamp(toY / 24, -10, 12)]
-  }
-
-  /** The same talk as in the introduction, again and again. */
-  private talk(since: number, before: number, frame: Frame) {
-    const mine = frame.acts.find((act) => act.who === 'own')
-    if (!mine) return
-    const at = (time: number) => (this.still ? TALK.rests : timeIn(TALK, time))
-    const t = at(since)
-    const { scale, x, y } = TALK_AT
-    // What it really says comes first.
-    const isBusy = frame.bubbles.length > 0
-    for (const { act } of actorsAt(TALK, t, at(before))) {
-      const placed: Act = { ...act, x: act.x! * scale + x, y: act.y! * scale + y, side: act.side! * scale }
-      if (act.who === 'own') {
-        // Where it is, and the change of its clothes, are not for the play to say.
-        const { smile, surprise, blush, face, plays } = placed
-        Object.assign(mine, { smile, surprise, blush, face, plays: plays ?? mine.plays })
-      } else {
-        frame.acts.unshift(placed)
-        frame.shadows.push(shadow(placed, GROUND * scale + y))
-      }
-    }
-    for (const [who, from, to, text] of TALK.lines) {
-      const act = frame.acts.find((act) => act.who === who)
-      if (act && !(isBusy && who === 'own') && t >= from && t <= to + 0.16) {
-        frame.bubbles.push({ id: text, x: act.x!, y: act.y! - act.side! * 0.655 - 8, text, since: this.still ? 1 : t - from, left: this.still ? 1 : to + 0.16 - t })
-      }
-    }
   }
 }
