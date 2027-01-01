@@ -142,6 +142,11 @@ app.get('/v1/events', (c) => {
   return myHome(c).fetch(c.req.raw)
 })
 
+app.delete('/v1/me', async (c) => {
+  await myHome(c).leave()
+  return c.json(null)
+})
+
 app.post('/v1/invites', async (c) => c.json(unwrap(await myHome(c).createInvite()), 201))
 app.post('/v1/friends', async (c) => {
   const { code } = await read(c, contracts.redeemInvite)
