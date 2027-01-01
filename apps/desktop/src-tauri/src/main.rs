@@ -6,6 +6,8 @@ mod credentials;
 mod diary;
 mod gift;
 mod head;
+#[cfg(target_os = "macos")]
+mod keep;
 mod log;
 mod manner;
 mod menu;
@@ -222,7 +224,9 @@ impl App {
         tauri::async_runtime::spawn(async move {
             loop {
                 let app = handle.state::<App>();
-                menu::update(&handle, &view.borrow_and_update());
+                // The menu waits for the main thread, which may want to see the engine as well. So do not hold on to it.
+                let now = view.borrow_and_update().clone();
+                menu::update(&handle, &now);
                 let _ = handle.emit("snapshot", app.snapshot(&handle));
                 if view.changed().await.is_err() {
                     return;
@@ -287,7 +291,10 @@ fn main() {
         drawn_simply: AtomicBool::default(),
         lock: Mutex::default(),
     };
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(keep::plugin());
+    builder
         .manage(app)
         .manage(stage::Shared::default())
         .manage(diary::Memory::default())

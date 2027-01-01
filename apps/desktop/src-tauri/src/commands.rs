@@ -144,7 +144,8 @@ pub fn set_rest(handle: &AppHandle, on: bool) {
         if change(&app, async |api| api.rest(on).await).await.is_err() {
             // The check is as it was, and the home window can try again.
             if let Some(engine) = app.engine() {
-                menu::update(&handle, &engine.view().borrow());
+                let now = engine.view().borrow().clone();
+                menu::update(&handle, &now);
             }
             let _ = windows::open_home(&handle);
         }
