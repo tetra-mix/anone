@@ -1,0 +1,15 @@
+[package]
+name = "anone-mind"
+description = "What a mascot remembers and would like to do, and what it may tell. It knows no screen, no network and no system"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde.workspace = true
+thiserror = "2"
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
