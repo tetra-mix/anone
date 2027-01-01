@@ -40,6 +40,9 @@ pub async fn listen(api: Api, out: Sender<Notice>) {
 async fn connection(api: &Api, out: &Sender<Notice>) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut request = api.events_url().into_client_request()?;
     request.headers_mut().insert("authorization", api.authorization().parse()?);
+    if let Some((name, value)) = api.brain() {
+        request.headers_mut().insert(name, value.parse()?);
+    }
     let (mut socket, _) = tokio::time::timeout(Duration::from_secs(10), connect_async(request)).await??;
     out.send(Notice::Online).await?;
 

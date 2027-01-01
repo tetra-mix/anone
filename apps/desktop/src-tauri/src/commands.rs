@@ -258,7 +258,8 @@ async fn rest(app: State<'_, App>, on: bool) -> Answer {
 
 #[tauri::command]
 async fn unfriend(app: State<'_, App>, friend: Uuid) -> Answer {
-    change(&app, async |api| api.unfriend(friend).await).await
+    // Not by the API alone: the line to their PC is cut at once.
+    engine(&app)?.unfriend(friend).await.map_err(code)
 }
 
 #[tauri::command]

@@ -128,6 +128,9 @@ impl App {
 
     pub fn begin(&self, handle: &AppHandle, account: &Account, saved: bool) {
         let api = Api::new(&self.server, &account.token);
+        // Not for everyone yet: until the head is part of the app, such a mascot neither answers nor goes anywhere.
+        let has_own_head = std::env::var("ANONE_BRAIN").is_ok_and(|brain| brain == "local");
+        let api = if has_own_head { api.with_own_head() } else { api };
         let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
         *self.session.lock().unwrap() = Some(Session { mascot: account.mascot_id, engine, saved });

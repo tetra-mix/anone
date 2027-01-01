@@ -12,8 +12,16 @@ export interface Env {
   THINKING?: string
   /** Lets a model of OpenAI answer. When it is not set, the mascots only say fixed lines. */
   OPENAI_API_KEY?: string
+  /** What helps two PCs to find each other, separated by spaces. A STUN server only tells a PC its own address. */
+  STUN?: string
   /** How often one address may try a code. */
   CODE_TRIES: RateLimit
+}
+
+const STUN = 'stun:stun.cloudflare.com:3478'
+export function iceOf(env: Env) {
+  const urls = (env.STUN ?? STUN).split(' ').filter((url) => url)
+  return urls.length ? [{ urls }] : []
 }
 
 export const homeOf = (env: Env, userId: string) => env.HOMES.get(env.HOMES.idFromName(userId))

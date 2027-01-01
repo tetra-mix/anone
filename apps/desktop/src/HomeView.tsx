@@ -105,6 +105,7 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 
   const text = {
     preparing: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
+    connecting: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
     active: isOwner ? (asked ? `は${visit.hostName}のところ` : 'はおでかけ中') : 'が来ています',
     returning: 'が帰り道です',
     closed: '',
