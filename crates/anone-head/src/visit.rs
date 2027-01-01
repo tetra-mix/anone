@@ -181,6 +181,9 @@ async fn guest<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard
                 continue;
             }
             Message::Body { deed } => {
+                if deed == BodyDeed::Played {
+                    all.home.memory(|store| store.earns(1, unix_now()));
+                }
                 // Once is enough for a diary.
                 if deed != BodyDeed::Petted || !std::mem::replace(&mut petted, true) {
                     all.remember(&happened(deed, &talk.with, visit), None);

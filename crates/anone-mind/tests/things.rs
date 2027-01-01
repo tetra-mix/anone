@@ -1,4 +1,4 @@
-//! What it comes to wear, and how.
+//! What it comes by, and how.
 
 use anone_mind::*;
 use uuid::Uuid;
@@ -47,16 +47,65 @@ fn whoever_has_no_friends_finds_something_in_the_first_days() {
     assert!(!store.finds(BORN + 30 * DAY).unwrap(), "there is one of each");
 }
 
+/// It works for it until it has bought something, and then waits for that. Says when it is there.
+fn shops(store: &mut Store, from: i64) -> (i64, &'static Thing) {
+    for hours in 0..24 * 60 {
+        let now = from + hours * HOUR;
+        store.earns(1, now).unwrap();
+        store.browses(now).unwrap();
+        if let Some(thing) = store.unpacks(now).unwrap() {
+            return (now, thing);
+        }
+    }
+    panic!("nothing came")
+}
+
 #[test]
-fn what_keeps_coming_up_brings_something() {
+fn it_buys_toys_with_what_it_has_earned_and_says_nothing_of_them() {
+    let mut store = newborn("絵");
+    assert!(!store.browses(BORN).unwrap(), "it has nothing yet");
+    store.earns(1000, BORN).unwrap();
+    store.earns(1000, BORN + HOUR).unwrap();
+    assert!(store.browses(BORN + HOUR).unwrap(), "a book is what one can earn in a day");
+    assert!(!store.browses(BORN + HOUR).unwrap(), "one after the other");
+    assert_eq!(store.unpacks(BORN + 2 * HOUR).unwrap(), None, "it is on its way");
+    assert!(!store.things().unwrap().contains_key(BOOK));
+    assert_eq!(store.unpacks(BORN + 4 * HOUR).unwrap().unwrap().id, BOOK);
+    assert_eq!(store.things().unwrap()[BOOK], Has { from: Some("本を手に入れた".into()), is_new: false });
+    assert_eq!(store.thing_to_tell().unwrap(), None);
+
+    store.earns(1000, BORN + 5 * HOUR).unwrap();
+    assert!(!store.browses(BORN + 5 * HOUR).unwrap(), "there is an end to what it earns in a day");
+    assert_eq!(shops(&mut store, BORN + DAY).1.id, MAGNIFIER);
+    for hours in 0..24 * 30 {
+        store.earns(1, BORN + 10 * DAY + hours * HOUR).unwrap();
+        assert!(!store.browses(BORN + 10 * DAY + hours * HOUR).unwrap(), "it would not wear any of the others");
+    }
+}
+
+#[test]
+fn what_keeps_coming_up_comes_first() {
     let mut store = newborn("音楽");
     talks_of(&mut store, BORN + DAY, Source::Owner, "音楽");
     talks_of(&mut store, BORN + DAY + HOUR, Source::Owner, "音楽");
-    assert!(!store.takes_to(BORN + DAY + HOUR).unwrap(), "one afternoon is one time");
-    talks_of(&mut store, BORN + 2 * DAY, Source::Owner, "音楽");
-    assert!(store.takes_to(BORN + 2 * DAY).unwrap());
+    let (at, thing) = shops(&mut store, BORN + DAY + HOUR);
+    assert_eq!(thing.id, BOOK, "one afternoon is one time");
+    talks_of(&mut store, at + DAY, Source::Owner, "音楽");
+    assert_eq!(shops(&mut store, at + DAY).1.id, "soft-headphones");
     let got = latest(&store);
     assert_eq!((got.event.kind, &*got.event.fact), (Kind::Got, "音楽に夢中で、ヘッドホンを手に入れた"));
+    assert_eq!(store.thing_to_tell().unwrap().unwrap().0.id, "soft-headphones");
+}
+
+#[test]
+fn a_clock_that_is_put_back_does_not_stop_it() {
+    let mut store = newborn("絵");
+    store.earns(20, BORN + 1000 * DAY).unwrap();
+    assert!(store.browses(BORN + 1000 * DAY).unwrap());
+    assert_eq!(store.unpacks(BORN).unwrap().unwrap().id, BOOK);
+    store.earns(20, BORN).unwrap();
+    store.earns(20, BORN + DAY).unwrap();
+    assert!(store.browses(BORN + DAY).unwrap());
 }
 
 #[test]
@@ -74,7 +123,7 @@ fn nobody_hears_what_came_of_something_that_is_not_for_them() {
         let mut store = newborn("音楽");
         talks_of(&mut store, BORN + DAY, source, "音楽");
         talks_of(&mut store, BORN + 2 * DAY, Source::Owner, "音楽");
-        assert!(store.takes_to(BORN + 2 * DAY).unwrap());
+        shops(&mut store, BORN + 2 * DAY);
         store.pass(HOLD_MS).unwrap();
         assert_eq!(!store.atoms(friend, &[latest(&store).id]).unwrap().is_empty(), may_hear);
     }

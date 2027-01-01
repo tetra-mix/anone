@@ -65,6 +65,10 @@ const SHAPES: &[&str] = &["
         and event not in (select id from events where source = 'heard');
     update settings set name = 'explained' where name = 'shares' and value = 1;
     delete from settings where name = 'shares';",
+    // What it has paid for, until it arrives. Whoever had all the toys before they were to be bought keeps them.
+    "create table orders (id text primary key, arrives integer not null) without rowid;
+    insert or ignore into things select id, 0, null, 0 from (select 'book' as id union select 'magnifier')
+        where exists (select 1 from events);",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -503,6 +507,7 @@ mod tests {
                 assert_eq!(store.entry(EventId(id)).unwrap().unwrap().share.store().0, share, "{was:?} {id}");
             }
             assert_eq!(store.is_explained().unwrap(), is_explained);
+            assert!(store.things().unwrap().contains_key(crate::BOOK), "it had that before one had to buy it");
             // What comes from now on is told, and there is nothing else to switch on.
             let next = Event { source: Source::Did, ..store.entries().unwrap().remove(0).event };
             let id = store.remember(&next, "", None).unwrap();
