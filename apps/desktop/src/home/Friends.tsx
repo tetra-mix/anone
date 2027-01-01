@@ -95,7 +95,8 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
               <Soft onClick={() => void host.openDiary()}>これまでの日記を見る</Soft>
               <Strong
                 onClick={async () => {
-                  await host.hasExplainedSharing()
+                  // If that is not kept, it is only explained once more.
+                  await host.hasExplainedSharing().catch(() => {})
                   explained()
                   go(wants)
                 }}

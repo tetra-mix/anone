@@ -35,6 +35,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use uuid::Uuid;
@@ -58,8 +59,7 @@ pub struct App {
     pub menu_of: Mutex<Option<Uuid>>,
     /// Where the one that the person talks to has its feet in the window of the home.
     pub indoors_at: Mutex<Option<(f64, f64)>>,
-    /// In logical pixels, as its content needs it.
-    /// How high what is in the windows beside the mascots is.
+    /// How high what is in the windows beside the mascots is, in logical pixels.
     pub heights: Mutex<HashMap<String, f64>>,
     /// What the person would like to see on their mascot, until the window of the home has taken that.
     pub tries: Mutex<Option<String>>,
@@ -189,7 +189,7 @@ impl App {
     }
 
     /// Whether this is the only one that runs for this profile. Two would take the mascot from each other again and again.
-    fn is_alone(&self, handle: &AppHandle) -> bool {
+    pub fn is_alone(&self, handle: &AppHandle) -> bool {
         let Some(file) = stage::config_file(handle, "lock") else { return true };
         let _ = file.parent().map(std::fs::create_dir_all);
         let Ok(file) = File::create(file) else { return true };
@@ -233,7 +233,10 @@ impl App {
         if has_own_head {
             // It looks for its memory by who has signed in.
             let head = head::start(handle, engine);
-            self.session.lock().unwrap().as_mut().expect("it has just begun").head = Some(head);
+            // They may have signed out again meanwhile.
+            if let Some(session) = self.session.lock().unwrap().as_mut() {
+                session.head = Some(head);
+            }
         }
 
         let handle = handle.clone();
@@ -275,6 +278,10 @@ impl App {
     }
 }
 
+pub fn unix_now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+}
+
 pub fn quit(handle: &AppHandle) {
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
@@ -286,16 +293,13 @@ pub fn quit(handle: &AppHandle) {
 fn main() {
     // The process of the model, which the app starts for itself. It has no window.
     #[cfg(feature = "llama")]
-    if let [_, flag, model] = &std::env::args_os().collect::<Vec<_>>()[..]
-        && flag == anone_voice::FLAG
-    {
-        anone_voice::serve(model.as_ref());
-    }
-    #[cfg(feature = "llama")]
-    if let [_, flag, model] = &std::env::args_os().collect::<Vec<_>>()[..]
-        && flag == anone_voice::READER_FLAG
-    {
-        anone_voice::serve_reader(model.as_ref());
+    if let [_, flag, model] = &std::env::args_os().collect::<Vec<_>>()[..] {
+        if flag == anone_voice::FLAG {
+            anone_voice::serve(model.as_ref());
+        }
+        if flag == anone_voice::READER_FLAG {
+            anone_voice::serve_reader(model.as_ref());
+        }
     }
     #[cfg(target_os = "linux")]
     anone_stage::desktop::prepare();

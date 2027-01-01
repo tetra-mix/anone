@@ -50,7 +50,7 @@ const SHAPES: &[&str] = &["
     create index goal_event on goal_from(event);
     create table settings (name text primary key, value integer not null);
 ",
-    // The apps that it may look at.
+    // The apps that it may look at. Nothing reads that any more: it stands with the settings of the app.
     "create table permits (app text primary key) without rowid;",
     // What each fact means, as far as the model on this PC has read it.
     "create table meanings (event integer primary key references events(id) on delete cascade, model text not null, place blob not null);",
@@ -256,7 +256,8 @@ impl Store {
         let tx = self.sql.transaction()?;
         forget(&tx, id)?;
         tx.commit()?;
-        self.take_back()
+        self.take_back()?;
+        self.leaves_no_trace()
     }
 
     /// Forgets all that has to do with a mascot and its person, once they are no friends any more.
@@ -273,7 +274,8 @@ impl Store {
         }
         tx.execute("delete from receipts where peer = ?", [person.to_string()])?;
         tx.commit()?;
-        self.take_back()
+        self.take_back()?;
+        self.leaves_no_trace()
     }
 
     /// The person says how it was. What came of the old words goes, and the new ones have to wait again.
@@ -286,26 +288,31 @@ impl Store {
         tx.execute("delete from notes where id in (select note from note_from where event = ?)", [id.0])?;
         tx.execute("update events set fact = ?, topics = '' where id = ?", params![fact, id.0])?;
         tx.execute("delete from meanings where event = ?", [id.0])?;
-        tx.execute("update diary set text = ?, revision = revision + 1 where event = ?", params![fact, id.0])?;
+        let share = match entry.share {
+            _ if keeps_secret(fact) || is_sensitive(fact) => Share::Private,
+            Share::Shareable | Share::Held { .. } => Share::Held { left_ms: HOLD_MS },
+            share => share,
+        };
+        let (name, left) = share.store();
+        tx.execute(
+            "update diary set text = ?, share = ?, left_ms = ?, revision = revision + 1 where event = ?",
+            params![fact, name, left, id.0],
+        )?;
         tx.commit()?;
-        if is_sensitive(fact) {
-            self.put_share(id, Share::Private)?;
-        } else if matches!(entry.share, Share::Shareable | Share::Held { .. }) {
-            self.put_share(id, Share::Held { left_ms: HOLD_MS })?;
-        }
-        self.take_back()
+        self.take_back()?;
+        self.leaves_no_trace()
+    }
+
+    /// What was there before also stands in the file next to this one, until that is emptied. If someone else still reads it, it is
+    /// emptied later.
+    fn leaves_no_trace(&self) -> Result<(), Error> {
+        Ok(self.sql.query_row("pragma wal_checkpoint(truncate)", [], |_| Ok(()))?)
     }
 
     pub(crate) fn put_share(&mut self, id: EventId, share: Share) -> Result<(), Error> {
         let (name, left) = share.store();
         self.sql.execute("update diary set share = ?, left_ms = ? where event = ?", params![name, left, id.0])?;
         Ok(())
-    }
-
-    pub(crate) fn held(&self) -> Result<HashMap<EventId, i64>, Error> {
-        let mut query = self.sql.prepare_cached("select event, left_ms from diary where share = 'held'")?;
-        let held = query.query_map([], |row| Ok((EventId(row.get(0)?), row.get(1)?)))?.collect::<Result<_, _>>()?;
-        Ok(held)
     }
 
     pub(crate) fn get(&self, name: &str) -> Result<u64, Error> {
@@ -361,27 +368,6 @@ impl Store {
         Ok(told.into_iter().filter_map(|(peer, at)| Some((peer.parse().ok()?, at))).collect())
     }
 
-    /// Whether it may look at windows at all. Off to begin with.
-    pub fn looks(&self) -> Result<bool, Error> {
-        Ok(self.get("looks")? == 1)
-    }
-
-    pub fn set_looks(&mut self, on: bool) -> Result<(), Error> {
-        self.set("looks", u64::from(on))
-    }
-
-    /// The apps whose windows it may look at.
-    pub fn permits(&self) -> Result<Vec<String>, Error> {
-        let mut query = self.sql.prepare_cached("select app from permits order by app")?;
-        Ok(query.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?)
-    }
-
-    pub fn set_permit(&mut self, app: &str, on: bool) -> Result<(), Error> {
-        let sql = if on { "insert or ignore into permits values (?)" } else { "delete from permits where app = ?" };
-        self.sql.execute(sql, [app])?;
-        Ok(())
-    }
-
     pub fn notes(&self) -> Result<Vec<Note>, Error> {
         let mut query =
             self.sql.prepare_cached("select id, text, topic, who, at from notes order by at desc, id desc")?;
@@ -415,7 +401,8 @@ impl Store {
         Ok(())
     }
 
-    /// Lets go of what is long past, but not of how it came by what it wears.
+    /// Lets go of what is long past, but not of how it came by what it wears, nor of what it was born with: that has to do with itself
+    /// and with nobody else.
     pub fn tidy(&mut self, now: i64) -> Result<(), Error> {
         let tx = self.sql.transaction()?;
         let old: Vec<i64> = tx
@@ -423,9 +410,10 @@ impl Store {
                 "with recursive kept(id) as (
                     select event from things where event is not null union select origin from event_from join kept on event = kept.id
                 ) select id from events where (at < ? or id not in (select id from events order by at desc limit ?))
-                    and id not in (select id from kept)",
+                    and id not in (select id from kept)
+                    and not (kind = 'talked' and source = 'did' and who = ? and peer is null)",
             )?
-            .query_map(params![now - KEEP_MS, MOST_EVENTS], |row| row.get(0))?
+            .query_map(params![now - KEEP_MS, MOST_EVENTS, Who::Myself.store()], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         for id in old {
             forget(&tx, EventId(id))?;

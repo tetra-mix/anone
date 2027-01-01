@@ -6,7 +6,7 @@ use crate::{
     store::{Error, Store},
     words::{adds_nothing, is_sensitive},
 };
-use std::{collections::HashMap, fmt};
+use std::fmt;
 use uuid::Uuid;
 
 /// For how long the person can look at something new in the diary before it may be told.
@@ -228,13 +228,12 @@ impl Store {
 
     /// Lets the time go by in which the person can look at what is new. Says how many may be told from now on.
     pub fn pass(&mut self, ms: i64) -> Result<usize, Error> {
-        let held: HashMap<EventId, i64> = self.held()?;
-        let mut free = 0;
-        for (event, left) in held {
-            let left_ms = left - ms.max(0);
-            free += usize::from(left_ms <= 0);
-            self.put_share(event, if left_ms > 0 { Share::Held { left_ms } } else { Share::Shareable })?;
-        }
+        let tx = self.sql.transaction()?;
+        let ms = ms.max(0);
+        let free = tx
+            .execute("update diary set share = 'shareable', left_ms = 0 where share = 'held' and left_ms <= ?", [ms])?;
+        tx.execute("update diary set left_ms = left_ms - ? where share = 'held'", [ms])?;
+        tx.commit()?;
         Ok(free)
     }
 

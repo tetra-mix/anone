@@ -609,7 +609,9 @@ export class Mascot extends DurableObject<Env> {
     const until = this.now() + PREPARE_MS + stayMs + 10 * 60_000
     const there = await host.receive(id, ownerId, until, links).catch(() => null)
     if (!there) return null
-    if (this.parted.has(userId) || !goes()) {
+    // Meanwhile the friendship or the account may have come to its end.
+    const self = this.self()
+    if (!self || this.ctx.storage.kv.get('leaving') || this.parted.has(userId) || !goes()) {
       await host.releaseRoom(id).catch(() => {})
       return null
     }
@@ -620,8 +622,8 @@ export class Mascot extends DurableObject<Env> {
       mascotId: me,
       mascotName,
       // They may have changed while the homes answered.
-      look: this.self()!.look,
-      nature: this.self()!.nature,
+      look: self.look,
+      nature: self.nature,
       ownerId,
       ownerName,
       hostId: userId,

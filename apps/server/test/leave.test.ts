@@ -53,6 +53,24 @@ test('a mascot that is out goes as well, and its host is told', async () => {
   expect((await ren.call('POST', `/v1/mascots/${aki.mascot}/lease/renew`, { epoch: lease.epoch })).ok).toBe(false)
 })
 
+test('whoever leaves while it sets out leaves no room taken', async () => {
+  const { aki, ren } = await Person.pair()
+  await aki.claim()
+  await runInDurableObject(homeOf(env, ren.id), (home) => {
+    const receive = home.receive.bind(home)
+    home.receive = (async (...args: Parameters<typeof receive>) => {
+      const there = receive(...args)
+      await mascotOf(env, aki.mascot).leave(aki.id)
+      return there
+    }) as unknown as typeof home.receive
+  })
+  await runInDurableObject(mascotOf(env, aki.mascot), async (mascot, ctx) => {
+    ctx.storage.kv.put('plans', { wish: 0, seen: 0, spoken: 0 })
+    await mascot.alarm()
+  })
+  expect(await left(ren)).not.toContain('visitId')
+})
+
 test('a guest goes home from someone who has left', async () => {
   const { aki, ren } = await Person.pair()
   const { visit } = await arrive(aki, ren)

@@ -260,8 +260,8 @@ URL やファイル名は形の検査で断るので、友人が選んだ見た�
 
 | 内容 | 方法 |
 |---|---|
-| 仲で過ごし方が変わること、帰ってきた子が一度だけ話すこと、作業中は黙ること | `crates/anone-behavior/tests/day.rs`、`crates/stage/src/director.rs` のテスト |
-| 留守に来た子が一人で過ごし、帰ってきた子と会って一緒に戻る | `crates/stage/src/director.rs` のテスト |
+| 仲で過ごし方が変わること、帰ってきた子が一度だけ話すこと、作業中は黙ること | `crates/anone-behavior/tests/day.rs`、`crates/stage/src/director/tests.rs` |
+| 留守に来た子が一人で過ごし、帰ってきた子と会って一緒に戻る | `crates/stage/src/director/tests.rs` |
 | 8 時間一人で過ごす、30 分二人で過ごす。偏りすぎないこと、描画の速さで結果が変わらないこと、人への返事が三通りに分かれること | `crates/anone-behavior/tests/day.rs` |
 | 性格の偏り、癖の出やすさ、どの PC でも同じになること | `crates/anone-behavior/src/traits.rs` のテスト |
 | コードから「だれ？」まで、途中で閉じて続けること、つながらないときの送り直し | Linux の実際のアプリとローカルのサーバーで手動 |

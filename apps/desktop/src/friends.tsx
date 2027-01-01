@@ -3,7 +3,8 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { host, useAction } from './host.ts'
 import { Big, Heading, Middle, Text } from './setup/pieces.tsx'
-import { Button, Problem, Row, Rows, Toggle } from './ui.tsx'
+import { SwitchRow } from './Switch.tsx'
+import { Button, Problem, Rows } from './ui.tsx'
 
 /** Where the feet of the own mascot are on these pages, and how wide the square is that it is drawn in. */
 type Place = [x: number, y: number, side: number]
@@ -178,23 +179,11 @@ export function EnterCode({ hides, redeem, befriended }: { hides: boolean; redee
 const Address = ({ hides }: { hides: boolean }) => (
   <div className="mt-4 w-145 text-left">
     <Rows>
-      <Choice label="友達にIPアドレスを見せない" hint="中継のサーバーを通してつながります。オフにすると、直接つながることがあります。" on={hides} change={host.setRelayOnly} />
+      <SwitchRow label="友達にIPアドレスを見せない" hint="中継のサーバーを通してつながります。オフにすると、直接つながることがあります。" on={hides} change={host.setRelayOnly} />
     </Rows>
     <p className="mt-2 text-center text-[13px] text-sub">友達の子は、突然遊びに来ます。</p>
   </div>
 )
-
-function Choice({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
-  const { busy, error, run } = useAction()
-  return (
-    <div className="space-y-3">
-      <Row title={label} hint={hint}>
-        <Toggle on={on} aria-label={label} disabled={busy} onClick={() => run(() => change(!on))} />
-      </Row>
-      <Problem text={error} />
-    </div>
-  )
-}
 
 /** A friend's home, as the list shows it. */
 export interface FriendsHome {
@@ -226,7 +215,7 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
         <div className="mt-4 w-150 text-left">
           {byItself !== null && (
             <Rows>
-              <Choice label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
+              <SwitchRow label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
             </Rows>
           )}
         </div>

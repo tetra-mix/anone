@@ -60,7 +60,7 @@ export interface Thinker {
   think(input: ThinkInput, signal: AbortSignal): Promise<Decision>
 }
 
-export const MOST_GOALS = 3
+const MOST_GOALS = 3
 const NEEDS_PEER: GoalKind[] = ['visit', 'play', 'talk']
 const NEEDS_REASON: GoalKind[] = [...NEEDS_PEER, 'revisit']
 

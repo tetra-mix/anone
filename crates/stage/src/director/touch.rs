@@ -166,7 +166,7 @@ impl Director {
             (member.petted, member.nods, member.sign) = (None, None, None);
             member.eyed = Eyed::default();
         }
-        let witness = other(place);
+        let witness = place.other();
         if self.is_free(witness) {
             self.glance(witness, Toward::Other, now + FOLLOWS, GLANCES);
         }
@@ -219,7 +219,7 @@ impl Director {
             }
         }
         self.whirl.follow(self.pointer, self.passed.as_secs_f64());
-        for place in BOTH {
+        for place in Place::BOTH {
             self.reel(place, now);
             self.enjoy(place, now);
             self.eye(place, now);

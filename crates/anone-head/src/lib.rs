@@ -8,6 +8,7 @@ mod openers;
 mod talk;
 mod tastes;
 mod visit;
+mod wants;
 
 pub use chat::{Asked, Chat, Line, Person, asks_for_quiet};
 pub use chattiness::Chattiness;

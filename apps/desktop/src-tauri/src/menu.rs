@@ -1,7 +1,6 @@
 use anone_core::{Place, Scene, View, types::VisitState};
 use anone_stage::Roams;
 use serde::Serialize;
-use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{
     AppHandle, Emitter, Manager, Wry,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -9,7 +8,7 @@ use tauri::{
 };
 use uuid::Uuid;
 
-use crate::{App, chatter, chatter::Quiet, commands, log, quit, stage, watch, windows};
+use crate::{App, chatter, chatter::Quiet, commands, log, quit, stage, unix_now, watch, windows};
 
 const HOME: &str = "家を開く";
 const DIARY: &str = "日記を読む";
@@ -171,8 +170,7 @@ pub fn choose(app: &AppHandle, id: &str) {
 
 /// Whether no mascot comes today.
 fn rests(view: &View) -> bool {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    view.state.as_ref().and_then(|state| state.me.rest_until).is_some_and(|until| now < until)
+    view.state.as_ref().and_then(|state| state.me.rest_until).is_some_and(|until| unix_now() < until)
 }
 
 /// Do not hold on to what is seen of the engine when you call this.

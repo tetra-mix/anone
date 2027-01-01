@@ -1,28 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Beside, type Tail, useTail } from './Beside.tsx'
 import { type Snapshot, host, useAction, useHost } from './host.ts'
 import { useEscape, whoAnswers, whoHears } from './ui.tsx'
 
-/** Where the mascot is from here. */
-export interface Tail {
-  side: 'above' | 'left' | 'right'
-  /** From the left in pixels, for the one above. */
-  at: number
-}
-
 const close = () => void host.close()
-const never = () => new Promise<never>(() => {})
 
 /** What the person writes in. The mascot answers in a bubble of its own, which the window of the mascots draws. */
 export function BubbleView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const mascotId = useHost('chat', host.chatWith)
-  const tail = useHost<Tail>('tail', never)
+  const tail = useTail()
   useEscape(close)
   return <Bubble snapshot={snapshot} mascotId={mascotId} tail={tail} />
 }
 
 export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null; mascotId: string | null; tail: Tail | null }) {
-  const box = useFittingWindow()
   const [toAll, setToAll] = useState(false)
   const state = snapshot?.state
   const visit = state?.visits.find((v) => v.mascotId === mascotId && v.hostId === state.me.userId && v.state === 'active')
@@ -34,7 +26,7 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
   const direct = visit ? Boolean(visit.link) : Boolean(snapshot?.ownHead)
   const both = here && state && guest && snapshot?.here.includes(state.me.mascotId) ? guest : null
   return (
-    <div ref={box} className={`bubble bubble-${tail?.side ?? 'right'}`} style={{ '--at': `${tail?.at ?? 0}px` } as React.CSSProperties}>
+    <Beside tail={tail}>
       {snapshot && mascotId && (
         <>
           {both && <To name={name ?? ''} toAll={toAll} change={setToAll} />}
@@ -52,29 +44,8 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
           </p>
         </>
       )}
-    </div>
+    </Beside>
   )
-}
-
-/** The window is as high as what is in it, because what is transparent takes clicks too. */
-export function useFittingWindow() {
-  const box = useRef<HTMLDivElement>(null)
-  const fitted = useRef(0)
-  const fit = () => {
-    const element = box.current
-    // The window is not shown before there is something in it.
-    if (!element?.childElementCount) return
-    const height = Math.ceil(element.offsetTop + element.offsetHeight)
-    if (height !== fitted.current) void host.fitBubble((fitted.current = height))
-  }
-  // An observer hears nothing in a window that is still hidden.
-  useLayoutEffect(fit)
-  useEffect(() => {
-    const observer = new ResizeObserver(fit)
-    observer.observe(box.current!)
-    return () => observer.disconnect()
-  }, [])
-  return box
 }
 
 /** Said the first time only. The history says it always. */

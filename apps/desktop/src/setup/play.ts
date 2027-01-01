@@ -6,7 +6,7 @@ import { along, clamp, during, leap } from './motion.ts'
 
 /** How large that picture is in the window. */
 export const SCALE = 900 / 1920
-export const GROUND = 950
+const GROUND = 950
 /** The top of the window that it works and looks at, see `.setup-film`. */
 const LEDGE = 290
 
@@ -223,9 +223,6 @@ export const PARTS: Part[] = [
     ],
   },
 ]
-
-/** The talk, which those who have no friends yet see again in the house. */
-export const TALK = PARTS[2]!
 
 /** What `since` seconds after the beginning is in the time of the part, which goes round. */
 export function timeIn({ round: [from, to] }: Part, since: number): number {

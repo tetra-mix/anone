@@ -1,21 +1,24 @@
-import type { Friend, Look, ReceiveMode, State, Visit } from '@anone/contracts'
+import type { Friend, Look, State } from '@anone/contracts'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { About, LeaveServer, Licenses, Newer, Outdated, useUpdate } from './AboutView.tsx'
 import { Dressing, trying } from './Dressing.tsx'
 import { ExtensionView, useExtension } from './ExtensionView.tsx'
 import { ADDS, CODES, HOUSES, TELLS, useInvite } from './friends.tsx'
+import { Comings, FriendCard, Tells } from './home/cards.tsx'
 import { Friends, type FriendsPage, LOWER } from './home/Friends.tsx'
 import { News } from './GiftView.tsx'
 import { Hills } from './home/Hills.tsx'
 import { Later, useOnce } from './home/Later.tsx'
 import { type Cast, type Place, Room } from './home/room.ts'
-import { type Gift, type Inside, type Offer, type Snapshot, type Update, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
+import { type Gift, type Inside, type Offer, type Snapshot, type Update, type Wardrobe, host, useAction, useHost } from './host.ts'
 import { Manners } from './Manners.tsx'
+import { Offers, Readers } from './offers.tsx'
 import { Theater } from './setup/Theater.tsx'
 import './setup/setup.css'
 import { SizeView, sideOf } from './SizeView.tsx'
-import { Button, Card, Dot, Field, Guests, Link, Name, Page, Problem, Row, Rows, Tabs, Toggle, whoAnswers } from './ui.tsx'
+import { Switch } from './Switch.tsx'
+import { Button, Card, Dot, Name, Page, Problem, Tabs, whoAnswers } from './ui.tsx'
 import { WatchView } from './WatchView.tsx'
 
 export function HomeView() {
@@ -441,325 +444,13 @@ const Faces = ({ friends, chosen, choose }: { friends: Friend[]; chosen: string 
   </div>
 )
 
-/** Who is out, who is here, and whether anyone may come. */
-function Comings({ state }: { state: State }) {
-  const untold = state.friends.filter((f) => f.receive === 'ask')
-  return (
-    <div className="space-y-3">
-      {untold.length > 0 && <Told friends={untold} />}
-      {state.visits
-        .filter((v) => v.state !== 'closed')
-        .map((visit) => (
-          <VisitCard key={visit.id} visit={visit} state={state} />
-        ))}
-      <Rest until={state.me.restUntil} />
-    </div>
-  )
-}
-
 /** Where it has gone is for the card below, and only when asked. */
 function whereIs(snapshot: Snapshot, { me, visits }: State) {
   if (snapshot.here.includes(me.mascotId)) return 'おうちにいます'
   return visits.some((v) => v.mascotId === me.mascotId && v.state !== 'closed') ? 'おでかけ中です' : null
 }
 
-/** What finds the words. Without one of them, they are taken from a list. `isBusy`: one of all the models is coming already. */
-export function Offers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
-  const used = offers.find((offer) => offer.inUse)
-  return (
-    <>
-      <p className="px-1 text-sm text-sub">
-        {used
-          ? `${used.name}が、このPCの中で返事を作ります。`
-          : 'インストールすると、会話に合わせて返事ができるようになります。返事は、このPCの中で作ります。'}
-        話したことは、モデルの開発元には届きません。
-      </p>
-      <OfferRows offers={offers} isBusy={isBusy} />
-    </>
-  )
-}
-
-/** What finds a memory by what it means. Without it, only the same letters count. */
-export function Readers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
-  return (
-    <>
-      <p className="px-1 text-sm text-sub">
-        {offers.some((offer) => offer.inUse)
-          ? '言い方が違っても、前のことを思い出せます。'
-          : 'インストールすると、言い方が違っても、前のことを思い出せるようになります。'}
-        このPCの中だけで動き、画面の文字を読むときにも使います。
-      </p>
-      <OfferRows offers={offers} isBusy={isBusy} />
-    </>
-  )
-}
-
-function OfferRows({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
-  const { busy, error, run } = useAction()
-  const used = offers.find((offer) => offer.inUse)
-  return (
-    <>
-      <Rows>
-        {offers.map((offer) => (
-          <OfferRow key={offer.id} offer={offer} get={used ? '切り替える' : 'インストール'} primary={!used} waits={isBusy} />
-        ))}
-      </Rows>
-    </>
-  )
-}
-
-/** The license in its own words. The address in it, or else its name, opens it. */
-export function Terms({ offer }: { offer: Offer }) {
-  const { error, run } = useAction()
-  const address = offer.termsPage.replace('https://', '')
-  const before = offer.terms.endsWith(address) ? offer.terms.slice(0, -address.length) : ''
-  return (
-    <>
-      <p lang="en" className="break-words select-text">
-        {before}
-        <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => run(() => host.openTerms(offer.id))}>
-          {offer.terms.slice(before.length)}
-        </button>
-      </p>
-      <Problem text={error} />
-    </>
-  )
-}
-
-/** One model, with all that the person should know before they get it. */
-export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: string; primary: boolean; waits: boolean }) {
-  const { busy, error, run } = useAction()
-  return (
-    <div className="space-y-3">
-      <Row title={offer.name} hint={`${offer.madeBy}・約${mb(offer.bytes)}`}>
-        {offer.getting !== null ? (
-          <Button onClick={() => run(host.stopOffer)}>中止</Button>
-        ) : offer.inUse ? (
-          <Button disabled={busy} onClick={() => run(() => host.removeOffer(offer.id))}>
-            削除
-          </Button>
-        ) : (
-          <Button primary={primary} disabled={busy || waits} onClick={() => run(() => host.getOffer(offer.id))}>
-            {get}
-          </Button>
-        )}
-      </Row>
-      {offer.getting !== null && (
-        <div
-          role="progressbar"
-          aria-label={`${offer.name}をインストールしています`}
-          aria-valuenow={Math.floor((offer.getting / offer.bytes) * 100)}
-          className="h-2.5 overflow-hidden rounded-full bg-line"
-        >
-          <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${(offer.getting / offer.bytes) * 100}%` }} />
-        </div>
-      )}
-      <div className="text-xs text-sub">
-        <Terms offer={offer} />
-      </div>
-      <Problem text={offer.failed && FAILED[offer.failed]} />
-      <Problem text={error} />
-    </div>
-  )
-}
-
-/** Said once, as soon as there is a friend. */
-export function Tells({ name, done }: { name: string; done: () => void }) {
-  const { busy, error, run } = useAction()
-  return (
-    <Card>
-      <p className="text-lg font-bold">日記のことを、友達に話します</p>
-      <p className="text-sm text-sub">
-        {name}は、日記に書いたことを、10分たってから、友達とその子に話します。話してほしくないことは、日記の文を押して「友達に話さない」を選んでください。
-      </p>
-      <Button primary disabled={busy} onClick={async () => (await run(host.hasExplainedSharing)) && done()}>
-        わかった
-      </Button>
-      <Problem text={error} />
-    </Card>
-  )
-}
-
-export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
-  const { busy, error, run } = useAction()
-  const [asked, setAsked] = useState(false)
-  const isOwner = visit.ownerId === state.me.userId
-  const who = isOwner ? visit.mascotName : `${visit.ownerName}の${visit.mascotName}`
-  const act = (action: Parameters<typeof host.act>[2]) => run(() => host.act(visit.mascotId, visit.id, action))
-
-  const text = {
-    preparing: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
-    connecting: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
-    active: isOwner ? (asked ? `は${visit.hostName}のところ` : 'はおでかけ中') : 'が来ています',
-    returning: 'が帰り道です',
-    closed: '',
-  }[visit.state]
-
-  return (
-    <Card>
-      <p className="font-semibold">
-        <Name guest={!isOwner}>{who}</Name>
-        {text}
-        {visit.called && <span className="ml-3 inline-block text-sm text-sub">{visit.called === 'coming' ? '帰るって' : 'まだ遊ぶって'}</span>}
-      </p>
-      {visit.state === 'active' && (
-        <div className="flex flex-wrap gap-2">
-          {isOwner && !asked && <Button onClick={() => setAsked(true)}>どこ？</Button>}
-          {visit.called !== 'coming' && (
-            <Button disabled={busy} onClick={() => act(isOwner ? 'call' : 'dismiss')}>
-              {isOwner ? 'そろそろ帰っておいで' : '帰してあげる'}
-            </Button>
-          )}
-        </div>
-      )}
-      <Problem text={error} />
-      {!isOwner && visit.state === 'active' && (
-        <Words
-          label={`${visit.ownerName}に伝えること`}
-          hint={`${visit.mascotName}が帰ったとき、そのまま伝わります`}
-          saved={visit.reply}
-          save={(note) => host.setReply(visit.mascotId, visit.id, note!)}
-        />
-      )}
-    </Card>
-  )
-}
-
-/** Whether mascots may come at all today. Their owners are not told. */
-export const Rest = ({ until }: { until: number | null }) => (
-  <Switch label="今日はおやすみ" hint="明日まで誰も来ません。友達には伝わりません。" on={until !== null && Date.now() < until} change={host.rest} />
-)
-
 /** Whether mascots recall what this person has said to them before. */
 export const Remembers = ({ on }: { on: boolean }) => (
   <Switch label="会話を記憶する" hint="オフにしても、「前の話」は30日残ります。いつでも消せます。" on={on} change={host.remember} />
 )
-
-interface SwitchProps {
-  label: string
-  hint?: string
-  on: boolean
-  change: (on: boolean) => Promise<void>
-}
-
-export const Switch = (props: SwitchProps) => (
-  <Rows>
-    <SwitchRow {...props} />
-  </Rows>
-)
-
-export function SwitchRow({ label, hint, on, change }: SwitchProps) {
-  const { busy, error, run } = useAction()
-  return (
-    <div className="space-y-3">
-      <Row title={label} hint={hint}>
-        <Toggle on={on} aria-label={label} disabled={busy} onClick={() => run(() => change(!on))} />
-      </Row>
-      <Problem text={error} />
-    </div>
-  )
-}
-
-/** For friends from before mascots came by themselves. None of theirs comes until this is answered. */
-export function Told({ friends }: { friends: Friend[] }) {
-  const { busy, error, run } = useAction()
-  const answer = (receive: ReceiveMode) =>
-    run(async () => {
-      for (const friend of friends) await host.setReceive(friend.userId, receive)
-    })
-  return (
-    <Card>
-      <h3 className="text-lg font-bold">友達の子が、自分で遊びに来るようになります</h3>
-      <Guests />
-      <div className="flex flex-wrap gap-2">
-        <Button primary disabled={busy} onClick={() => answer('auto')}>
-          わかった
-        </Button>
-        <Button disabled={busy} onClick={() => answer('deny')}>
-          来ないでほしい
-        </Button>
-      </div>
-      <Problem text={error} />
-    </Card>
-  )
-}
-
-export function FriendCard({ friend, state, typed }: { friend: Friend; state: State; typed?: (note: string | null) => void }) {
-  const [leaves, setLeaves] = useState(false)
-  const { busy, error, run } = useAction()
-  return (
-    <section className="space-y-3">
-      <Rows>
-        <Words
-          label={`${friend.name}に伝えること`}
-          hint={`${state.me.mascotName}が次に行ったとき、そのまま伝わります`}
-          saved={friend.note}
-          save={(note) => host.setNote(friend.userId, note)}
-          typed={typed}
-          canTakeBack
-        />
-        <SwitchRow label={`${friend.mascotName}が遊びに来てもいい`} on={friend.receive === 'auto'} change={(on) => host.setReceive(friend.userId, on ? 'auto' : 'deny')} />
-        {leaves && (
-          <div className="space-y-3">
-            <Row title={`${friend.name}と友達をやめますか？`} hint="友達についての日記も消えます。元に戻せません。相手に通知は行きません。" />
-            <div className="flex gap-2">
-              <Button disabled={busy} onClick={() => run(() => host.unfriend(friend.userId))}>
-                友達をやめる
-              </Button>
-              <Button onClick={() => setLeaves(false)}>やめない</Button>
-            </div>
-            <Problem text={error} />
-          </div>
-        )}
-      </Rows>
-      {!leaves && (
-        <Link className="px-1" onClick={() => setLeaves(true)}>
-          友達をやめる…
-        </Link>
-      )}
-    </section>
-  )
-}
-
-interface WordsProps {
-  label: string
-  hint: string
-  saved: string | null
-  save: (note: string | null) => Promise<void>
-  canTakeBack?: boolean
-  /** Hears of each letter. */
-  typed?: (note: string | null) => void
-}
-
-/** Something that a mascot takes along. When it goes, is up to the mascot. */
-function Words({ label, hint, saved, save, canTakeBack, typed }: WordsProps) {
-  const [text, setText] = useState(saved ?? '')
-  const { busy, error, run } = useAction()
-  // It has been told, or was changed elsewhere.
-  useEffect(() => setText(saved ?? ''), [saved])
-  const note = text.trim() || null
-  return (
-    <form
-      className="space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void run(() => save(note))
-      }}
-    >
-      <Field
-        label={label}
-        hint={hint}
-        maxLength={160}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value)
-          typed?.(e.target.value)
-        }}
-      />
-      <Problem text={error} />
-      <Button type="submit" disabled={busy || note === saved || (!note && !canTakeBack)}>
-        {saved && !note && canTakeBack ? 'やめておく' : 'あずける'}
-      </Button>
-    </form>
-  )
-}

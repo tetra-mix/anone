@@ -87,7 +87,7 @@ fn between(dice: &mut Dice, (from, to): (f32, f32)) -> f32 {
 
 impl Director {
     pub(super) fn pass_time(&mut self, now: Instant) {
-        for place in BOTH {
+        for place in Place::BOTH {
             let is_free = self.regards(place).is_none();
             let Some(member) = self.seat(place) else { continue };
             member.nods.take_if(|from| !is_free || now >= *from + ms(NODS[NODS.len() - 1].0));
@@ -112,7 +112,7 @@ impl Director {
                 gaze.next = Some(now + pause(dice));
             }
         }
-        for place in BOTH {
+        for place in Place::BOTH {
             self.has_quirks(place, now);
         }
         self.hide(now);
@@ -190,7 +190,7 @@ impl Director {
 
     /// Whether they talk or play. What they do on the desktop goes on after that.
     pub fn is_engrossed(&self) -> bool {
-        self.line.is_some() || self.round.is_some() || BOTH.into_iter().any(|place| self.room.is_engaged(place))
+        self.line.is_some() || self.round.is_some() || Place::BOTH.into_iter().any(|place| self.room.is_engaged(place))
     }
 
     /// Whether it is awake too, and has nothing else to do.

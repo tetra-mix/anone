@@ -28,6 +28,8 @@ pub(super) struct Watch {
     since: Instant,
     /// The signs, once it is there.
     signs: Option<Signs>,
+    /// There is no light to be had. Then it does not look, and whoever wished for it gives up after a while.
+    is_dark: bool,
 }
 
 struct Signs {
@@ -55,7 +57,7 @@ impl Stage {
         if self.watch.as_ref().map(|watch| watch.look.window) != look.map(|look| look.window) {
             self.end_watch();
             if let Some(look) = look {
-                self.watch = Some(Watch { look, since: now, signs: None });
+                self.watch = Some(Watch { look, since: now, signs: None, is_dark: false });
                 self.sets_out(look, now);
             }
         }
@@ -69,9 +71,10 @@ impl Stage {
             self.artist.looks_at_window(None);
             return Some(FOLLOWS);
         };
-        if !watch.is_there() && (now >= watch.since + GOES || !self.is_on_its_way()) {
+        if !watch.is_there() && !watch.is_dark && (now >= watch.since + GOES || !self.is_on_its_way()) {
             let signs = glow(frame).map(|glow| Signs { since: now, glow, at: frame });
             if let Some(watch) = &mut self.watch {
+                watch.is_dark = signs.is_none();
                 watch.signs = signs;
             }
         }

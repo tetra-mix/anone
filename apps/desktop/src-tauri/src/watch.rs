@@ -14,12 +14,12 @@ use std::{
         mpsc::{self, RecvTimeoutError},
     },
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::oneshot;
 
-use crate::{App, diary, head, log, menu, stage, words};
+use crate::{App, diary, head, log, menu, stage, unix_now, words};
 
 /// How often to look at which window the person is, and while it is about to look at one.
 const LOOKS: Duration = Duration::from_secs(1);
@@ -306,8 +306,7 @@ pub fn allow(app: &AppHandle, program: Program, allowed: bool) -> Result<(), Ref
     if allowed {
         watch.permits.allow(&program)?;
         watch.lock().names.insert(program.id, program.name);
-        // Not before there is a reason for it.
-        // While the mascot is made, a page of its own explains it first.
+        // Not before there is a reason for it. While the mascot is made, a page of its own explains it first.
         if !may_read() && app.state::<App>().engine().is_some() {
             system::ask_to_read();
         }
@@ -398,10 +397,6 @@ fn save(app: &AppHandle) {
     if let Err(error) = stage::write_config(&file, &saved) {
         log::note(&format!("which windows it may look at was not saved: {error}"));
     }
-}
-
-fn unix_now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
 }
 
 /// A number that changes at midnight, where the person is.

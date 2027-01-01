@@ -15,7 +15,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Mutex, atomic::Ordering},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::{
@@ -24,7 +24,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{App, chatter, log, menu, watch, windows};
+use crate::{App, chatter, log, menu, unix_now, watch, windows};
 
 thread_local! {
     /// Only on the main thread.
@@ -106,8 +106,7 @@ pub fn greet(app: &AppHandle, mascot: Uuid, text: String) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         sleep(LANDS).await;
-        let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64);
-        set_says(&app, mascot, Says { turn: Uuid::new_v4(), text, done: true, at, aside: false });
+        set_says(&app, mascot, by_itself(text));
     });
 }
 
@@ -173,8 +172,11 @@ pub fn person(app: &AppHandle) -> Option<Person> {
 /// Something that the own mascot says to the person of its own accord.
 pub fn says(app: &AppHandle, text: String) {
     let Some(mascot) = mascot_at(app, Place::Own) else { return };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    set_says(app, mascot, Says { turn: Uuid::new_v4(), text, done: true, at: now.as_millis() as i64, aside: false });
+    set_says(app, mascot, by_itself(text));
+}
+
+fn by_itself(text: String) -> Says {
+    Says { turn: Uuid::new_v4(), text, done: true, at: unix_now(), aside: false }
 }
 
 /// The cushion tells for a moment where the own mascot is.

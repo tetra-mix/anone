@@ -1,23 +1,21 @@
 import type { ComponentProps } from 'react'
-import { type Tail, useFittingWindow } from './BubbleView.tsx'
+import { Beside, type Tail, useTail } from './Beside.tsx'
 import { type Gift, host, useAction, useHost } from './host.ts'
 import { Problem } from './ui.tsx'
 
-const never = () => new Promise<never>(() => {})
 
 /** Beside the mascot on the desktop, when it has come by something. */
 export function GiftView() {
   const gift = useHost('gift', host.gift)
-  const tail = useHost<Tail>('tail', never)
+  const tail = useTail()
   return <GiftBubble gift={gift} tail={tail} />
 }
 
 export function GiftBubble({ gift, tail }: { gift: Gift | null; tail: Tail | null }) {
-  const box = useFittingWindow()
   return (
-    <div ref={box} onPointerEnter={() => void host.reachForGift()} className={`bubble bubble-${tail?.side ?? 'right'}`} style={{ '--at': `${tail?.at ?? 0}px` } as React.CSSProperties}>
+    <Beside tail={tail} onPointerEnter={() => void host.reachForGift()}>
       {gift && <News key={gift.id} gift={gift} />}
-    </div>
+    </Beside>
   )
 }
 

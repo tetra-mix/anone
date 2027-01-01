@@ -6,7 +6,6 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::OnceLock,
-    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
 
@@ -48,8 +47,7 @@ fn append(file: &Path, text: &str) -> std::io::Result<()> {
     if fs::metadata(file).is_ok_and(|known| known.len() >= FULL) {
         fs::rename(file, file.with_extension("old.log"))?;
     }
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
-    let line = format!("{} {}\n", utc(seconds), text.replace('\n', " "));
+    let line = format!("{} {}\n", utc(crate::unix_now() as u64 / 1000), text.replace('\n', " "));
     OpenOptions::new().create(true).append(true).open(file)?.write_all(line.as_bytes())
 }
 

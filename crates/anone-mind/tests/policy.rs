@@ -112,6 +112,11 @@ fn a_secret_stays_one() {
     store.block(id, false).unwrap();
     store.pass(10 * HOLD_MS).unwrap();
     assert_eq!(store.entry(id).unwrap().unwrap().share, Share::Private);
+    let told_later = told(&mut store, Source::Owner, PICTURE);
+    store.correct(told_later, "絵のことはないしょ").unwrap();
+    store.block(told_later, false).unwrap();
+    store.pass(HOLD_MS).unwrap();
+    assert_eq!(store.entry(told_later).unwrap().unwrap().share, Share::Private);
     let ill = store.remember(&event(Source::Owner, "レンが病院に行った"), "", None).unwrap();
     store.pass(HOLD_MS).unwrap();
     assert!(store.atoms(Listener::Friend(PERSON), &[id, ill]).unwrap().is_empty());

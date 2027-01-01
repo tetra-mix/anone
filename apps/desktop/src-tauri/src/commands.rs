@@ -48,7 +48,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         snapshot,
         read_again,
-        open_home,
         open_history,
         open_diary,
         read_diary,
@@ -172,11 +171,6 @@ async fn read_again(handle: AppHandle, app: State<'_, App>) -> Answer {
 }
 
 // Building a window in a command that is not async blocks for good on Windows.
-#[tauri::command]
-async fn open_home(handle: AppHandle) -> Answer {
-    windows::open_home(&handle).map_err(|e| e.to_string())
-}
-
 #[tauri::command]
 async fn open_history(handle: AppHandle) -> Answer {
     windows::open_history(&handle).map_err(|e| e.to_string())

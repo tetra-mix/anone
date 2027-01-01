@@ -85,6 +85,7 @@ pub struct Situation {
     pub hour: u8,
     /// From 0 to 100.
     pub energy: u8,
+    /// How much it would like to have to do with someone right now.
     pub sociability: u8,
     pub curiosity: u8,
     /// The person has their hands on the keys.

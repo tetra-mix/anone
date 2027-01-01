@@ -257,10 +257,9 @@ impl Chat {
         if now - last < LEAST_MS {
             return Ok(None);
         }
-        let all = store.entries()?;
         if let Some((visit, at)) = self.came_home.take_if(|(_, at)| now >= *at)
             && now - at < TELLS_MS
-            && let Some(idea) = of_visit(&all, visit)
+            && let Some(idea) = of_visit(&store.entries()?, visit)
         {
             return self.say(store, idea, now);
         }
@@ -274,6 +273,7 @@ impl Chat {
         if now - last < waits {
             return Ok(None);
         }
+        let all = store.entries()?;
         let mut ideas = Vec::new();
         for idea in self.ideas(&all, mascot, now, hour) {
             // Who talks a lot says the same again sooner.

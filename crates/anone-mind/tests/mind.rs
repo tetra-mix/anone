@@ -213,15 +213,35 @@ fn an_older_app_reads_a_newer_message() {
 }
 
 #[test]
-fn looks_only_where_it_may() {
-    let mut store = Store::in_memory().unwrap();
-    assert!(!store.looks().unwrap() && store.permits().unwrap().is_empty());
-    store.set_looks(true).unwrap();
-    for (app, on) in [("b", true), ("a", true), ("a", true), ("b", false)] {
-        store.set_permit(app, on).unwrap();
-    }
-    assert!(store.looks().unwrap());
-    assert_eq!(store.permits().unwrap(), ["a"]);
+fn what_it_was_born_with_outlasts_everything_else() {
+    let likes =
+        Event { source: Source::Did, ..event(1000, Who::Myself, None, "好きな色は青", &["好きな色", "青"]) };
+    let talked = event(1000, Who::Myself, Some(POPO), "ポポと遊んだ", &["遊んだ"]);
+    let latest = event(1, Who::Myself, Some(POPO), "ポポと話した", &["友達"]);
+    let mut store = remembers(&[likes, talked, latest]);
+    store.tidy(NOW).unwrap();
+    let left: Vec<String> = store.entries().unwrap().into_iter().map(|entry| entry.event.fact).collect();
+    assert_eq!(left, ["ポポと話した", "好きな色は青"]);
+}
+
+#[test]
+fn nothing_of_what_it_forgets_is_left_on_the_disk() {
+    let folder = std::env::temp_dir().join(format!("anone-forgets-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("mind.db");
+    let mut store = Store::open(&file).unwrap();
+    let [forgotten, corrected] = ["ひみつのチョコ", "まちがったケーキ"]
+        .map(|fact| store.remember(&event(0, Who::Owner, None, fact, &[]), fact, None).unwrap());
+    let holds = |text: &str| {
+        let files = std::fs::read_dir(&folder).unwrap().map(|file| std::fs::read(file.unwrap().path()).unwrap());
+        files.into_iter().any(|bytes| bytes.windows(text.len()).any(|part| part == text.as_bytes()))
+    };
+    assert!(holds("チョコ") && holds("ケーキ"));
+    store.forget(forgotten).unwrap();
+    store.correct(corrected, "ただしいクッキー").unwrap();
+    assert!(!holds("チョコ") && !holds("ケーキ") && holds("クッキー"));
+    drop(store);
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Meanings as from a model for which there are only two things in the world.

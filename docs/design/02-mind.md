@@ -45,12 +45,16 @@ notes(id, text, topic, who, at)            -- 同じ人の同じことについ�
 note_from(note, event)
 goals(id, kind, peer, state, not_before, expires_at, ended_at)
 goal_from(goal, event)
-receipts(message, event, peer, at, revision)
+receipts(message, event, peer, at)
+settings(name, value)                      -- 版、ポイント、最後に言った時刻など、数だけ
+meanings(event, model, place)              -- 下の「意味で探す」
 things(id, at, event, news)                -- 暮らしの中で手に入れたもの
+orders(id, arrives)                        -- 買って、まだ届いていないもの
+spares(id)                                 -- 友達にあげるために持っているもの
 ```
 
 - まとめや興味は必ず `note_from` を持つ。元が一つでも消えるか無効になれば、そのまとめも消す。同じ transaction で行う。
-- 残す長さは、出来事 90 日、まとめは元がある限り。30 日では、月に一度しか会わない友達を忘れてしまう。上限は 5,000 件。
+- 残す長さは、出来事 90 日、まとめは元がある限り。30 日では、月に一度しか会わない友達を忘れてしまう。上限は 5,000 件。生まれつきの好みは、いつまでも残す。
 - 検索は、全件を二文字ずつの重なりで比べる。多くて 5,000 件なので索引を作らない。点数は「新しさ・大事さ・関係・言葉の重なり」の和。文字が重ならない言い換えは、下の「意味で探す」が拾う。
 
 方式は `Memory` の境界で差し替える。

@@ -4,7 +4,7 @@ import { Desk, moveDesk } from './Desk.tsx'
 import type { Frame } from './director.ts'
 import { clamp, spring } from './motion.ts'
 
-export const SIZE = { width: 900, height: 650 }
+const SIZE = { width: 900, height: 650 }
 
 /** Says what there is to see at a time, in seconds. */
 export interface Leads {
