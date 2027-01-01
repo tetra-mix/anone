@@ -16,7 +16,7 @@ use anone_mind::{
     wire::Heard,
 };
 use anone_peer::{Side, Tell};
-use anone_voice::{Before, Grounds, Manner, Open, Scene, Ways, open, reply, say, set_phrase};
+use anone_voice::{Before, Grounds, MOST_BEFORE, Manner, Open, Scene, Ways, open, reply, say, set_phrase};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -43,8 +43,8 @@ const TALKS: Duration = Duration::from_secs(2);
 /// From the end of a visit until it has come in and looked round.
 const GETS_HOME_MS: i64 = 20_000;
 /// After a while it is another talk.
-const IN_MIND_MS: i64 = HOUR_MS / 4;
-const MOST_IN_MIND: usize = 4;
+const IN_MIND_MS: i64 = HOUR_MS / 2;
+const MOST_IN_MIND: usize = MOST_BEFORE;
 const LONGEST_CUE: usize = 200;
 /// What it reads of its memory before it answers, and in a quiet moment.
 const MOST_READS: usize = 8;
@@ -376,12 +376,20 @@ impl<H: Home> All<H> {
             self.home.memory(|store| for_owner(store, &text, &names, meaning.as_ref(), now)).unwrap_or_default();
         let mut model = (self.voice)();
         let (words, manner, may_find) = (text.clone(), self.home.manner(), self.home.finds_replies());
-        let (before, own) = (self.before(now), state.me.mascot_name.clone());
+        let (before, own, hour) = (self.before(now), state.me.mascot_name.clone(), self.home.hour());
         let said = spawn_blocking(move || {
             let scene = Scene { to: &owner, is_owner: true, manner, last: &[], seed: now as u32 };
             let feeling = feeling_of(&words);
-            let grounds =
-                Grounds { may_find, own: &own, words: &words, knows: &knows, feeling, before: &before, names: &names };
+            let grounds = Grounds {
+                may_find,
+                own: &own,
+                words: &words,
+                knows: &knows,
+                feeling,
+                before: &before,
+                names: &names,
+                hour,
+            };
             reply(&grounds, &scene, &mut *model, &Stop::default()).text
         });
         match said.await {
@@ -402,7 +410,10 @@ impl<H: Home> All<H> {
     /// What they have just talked about, unless that was a while ago.
     fn before(&self, now: i64) -> Vec<Before> {
         let mut before = self.before.lock().unwrap();
-        before.retain(|(at, _)| now - at < IN_MIND_MS);
+        // While they go on talking, how it began counts as well.
+        if before.last().is_none_or(|(at, _)| now - at >= IN_MIND_MS) {
+            before.clear();
+        }
         before.iter().map(|(_, one)| one.clone()).collect()
     }
 

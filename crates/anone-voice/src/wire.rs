@@ -13,6 +13,9 @@ pub struct Ask {
     pub grammar: Option<String>,
     pub seed: u32,
     pub temperature: f32,
+    /// If there are any, it only says how well each would go on from the prompt, as a list of numbers in JSON.
+    #[serde(default)]
+    pub weighs: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]

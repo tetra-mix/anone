@@ -24,7 +24,7 @@ mod wire;
 pub use chat::{Hello, Open, Question, open};
 pub use check::Fault;
 pub use helper::{Helper, Line, Rank, Timing};
-pub use reply::{Answer, Before, Grounds, listen, reply};
+pub use reply::{Answer, Before, Grounds, MOST_BEFORE, listen, reply};
 pub use say::{Say, Scene, Spoken, Ways, rehearse, say, set_phrase};
 pub use serve::{Engine, serve_with};
 #[cfg(feature = "llama")]

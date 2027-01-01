@@ -1,5 +1,6 @@
 //! What it answers to ordinary things that a person says, and how long that takes:
-//! `cargo run --release -p anone-head --features llama --example talks -- words.gguf ruri.gguf [manner]`
+//! `cargo run --release -p anone-head --features llama --example talks -- words.gguf ruri.gguf [manner]`.
+//! With `TALKS_IN=long-talks.txt` those of another file, such as talks of five or six turns each.
 
 use anone_head::{feeling_of, for_owner};
 use anone_mind::{Event, Feeling, Kind, Source, Store, Who, meaning, model::Stop};
@@ -69,14 +70,24 @@ fn show(words: &Path, reader: &Path, manner: Manner) {
     println!("ready after {} ms", since.elapsed().as_millis());
     let (mut times, mut sets, mut all) = (vec![], 0, 0);
     let most = std::env::var("TALKS").ok().and_then(|most| most.parse().ok()).unwrap_or(usize::MAX);
-    for talk in include_str!("talks.txt").split("\n\n").take(most) {
+    let file = std::env::var("TALKS_IN").map(|file| std::fs::read_to_string(file).expect("a text"));
+    let talks = file.unwrap_or_else(|_| include_str!("talks.txt").into());
+    for talk in talks.trim_end().split("\n\n").take(most) {
         let mut before: Vec<Before> = vec![];
         for words in talk.lines() {
             let knows = for_owner(&store, words, &names, means(words).as_ref(), now).unwrap();
             let scene = Scene { to: "レン", is_owner: true, manner, last: &[], seed: all };
             let feeling = feeling_of(words);
-            let grounds =
-                Grounds { may_find, own: "ソラ", words, knows: &knows, feeling, before: &before, names: &names };
+            let grounds = Grounds {
+                may_find,
+                own: "ソラ",
+                words,
+                knows: &knows,
+                feeling,
+                before: &before,
+                names: &names,
+                hour: 14,
+            };
             let since = Instant::now();
             let answer = reply(&grounds, &scene, &mut helper.line(Rank::Person), &Stop::default());
             times.push(since.elapsed().as_millis());
