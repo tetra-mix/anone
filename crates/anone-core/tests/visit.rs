@@ -95,7 +95,9 @@ async fn friends() -> (Account, Account) {
     let join = async |name: &str, mascot_name: &str, code: String| {
         let Account { token, mascot_id, .. } = Account::new(Uuid::new_v4());
         let (name, mascot_name) = (name.into(), mascot_name.into());
-        Api::join(&server(), &NewAccount { token, mascot_id, name, mascot_name, look: None, code }).await.unwrap()
+        Api::join(&server(), &NewAccount { token, mascot_id, name, mascot_name, look: None, code: Some(code) })
+            .await
+            .unwrap()
     };
     let aki = join("アキ", "ミモ", code).await;
     let invite = Api::new(&server(), &aki.token).create_invite().await.unwrap();

@@ -2,8 +2,11 @@ import type { Friend, Look, ReceiveMode, State, Visit } from '@anone/contracts'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { Dressing, trying } from './Dressing.tsx'
+import { ADDS, CODES, HOUSES, TELLS, useInvite } from './friends.tsx'
+import { Friends, type FriendsPage, LOWER } from './home/Friends.tsx'
 import { News } from './GiftView.tsx'
 import { Hills } from './home/Hills.tsx'
+import { Later, useOnce } from './home/Later.tsx'
 import { type Cast, type Place, Room } from './home/room.ts'
 import { type Gift, type Inside, type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
 import { Manners } from './Manners.tsx'
@@ -16,13 +19,27 @@ export function HomeView() {
   const snapshot = useHost('snapshot', host.snapshot)
   // Whoever has just been registered with the code of a friend goes on where they were.
   const tab = useRef<Tab>('home')
+  const [page, setPage] = useState<FriendsPage | null>(null)
+  const invites = useInvite()
+  const later = useOnce(snapshot?.state?.me.mascotId)
   if (!snapshot) return <Page>{null}</Page>
   if (snapshot.outdated) return <Page title="アプリを更新してください">{null}</Page>
   if (snapshot.rejected) return <Rejected />
   // Nobody lives here any more. Another window is for that.
   if (!snapshot.signedIn) return <Page>{null}</Page>
   if (!snapshot.state) return <Page title={snapshot.online ? '開いています…' : 'つながるのを待っています…'}>{null}</Page>
-  return <House snapshot={snapshot} state={snapshot.state} start={tab.current} went={(to) => (tab.current = to)} />
+  return (
+    <House
+      snapshot={snapshot}
+      state={snapshot.state}
+      start={tab.current}
+      went={(to) => (tab.current = to)}
+      page={page}
+      setPage={setPage}
+      invites={invites}
+      later={later}
+    />
+  )
 }
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
@@ -63,15 +80,27 @@ const ON_HILLS: [own: Place, friend: Place] = [
 const STILL = '(prefers-reduced-motion: reduce)'
 const seconds = () => performance.now() / 1000
 
+interface HouseProps {
+  snapshot: Snapshot
+  state: State
+  start?: Tab
+  went?: (to: Tab) => void
+  /** None: the one that comes first. */
+  page: FriendsPage | null
+  setPage: (to: FriendsPage | null) => void
+  invites: ReturnType<typeof useInvite>
+  later: ReturnType<typeof useOnce>
+}
+
 /** While this window is open, the mascots are in it. */
-export function House({ snapshot, state, start = 'home', went }: { snapshot: Snapshot; state: State; start?: Tab; went?: (to: Tab) => void }) {
+export function House({ snapshot, state, start = 'home', went, page, setPage, invites, later }: HouseProps) {
   const { me } = state
   const [tab, setTab] = useState<Tab>(start)
   const [wardrobe, setWardrobe] = useState<Wardrobe | null>(null)
   const [dressing, setDressing] = useState<'parts' | 'last' | null>(null)
   const [look, setLook] = useState<Look | null>(null)
-  /** None: a friend is being added. */
-  const [chosen, setChosen] = useState<string | null>(state.friends[0]?.userId ?? null)
+  /** None: all of the friends. */
+  const [chosen, setChosen] = useState<string | null>(null)
   /** What is being written for a friend, and not given to the mascot yet. */
   const [draft, setDraft] = useState<string | null>(null)
   const [still] = useState(() => matchMedia(STILL).matches)
@@ -111,21 +140,22 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
   const guest = inside.find((one) => one.place === 'guest')
   const friend = state.friends.find((one) => one.userId === chosen)
   const friends = state.friends.length
-  // A new one is the one to look at, and after the last one there is nobody.
-  const known = useRef(state.friends)
+  const shown: FriendsPage = page && !(page === 'houses' && !friends) ? page : friends ? 'houses' : 'adds'
+  // Whoever gave a code is not waited for any more once a friend has come of it.
+  const known = useRef(friends)
   useEffect(() => {
-    const added = state.friends.find((one) => !known.current.some((before) => before.userId === one.userId))
-    known.current = state.friends
-    if (added) setChosen(added.userId)
-    else setChosen((id) => (id && !state.friends.some((one) => one.userId === id) ? (state.friends[0]?.userId ?? null) : id))
-  }, [state.friends])
+    if (friends > known.current && page === 'invite') {
+      invites.renew()
+      setPage('houses')
+    }
+    known.current = friends
+  }, [friends])
 
   const cast = castOf()
   const places = JSON.stringify(cast)
   useEffect(() => {
     room.set(JSON.parse(places) as Cast[], seconds())
-    room.setTalk(tab === 'friends' && friends === 0, seconds())
-  }, [room, places, tab, friends])
+  }, [room, places])
   useEffect(() => {
     for (const { mascotId, says } of inside) room.say(mascotId, says, seconds())
   }, [room, inside])
@@ -135,13 +165,22 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
     room.keep(me.mascotId, note && shortened(note))
   }, [room, me.mascotId, note])
 
+  function lookOf(friend: Friend) {
+    return friend.look !== undefined ? friend.look : state.visits.find((v) => v.mascotId === friend.mascotId)?.look
+  }
+
   function castOf(): Cast[] {
     if (tab === 'friends' && !dressing) {
       const [left, right] = ON_HILLS
-      const look = friend && (friend.look !== undefined ? friend.look : state.visits.find((v) => v.mascotId === friend.mascotId)?.look)
+      if (!friend) {
+        const [x, y, side] = { houses: HOUSES, adds: ADDS, 'tells-invite': TELLS, 'tells-enter': TELLS, invite: CODES, enter: CODES }[shown]
+        const isBeside = shown === 'adds' || shown === 'invite' || shown === 'enter'
+        return own ? [{ id: own.mascotId, look: own.look, at: [x, y + LOWER, side], yaw: isBeside ? 26 : 0, falls: true, attends: !isBeside }] : []
+      }
+      const look = lookOf(friend)
       return [
-        ...(own ? [{ id: own.mascotId, look: own.look, at: left, yaw: friend || !friends ? 26 : 0, falls: true }] : []),
-        ...(friend && look !== undefined ? [{ id: friend.mascotId, look, at: right, yaw: -28 }] : []),
+        ...(own ? [{ id: own.mascotId, look: own.look, at: left, yaw: 26, falls: true }] : []),
+        ...(look !== undefined ? [{ id: friend.mascotId, look, at: right, yaw: -28 }] : []),
       ]
     }
     if (dressing) {
@@ -165,6 +204,9 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
   const go = (next: Tab) => {
     setTab(next)
     went?.(next)
+    // Pressed again, it leads back to all of them.
+    setChosen(null)
+    setPage(null)
     setDraft(null)
   }
   const canDress = wardrobe !== null && snapshot.here.includes(me.mascotId)
@@ -179,7 +221,7 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
       }}
       onPointerLeave={() => room.look(null)}
     >
-      {tab === 'friends' && !isDressing && <Hills />}
+      {tab === 'friends' && friend && !isDressing && <Hills />}
       <Theater director={room} still={still} />
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 z-3 h-11" />
       {isDressing ? (
@@ -232,6 +274,7 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
                         <News key={gift.id} gift={gift} />
                       </Card>
                     )}
+                    {later.isFirst && <Later state={state} offers={offers} close={later.close} settings={() => go('settings')} friends={() => go('friends')} />}
                     {/* There is nobody to tell before. */}
                     {!isExplained && friends > 0 && <Tells name={me.mascotName} done={() => setExplained(true)} />}
                     {friends > 0 && <Comings state={state} />}
@@ -270,22 +313,27 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
               </div>
             </>
           )}
-          {tab === 'friends' && (
+          {tab === 'friends' && !friend && (
+            <Friends
+              page={shown}
+              go={setPage}
+              open={setChosen}
+              snapshot={snapshot}
+              state={state}
+              room={room}
+              invites={invites}
+              isExplained={isExplained}
+              explained={() => setExplained(true)}
+              lookOf={(one) => lookOf(one) ?? null}
+            />
+          )}
+          {tab === 'friends' && friend && (
             <>
-              {friends > 0 && <Faces friends={state.friends} chosen={friend?.userId ?? null} choose={(id) => (setChosen(id), setDraft(null))} />}
+              <Faces friends={state.friends} chosen={friend.userId} choose={(id) => (setChosen(id), setDraft(null))} />
               <div className="setup-up absolute inset-x-0 top-[392px] bottom-0 z-4 overflow-y-auto px-15 pt-5 pb-8">
-                <h1 className="text-center text-[26px] leading-snug font-bold text-balance">
-                  {friend ? about(friend, state) : '友達のanoneと、ときどきおしゃべり。'}
-                </h1>
-                <div className="mt-5 space-y-5">
-                  {friend ? (
-                    <FriendCard key={friend.userId} friend={friend} state={state} typed={setDraft} />
-                  ) : (
-                    // A code that was used is of no use any more.
-                    <Invites key={friends} alone={snapshot.alone} />
-                  )}
-                  {/* Also before the first friend, so that one knows of it before connecting. */}
-                  {snapshot.ownHead && !friend && <RelayOnly on={snapshot.relayOnly} />}
+                <h1 className="text-center text-[26px] leading-snug font-bold text-balance">{about(friend, state)}</h1>
+                <div className="mt-5">
+                  <FriendCard key={friend.userId} friend={friend} state={state} typed={setDraft} />
                 </div>
               </div>
             </>
@@ -340,18 +388,18 @@ const Inhabitants = ({ cast, inside }: { cast: Cast[]; inside: Inside[] }) =>
     )
   })
 
-/** Which friend to look at, or to add one. */
+/** Which friend to look at, or all of them. */
 const Faces = ({ friends, chosen, choose }: { friends: Friend[]; chosen: string | null; choose: (id: string | null) => void }) => (
   <div role="group" aria-label="友達" className="absolute inset-x-15 top-83 z-4 flex justify-center-safe gap-2 overflow-x-auto p-1">
-    {[...friends, null].map((friend) => (
+    {[null, ...friends].map((friend) => (
       <button
-        key={friend?.userId ?? 'new'}
+        key={friend?.userId ?? 'all'}
         type="button"
         aria-pressed={(friend?.userId ?? null) === chosen}
         className="min-h-9 shrink-0 rounded-full bg-paper/75 px-4 text-sm font-semibold transition-colors hover:bg-paper aria-pressed:bg-ink aria-pressed:text-paper motion-reduce:transition-none"
         onClick={() => choose(friend?.userId ?? null)}
       >
-        {friend ? <Name guest>{friend.mascotName}</Name> : '＋ 友達を増やす'}
+        {friend ? <Name guest>{friend.mascotName}</Name> : 'みんな'}
       </button>
     ))}
   </div>
@@ -424,12 +472,30 @@ function OfferRows({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
   )
 }
 
+/** The license in its own words. The address in it, or else its name, opens it. */
+export function Terms({ offer }: { offer: Offer }) {
+  const { error, run } = useAction()
+  const address = offer.termsPage.replace('https://', '')
+  const before = offer.terms.endsWith(address) ? offer.terms.slice(0, -address.length) : ''
+  return (
+    <>
+      <p lang="en" className="break-words select-text">
+        {before}
+        <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => run(() => host.openTerms(offer.id))}>
+          {offer.terms.slice(before.length)}
+        </button>
+      </p>
+      <Problem text={error} />
+    </>
+  )
+}
+
 /** One model, with all that the person should know before they get it. */
 export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: string; primary: boolean; waits: boolean }) {
   const { busy, error, run } = useAction()
   return (
     <div className="space-y-3">
-      <Row title={offer.name} hint={`${offer.madeBy}・${mb(offer.bytes)}・使用メモリ 約${offer.needsMb}MB`}>
+      <Row title={offer.name} hint={`${offer.madeBy}・約${mb(offer.bytes)}`}>
         {offer.getting !== null ? (
           <Button onClick={() => run(host.stopOffer)}>中止</Button>
         ) : offer.inUse ? (
@@ -452,9 +518,9 @@ export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: st
           <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${(offer.getting / offer.bytes) * 100}%` }} />
         </div>
       )}
-      <p className="text-xs break-words text-sub select-text">
-        使うときの条件: {offer.terms} {offer.termsPage}
-      </p>
+      <div className="text-xs text-sub">
+        <Terms offer={offer} />
+      </div>
       <Problem text={offer.failed && FAILED[offer.failed]} />
       <Problem text={error} />
     </div>
@@ -526,16 +592,6 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 /** Whether mascots may come at all today. Their owners are not told. */
 export const Rest = ({ until }: { until: number | null }) => (
   <Switch label="今日はおやすみ" hint="明日まで誰も来ません。友達には伝わりません。" on={until !== null && Date.now() < until} change={host.rest} />
-)
-
-/** Shown before the first friend, too, because that one may learn the address. */
-export const RelayOnly = ({ on }: { on: boolean }) => (
-  <Switch
-    label="友達にIPアドレスを見せない"
-    hint="ふだんは友達のPCと直接つながるので、IPアドレスが伝わることがあります。オンにすると、次からサーバーを通してつながります。"
-    on={on}
-    change={host.setRelayOnly}
-  />
 )
 
 /** Whether mascots recall what this person has said to them before. */
@@ -669,56 +725,5 @@ function Words({ label, hint, saved, save, canTakeBack, typed }: WordsProps) {
         {saved && !note && canTakeBack ? 'やめておく' : 'あずける'}
       </Button>
     </form>
-  )
-}
-
-export function Invites({ alone }: { alone?: boolean }) {
-  const [code, setCode] = useState<string | null>(null)
-  const [mine, setMine] = useState<{ code: string; expiresAt: number } | null>(null)
-  const make = useAction()
-  const redeem = useAction()
-  const given = mine && Date.now() < mine.expiresAt ? mine.code : null
-  return (
-    <section className="space-y-5">
-      {given ? (
-        <Card>
-          <Field label="友達に渡すコード" hint="1人だけ、24時間使えます" readOnly value={given} onFocus={(e) => e.target.select()} />
-        </Card>
-      ) : null}
-      <div className="flex flex-wrap justify-center gap-2.5">
-        {/* Only those whom the server knows can invite someone, and it is a friend who lets them in. */}
-        {!given && !alone && (
-          <Button primary big disabled={make.busy} onClick={() => make.run(async () => setMine(await host.createInvite()))}>
-            友達を招待する
-          </Button>
-        )}
-        {code === null && (
-          <Button primary={alone} big onClick={() => setCode('')}>
-            招待コードを入力
-          </Button>
-        )}
-      </div>
-      <Problem text={make.error} />
-      {code !== null && (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (await redeem.run(() => (alone ? host.join(code) : host.redeemInvite(code.trim())))) setCode(null)
-          }}
-        >
-          <Card>
-            <Field label="もらった招待コード" autoFocus required maxLength={200} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-            <Guests />
-            <Problem text={redeem.error} />
-            <div className="flex gap-2">
-              <Button primary type="submit" disabled={redeem.busy}>
-                友達になる
-              </Button>
-              <Button onClick={() => setCode(null)}>やめる</Button>
-            </div>
-          </Card>
-        </form>
-      )}
-    </section>
   )
 }

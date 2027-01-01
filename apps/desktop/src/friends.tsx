@@ -1,0 +1,303 @@
+// How one makes friends, and where the mascot goes to see them. The first day and the home show the same pages; each has its own way
+// to put the mascots on them, and its own things to press below.
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { host, useAction } from './host.ts'
+import { Big, Heading, Middle, Text } from './setup/pieces.tsx'
+import { Button, Problem, Row, Rows, Toggle } from './ui.tsx'
+
+/** Where the feet of the own mascot are on these pages, and how wide the square is that it is drawn in. */
+type Place = [x: number, y: number, side: number]
+export const ADDS: Place = [350, 268, 250]
+export const TELLS: Place = [450, 190, 190]
+export const CODES: Place = [365, 222, 210]
+export const HOUSES: Place = [450, 178, 170]
+/** Where a friend comes out of the house. */
+export const DOOR: Place = [545, 222, 190]
+
+/** The house of a friend, which the mascot would like to see. */
+function FriendsHouse({ center, bottom, width }: { center: number; bottom: number; width: number }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 120 110"
+      className="setup-up pointer-events-none absolute"
+      style={{ left: center - width / 2, top: bottom - width * 0.92, width, height: width * 0.92 }}
+    >
+      <path fill="#ff9e86" d="M60 6 6 52h12v52h84V52h12z" />
+      <path className="fill-paper" d="M46 104V70a14 14 0 0 1 28 0v34z" />
+    </svg>
+  )
+}
+
+export const AddFriend = ({ invite, enter }: { invite: () => void; enter: () => void }) => (
+  <>
+    <FriendsHouse center={555} bottom={268} width={150} />
+    <Middle top={304}>
+      <Heading size={38}>友達を追加する</Heading>
+      <Text size={18}>anoneは友達のおうちに遊びに行くことができます。</Text>
+      <div className="mt-7 flex gap-3">
+        <Big onClick={invite}>友達を招待する</Big>
+        <Big soft onClick={enter}>
+          招待コードを入力
+        </Big>
+      </div>
+    </Middle>
+  </>
+)
+
+/** What everyone reads once before the first friend. */
+export const TellsFriends = () => (
+  <Middle top={212}>
+    <Heading size={34}>日記のことを、友達に話します</Heading>
+    <Text size={16}>
+      見たことや話したことを日記につけて、友達とその子に話します。
+      <br />
+      話してほしくない文は、日記で押して「友達に話さない」を選べます。
+    </Text>
+    <div className="setup-page mt-5.5 w-118 rounded-2xl px-7.5 py-3 text-left text-[17px] leading-[2.1] font-medium">
+      <p>
+        <span className="setup-line">ギターの動画を、ずっと見ていた。</span>
+      </p>
+      <p className="flex justify-between">
+        <span className="setup-line">
+          <span className="setup-mark">きょうは、ちょっと疲れたらしい。</span>
+        </span>
+        <span className="setup-kept text-sm leading-[2.5] font-semibold text-sub">友達に話さない</span>
+      </p>
+      <p>
+        <span className="setup-line">夜は、映画の話をした。</span>
+      </p>
+    </div>
+  </Middle>
+)
+
+type Invite = Awaited<ReturnType<typeof host.createInvite>>
+
+/** The code for a friend. It is the same one for as long as it can be used. */
+export function useInvite() {
+  const [invite, setInvite] = useState<Invite | null>(null)
+  const { busy, error, run } = useAction()
+  const given = invite && Date.now() < invite.expiresAt ? invite : null
+  const makes = useRef(false)
+  const make = async () => {
+    if (given || makes.current) return
+    makes.current = true
+    await run(async () => setInvite(await host.createInvite()))
+    makes.current = false
+  }
+  return { invite: given, busy, error, make, renew: () => setInvite(null) }
+}
+
+/** `hides`: whether friends do not learn the address of this PC. */
+export function InviteCode({ invites: { invite, error, make }, hides, copied }: { invites: ReturnType<typeof useInvite>; hides: boolean; copied: () => void }) {
+  useEffect(() => void make(), [])
+  const [isCopied, setCopied] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const copy = async () => {
+    // Not every web view lets a page write there by itself.
+    await navigator.clipboard.writeText(invite!.code).catch(() => {
+      field.current!.select()
+      if (!document.execCommand('copy')) throw new Error('it stays selected, to be copied by hand')
+    })
+    setCopied(true)
+    copied()
+  }
+  return (
+    <>
+      <FriendsHouse center={545} bottom={222} width={118} />
+      <Middle top={246}>
+        <Heading size={36}>友達を招待する</Heading>
+        <Text size={16}>このコードを友達に送ってください。1人だけ、24時間使えます。</Text>
+        <div className="mt-5 flex items-center gap-2.5">
+          <input
+            ref={field}
+            readOnly
+            aria-label="招待コード"
+            value={invite?.code ?? 'コードを作っています…'}
+            onFocus={(e) => e.target.select()}
+            className="h-13.5 w-105 rounded-[18px] bg-field px-5 text-[17px] font-medium text-ellipsis select-text"
+          />
+          <Big className="min-w-37.5" disabled={!invite} onClick={() => void copy().catch(() => {})}>
+            <span aria-live="polite">{isCopied ? 'コピーしました' : 'コピー'}</span>
+          </Big>
+        </div>
+        <Address hides={hides} />
+        <div className="mt-3">
+          <Problem text={error} />
+        </div>
+      </Middle>
+    </>
+  )
+}
+
+/** `befriended`: the code was right, and there is a new friend. */
+export function EnterCode({ hides, redeem, befriended }: { hides: boolean; redeem: (code: string) => Promise<void>; befriended: () => void }) {
+  const [code, setCode] = useState('')
+  const [isDone, setDone] = useState(false)
+  const { busy, error, run } = useAction()
+  return (
+    <>
+      <FriendsHouse center={545} bottom={222} width={118} />
+      <Middle top={246}>
+        <Heading size={36}>招待コードを入力</Heading>
+        <Text size={16}>友達から届いたコードを入れてください。</Text>
+        <form
+          className="mt-4.5 flex gap-2.5"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!(await run(() => redeem(code.trim())))) return
+            setDone(true)
+            befriended()
+          }}
+        >
+          <input
+            autoFocus
+            required
+            aria-label="招待コード"
+            placeholder="友達から届いたコード"
+            maxLength={200}
+            autoComplete="off"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className="h-13.5 w-105 rounded-[18px] bg-field px-5 text-[17px] font-medium select-text placeholder:text-sub"
+          />
+          <Big type="submit" className="min-w-37.5" disabled={busy || isDone || !code.trim()}>
+            友達になる
+          </Big>
+        </form>
+        <Address hides={hides} />
+        <div className="mt-3">
+          <Problem text={error} />
+        </div>
+      </Middle>
+    </>
+  )
+}
+
+/** What one should know before the first friend comes. */
+const Address = ({ hides }: { hides: boolean }) => (
+  <div className="mt-4 w-145 text-left">
+    <Rows>
+      <Choice label="友達にIPアドレスを見せない" hint="オンにすると、サーバーを通してつながります。" on={hides} change={host.setRelayOnly} />
+    </Rows>
+    <p className="mt-2 text-center text-[13px] text-sub">友達の子は、突然遊びに来ます。</p>
+  </div>
+)
+
+function Choice({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
+  const { busy, error, run } = useAction()
+  return (
+    <div className="space-y-3">
+      <Row title={label} hint={hint}>
+        <Toggle on={on} aria-label={label} disabled={busy} onClick={() => run(() => change(!on))} />
+      </Row>
+      <Problem text={error} />
+    </div>
+  )
+}
+
+/** A friend's home, as the list shows it. */
+export interface FriendsHome {
+  id: string
+  person: string
+  mascot: string
+  /** What goes on there, as far as one is to know. */
+  now: string
+}
+
+interface HousesProps {
+  homes: FriendsHome[]
+  /** The mascot goes when it feels like it, and nobody sends it. None: that is not for this PC to say. */
+  byItself: boolean | null
+  /** Or else what it does there already. */
+  canGo: (id: string) => boolean | string
+  go: (id: string) => Promise<void>
+  open?: (id: string) => void
+  scroller: RefObject<HTMLDivElement | null>
+  more?: React.ReactNode
+}
+
+export function Houses({ homes, byItself, canGo, go, open, scroller, more }: HousesProps) {
+  const { busy, error, code, run } = useAction()
+  return (
+    <>
+      <Middle top={194}>
+        <Heading size={36}>{byItself === false ? 'どこへ遊びに行く？' : '友達のおうち'}</Heading>
+        <div className="mt-4 w-150 text-left">
+          {byItself !== null && (
+            <Rows>
+              <Choice label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
+            </Rows>
+          )}
+        </div>
+        <div ref={scroller} className="mt-3 max-h-54 w-150 overflow-y-auto rounded-[20px] text-left">
+          <Rows>
+            {homes.map(({ id, person, mascot, now }) => {
+              const goes = canGo(id)
+              return (
+                <div key={id} className="flex items-center gap-4 py-2!">
+                  <span data-face={id} className="size-13 shrink-0" />
+                  <div className="min-w-0 grow">
+                    <p className="truncate text-[17px] font-semibold">
+                      {open ? (
+                        <button type="button" className="hover:underline" title={`${mascot}を見る`} onClick={() => open(id)}>
+                          {person}のおうち
+                        </button>
+                      ) : (
+                        `${person}のおうち`
+                      )}
+                    </p>
+                    <p className="truncate text-sm text-sub">{now}</p>
+                  </div>
+                  {byItself === false && (
+                    <Button primary disabled={busy || goes !== true} onClick={() => run(() => go(id))}>
+                      {typeof goes === 'string' ? goes : '遊びに行く'}
+                    </Button>
+                  )}
+                </div>
+              )
+            })}
+          </Rows>
+        </div>
+        <p className="mt-3 text-sub">{byItself === null ? '' : byItself ? 'オフにすると、行き先はあなたが決めます。' : '行き先は、あなたが決めます。'}</p>
+        <div className="mt-2">
+          {/* Why, it is not told either. */}
+          <Problem text={code === 'UNAVAILABLE' ? 'いまは遊びに行けません。あとでもう一度どうぞ' : error} />
+        </div>
+        {more}
+      </Middle>
+    </>
+  )
+}
+
+interface FacePlace {
+  id: string
+  at: Place
+}
+
+/** Where the faces in a list are to be drawn. The page only leaves room for them. Those that are scrolled away are not among them. */
+export function useFaces(scroller: RefObject<HTMLDivElement | null>, key: unknown): FacePlace[] {
+  const [faces, setFaces] = useState<FacePlace[]>([])
+  const look = useCallback(() => {
+    const list = scroller.current
+    const area = list?.getBoundingClientRect()
+    const next = [...(list?.querySelectorAll<HTMLElement>('[data-face]') ?? [])].flatMap((element): FacePlace[] => {
+      const { left, top, width, height } = element.getBoundingClientRect()
+      const isSeen = area && top > area.top - 4 && top + height < area.bottom + 4
+      return isSeen ? [{ id: element.dataset.face!, at: [left + width / 2, top + height - 2, 74] }] : []
+    })
+    setFaces((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next))
+  }, [scroller])
+  useEffect(() => {
+    look()
+    const list = scroller.current
+    // It comes up into its place at first.
+    const timers = [200, 700].map((ms) => setTimeout(look, ms))
+    list?.addEventListener('scroll', look)
+    return () => {
+      timers.forEach(clearTimeout)
+      list?.removeEventListener('scroll', look)
+    }
+  }, [look, scroller, key])
+  return faces
+}

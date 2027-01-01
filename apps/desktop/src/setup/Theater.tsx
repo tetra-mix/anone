@@ -55,7 +55,7 @@ export function Theater({ director, still }: { director: Leads; still: boolean }
       before = now
       context.clearRect(0, 0, context.canvas.width, context.canvas.height)
       if (picture) put(context, picture)
-      moveDesk(desk.current!, frame.play)
+      moveDesk(desk.current!, frame.film, now / 1000)
       drawShadows(shadows.current!, frame)
       drawBubbles(bubbles.current!, frame)
       const own = frame.acts.find((act) => act.who === 'own')

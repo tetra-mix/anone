@@ -23,6 +23,8 @@ struct Pc {
     lines: Arc<Mutex<Vec<(Uuid, String)>>>,
     /// How many windows there are to look at, and how often it has set out to one.
     windows: Arc<Mutex<(u32, u32)>>,
+    /// It only goes where its person sends it.
+    waits: bool,
 }
 
 impl Stage for Pc {
@@ -53,6 +55,10 @@ impl Home for Pc {
         true
     }
 
+    fn goes_by_itself(&self) -> bool {
+        !self.waits
+    }
+
     fn hour(&self) -> u8 {
         14
     }
@@ -72,6 +78,7 @@ impl Pc {
             scene: Arc::default(),
             lines: Arc::default(),
             windows: Arc::default(),
+            waits: false,
         }
     }
 
@@ -133,7 +140,9 @@ async fn friends() -> (Account, Account) {
     let join = async |name: &str, mascot_name: &str, code: String| {
         let Account { token, mascot_id, .. } = Account::new(Uuid::new_v4());
         let (name, mascot_name) = (name.into(), mascot_name.into());
-        Api::join(&server, &NewAccount { token, mascot_id, name, mascot_name, look: None, code }).await.unwrap()
+        Api::join(&server, &NewAccount { token, mascot_id, name, mascot_name, look: None, code: Some(code) })
+            .await
+            .unwrap()
     };
     let aki = join("アキ", "ミモ", code).await;
     let invite = Api::new(&server, &aki.token).create_invite().await.unwrap();
@@ -165,6 +174,15 @@ async fn it_goes_to_tell_a_friend_what_it_has_seen() {
         let secret = event(hour / 2, Kind::Seen, Source::Owner, Who::Owner, SECRET, &["手紙", "緑"]);
         store.remember(&secret, SECRET, Some("これはないしょね")).unwrap();
         store.pass(HOLD_MS).unwrap();
+    }
+    {
+        // It has met someone, and has bought something for the next one who comes.
+        let mut store = there.store.lock().unwrap();
+        let met = event(3 * day, Kind::Talked, Source::Did, Who::Mascot(Uuid::from_u128(8)), "ルルと話した", &["ルル"]);
+        store.remember(&met, &met.fact, None).unwrap();
+        store.earns(20, met.at).unwrap();
+        assert!(store.browses(met.at).unwrap());
+        store.unpacks(met.at + day.as_millis() as i64).unwrap();
     }
     let (_ren_engine, _ren_head) = there.start(&ren, day);
     there.until("at home", Pc::is_home).await;
@@ -204,6 +222,31 @@ async fn it_goes_to_tell_a_friend_what_it_has_seen() {
         let others = store.atoms(anone_mind::Listener::Friend(Uuid::from_u128(9)), &[entry.id]).unwrap();
         assert!(others.is_empty(), "it passes on what it has heard");
     }
+}
+
+/// It has the same reason to go, and waits until it is sent.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a server, see scripts/e2e.mjs"]
+async fn it_stays_until_its_person_sends_it() {
+    let (aki, ren) = friends().await;
+    let (here, there) = (Pc { waits: true, ..Pc::new() }, Pc::new());
+    let painted = event(Duration::from_secs(3600), Kind::Seen, Source::Seen, Who::Owner, "海の絵を見た", &["絵", "海"]);
+    {
+        let mut store = here.store.lock().unwrap();
+        store.remember(&painted, &painted.fact, None).unwrap();
+        store.pass(HOLD_MS).unwrap();
+    }
+    let (_ren_engine, _ren_head) = there.start(&ren, Duration::from_secs(24 * 3600));
+    there.until("at home", Pc::is_home).await;
+    let (_aki_engine, head) = here.start(&aki, Duration::from_millis(500));
+    here.until("at home", Pc::is_home).await;
+    sleep(Duration::from_secs(5)).await;
+    assert!(here.is_home(), "nobody has sent it");
+    assert!(head.go(Uuid::new_v4()).await.unwrap().is_err(), "that is nobody it knows");
+
+    assert!(head.go(ren.user_id).await.unwrap().is_ok());
+    here.until("out", |pc| pc.facts().iter().any(|fact| fact == "ポポの家に遊びに行った")).await;
+    here.until("home again", Pc::is_home).await;
 }
 
 /// It looks at one window at a time. What a guest or so has interrupted is the same goal when it gets to it again.

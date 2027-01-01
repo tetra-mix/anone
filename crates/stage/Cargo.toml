@@ -9,8 +9,6 @@ publish.workspace = true
 ambit = { path = "../ambit", optional = true }
 anone-behavior = { path = "../anone-behavior" }
 anone-core = { path = "../anone-core" }
-# The version that Tauri uses. What is chosen in a menu made here arrives in the menu events of Tauri.
-muda = { version = "0.22", default-features = false, features = ["gtk3"] }
 resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 
 serde.workspace = true

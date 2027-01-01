@@ -2,7 +2,6 @@
 //! kind, so it has one of its own right behind, which all clicks go through.
 
 use crate::{Event, Frame, SIZE, input::Input, overlay::Overlay};
-use muda::{ContextMenu, Menu};
 use std::{cell::Cell, rc::Rc, sync::Once, time::Instant};
 use windows::{
     Win32::{
@@ -199,11 +198,6 @@ impl Window {
     /// The system knows from the picture which clicks to let through.
     pub fn follow_pointer(&self) -> bool {
         false
-    }
-
-    pub fn show_menu(&self, menu: &Menu) {
-        // SAFETY: the window is ours, and `self` keeps it.
-        unsafe { menu.show_context_menu_for_hwnd(self.0.overlay.0 as isize, None) };
     }
 }
 

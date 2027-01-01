@@ -27,7 +27,8 @@ pub enum Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Click(Target),
-    Menu,
+    /// The person asks what there is to do with it.
+    Menu(Target),
     /// Something about the window is different, so call `Stage::tick` soon.
     Changed,
 }
@@ -236,8 +237,8 @@ impl Input {
     }
 
     pub fn menu(&self, x: f64, y: f64) {
-        if self.target(x, y).is_some() {
-            self.tell(Event::Menu);
+        if let Some(target) = self.target(x, y) {
+            self.tell(Event::Menu(target));
         }
     }
 }
@@ -271,7 +272,7 @@ mod tests {
         input.menu(5.0, 5.0);
         assert_eq!(told.take(), []);
         input.menu(20.0, 20.0);
-        assert_eq!(told.take(), [Event::Menu]);
+        assert_eq!(told.take(), [Event::Menu(mascot)]);
     }
 
     const MASCOT: Uuid = Uuid::from_u128(1);

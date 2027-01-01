@@ -6,7 +6,7 @@ use crate::{
 };
 use anone_core::{
     Engine, Error as Refused, Meeting, Says,
-    types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, State, Turn, TurnStatus},
+    types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, Pastime, State, Turn, TurnStatus},
 };
 use anone_mind::{
     Draft, End, Error, Event, EventId, Feeling, Goal, GoalKind, Kind, Meaning, Peer, Refusal, Released, Situation,
@@ -23,7 +23,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, oneshot},
     task::{AbortHandle, spawn_blocking},
     time::{MissedTickBehavior, interval, sleep},
 };
@@ -74,6 +74,10 @@ pub trait Home: Send + Sync + 'static {
     /// The name of the model that can tell what a text means, and the model. See [`anone_mind::meaning`].
     fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
         None
+    }
+    /// Whether it visits friends when it feels like it. Otherwise it only goes where its person sends it.
+    fn goes_by_itself(&self) -> bool {
+        true
     }
     /// Whether there is a window that it may look at, and could get curious about.
     fn can_observe(&self) -> bool {
@@ -134,6 +138,7 @@ enum Input {
     Ran(ErrandDone),
     Busy(bool),
     Observed(Looked),
+    Go(Uuid, oneshot::Sender<Result<(), Refused>>),
     Spoke,
     Hushed,
 }
@@ -189,6 +194,13 @@ impl Head {
     /// It is over with the window that it had set out to.
     pub fn observed(&self, looked: Looked) {
         let _ = self.input.send(Input::Observed(looked));
+    }
+
+    /// Its person sends it to that friend, whatever it is doing. An error says why it stays.
+    pub fn go(&self, friend: Uuid) -> oneshot::Receiver<Result<(), Refused>> {
+        let (tell, told) = oneshot::channel();
+        let _ = self.input.send(Input::Go(friend, tell));
+        told
     }
 
     /// Its person has just got something to read from it that did not come from here.
@@ -499,8 +511,11 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                     });
                 }
                 Some(Input::Deed(mascot, deed)) => {
-                    if deed == Deed::Stroke && all.state().is_some_and(|state| state.me.mascot_id == mascot) {
-                        all.chats(|chat, store, now| chat.stroked(store, now));
+                    if all.state().is_some_and(|state| state.me.mascot_id == mascot) {
+                        if deed == Deed::Stroke {
+                            all.chats(|chat, store, now| chat.stroked(store, now));
+                        }
+                        lives(&all, deed);
                     }
                     visits.lived(&all, mascot, deed).await;
                 }
@@ -508,6 +523,14 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                 Some(Input::Hushed) => drop(all.chats(|chat, store, now| chat.hushed(store, now))),
                 Some(Input::Feels(mood)) => wants.mood = Some(mood),
                 Some(Input::Busy(busy)) => wants.is_busy = busy,
+                Some(Input::Go(friend, tell)) => {
+                    let went = all.engine.set_out(friend).await.map(drop);
+                    if went.is_ok() && let Some(doing) = wants.doing.take() {
+                        end(&all, &mut wants, doing, End::Cancelled);
+                        all.home.errand(None);
+                    }
+                    let _ = tell.send(went);
+                }
                 Some(Input::Observed(looked)) => {
                     if let Some(doing) = wants.doing.take_if(|doing| doing.kind == GoalKind::Observe) {
                         match looked {
@@ -594,6 +617,18 @@ fn greet_friends<H: Home>(all: &All<H>, state: &State, now: i64) {
     }
 }
 
+/// It earns something with what it does, and when it is at its computer it is in the shop. See things.rs of anone-mind. What its person
+/// does with it earns nothing.
+fn lives<H: Home>(all: &All<H>, deed: Deed) {
+    let now = unix_now();
+    match deed {
+        Deed::Fun(Pastime::Computer) => drop(all.home.memory(|store| store.browses(now))),
+        Deed::Fun(Pastime::Watch) => {}
+        Deed::Fun(_) | Deed::Chat => drop(all.home.memory(|store| store.earns(1, now))),
+        _ => {}
+    }
+}
+
 fn end<H: Home>(all: &All<H>, wants: &mut Wants, doing: Doing, how: End) {
     let now = unix_now();
     all.home.memory(|store| store.end_goal(doing.goal, how, now));
@@ -624,7 +659,7 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
     if wants.doing.is_some() || is_out {
         return;
     }
-    if all.home.memory(|store| store.takes_to(now)) == Some(true) {
+    if all.home.memory(|store| store.unpacks(now)).flatten().is_some() {
         all.home.changed();
     }
     let Some(memories) = all.home.memory(|store| store.entries()) else { return };
@@ -671,11 +706,17 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
     }) else {
         return;
     };
-    if let Some((id, goal)) = resume(&waiting, &candidates(&situation, &memories)) {
+    let goes = all.home.goes_by_itself();
+    let wishes = |situation: &Situation| {
+        let mut wishes = candidates(situation, &memories);
+        wishes.retain(|wish| goes || wish.kind != GoalKind::Visit);
+        wishes
+    };
+    if let Some((id, goal)) = resume(&waiting, &wishes(&situation)) {
         return set_out(all, wants, &state, *id, goal).await;
     }
     let situation = Situation { open: waiting.into_iter().map(|(_, goal)| goal).collect(), ..situation };
-    let options = candidates(&situation, &memories);
+    let options = wishes(&situation);
     let Some(wish) = choose(&options) else { return };
     if matches!(wish.kind, GoalKind::Rest | GoalKind::Idle) {
         // It makes up its mind about things while nothing else goes on.

@@ -23,7 +23,7 @@ use crate::{
     trip::{Ground, Roams, Trip},
 };
 use anone_behavior::{
-    Act, Activity, Around, Dice, Feeling, Game, Heard, MISSED, Mind, Room, Temper, Thing, Topic, Touch,
+    Act, Activity, Around, Dice, Feeling, Game, Heard, MISSED, Mind, Room, Temper, Thing, Topic, Touch, Without,
 };
 use anone_core::{
     Entrance, Place, Scene,
@@ -186,7 +186,7 @@ pub struct Director {
     typed: Option<Instant>,
     /// The person is at work.
     hushed: bool,
-    lens_tells: bool,
+    without: Without,
     /// They go back as soon as they can.
     goes_home: bool,
     /// When the person last moved the window, until the mascots have looked round.
@@ -488,9 +488,9 @@ impl Director {
         }
     }
 
-    /// Whether the lens is for windows that it looks at, and no toy.
-    pub fn set_lens_tells(&mut self, tells: bool) {
-        self.lens_tells = tells;
+    /// What there is not to play with here.
+    pub fn set_without(&mut self, without: Without) {
+        self.without = without;
     }
 
     /// The person is about to say something to everyone.
@@ -760,7 +760,7 @@ impl Director {
             is_away: self.ground.is_some_and(|ground| (ground.x - ground.home).abs() >= 1.0),
             is_still: self.still,
             is_hushed: self.hushed,
-            lens_tells: self.lens_tells,
+            without: self.without,
         };
         let was_cross = self.room.is_cross();
         for act in self.room.advance(now, around) {

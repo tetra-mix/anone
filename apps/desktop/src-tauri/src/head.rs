@@ -3,14 +3,15 @@
 
 use anone_core::{Engine, Says, types::Errand};
 use anone_head::{Asked, Chattiness, Head, Home, Pace, Person};
-use anone_mind::{Error, Store, model::Model};
+use anone_mind::{BOOK, Error, MAGNIFIER, Store, model::Model};
+use anone_stage::Without;
 use anone_voice::Manner;
 use chrono::Timelike;
 use std::sync::Arc;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use crate::{chatter, chatter::Quiet, diary, log, manner, stage, watch, words};
+use crate::{chatter, chatter::Quiet, diary, log, manner, outings, stage, watch, words};
 
 struct Here(AppHandle);
 
@@ -39,6 +40,7 @@ impl Home for Here {
     }
 
     fn changed(&self) {
+        unpack(&self.0);
         diary::changed(&self.0);
     }
 
@@ -63,6 +65,10 @@ impl Home for Here {
         words::meanings(&self.0)
     }
 
+    fn goes_by_itself(&self) -> bool {
+        outings::by_itself(&self.0)
+    }
+
     fn can_observe(&self) -> bool {
         watch::is_curious(&self.0)
     }
@@ -83,8 +89,15 @@ fn pace() -> Pace {
     Pace { thinks: pace.thinks / haste(), pauses: pace.pauses / haste(), haste: haste(), ..pace }
 }
 
+/// What it has come by to play with is there from now on.
+fn unpack(app: &AppHandle) {
+    let Ok(Some(has)) = diary::with(app, |store| store.things()) else { return };
+    stage::set_without(app, Without { book: !has.contains_key(BOOK), magnifier: !has.contains_key(MAGNIFIER) });
+}
+
 /// Call it within the runtime.
 pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Head {
     stage::set_errand(app, None);
+    unpack(app);
     Head::start(engine, Here(app.clone()), words::voice(app), pace())
 }
