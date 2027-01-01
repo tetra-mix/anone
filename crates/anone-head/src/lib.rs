@@ -7,4 +7,5 @@ mod tastes;
 mod visit;
 
 pub use head::{Head, Home, Looked, Pace, Voice};
+pub use talk::{feeling_of, for_owner};
 pub use tastes::things_in;

@@ -12,3 +12,11 @@ anone-peer = { path = "../anone-peer" }
 anone-voice = { path = "../anone-voice" }
 tokio.workspace = true
 uuid.workspace = true
+serde_json.workspace = true
+
+[features]
+llama = ["anone-voice/llama"]
+
+[[example]]
+name = "talks"
+required-features = ["llama"]
