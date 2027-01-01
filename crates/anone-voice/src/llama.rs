@@ -1,6 +1,6 @@
 //! llama.cpp, on the processor only: the graphics card is there for drawing.
 
-use crate::{serve::Engine, wire::Ask};
+use crate::{pieces::Pieces, serve::Engine, wire::Ask};
 use anone_mind::model::ModelError;
 use llama_cpp_2::{
     context::{LlamaContext, params::LlamaContextParams},
@@ -24,6 +24,10 @@ const ANSWER: i32 = 1;
 const STEMS: i32 = 2;
 const MOST_STEMS: usize = 4;
 
+/// And from here on what it compares.
+const WEIGHED: i32 = STEMS + MOST_STEMS as i32;
+const MOST_WEIGHED: usize = 8;
+
 struct Stem {
     tokens: Vec<LlamaToken>,
     sequence: i32,
@@ -35,9 +39,22 @@ pub struct Llama {
     /// It is never given back: the process ends before.
     model: &'static LlamaModel,
     context: LlamaContext<'static>,
+    /// For a model that was taught with other pieces than llama.cpp cuts.
+    pieces: Option<Pieces>,
     asked: Vec<LlamaToken>,
     /// The one that was used last is at the end.
     stems: Vec<Stem>,
+}
+
+/// Sarashina has the same kind of pieces as Ruri, and llama.cpp takes them for those of another kind: "こんにちは", which is one piece,
+/// gets to it as three that it has never seen together. The file does not tell, so it goes by the name.
+fn pieces(model: &LlamaModel) -> Option<Pieces> {
+    if !model.meta_val_str("general.name").ok()?.to_lowercase().starts_with("sarashina") {
+        return None;
+    }
+    let vocab = model.vocab();
+    let all = vocab.tokens().filter(|id| !vocab.is_control(*id));
+    Some(Pieces::new(all.filter_map(|id| Some((id.0, vocab.text(id)?.to_str().ok()?, vocab.score(id))))))
 }
 
 impl Llama {
@@ -54,14 +71,15 @@ impl Llama {
             .with_n_ctx(NonZeroU32::new(CONTEXT))
             .with_n_batch(BATCH as u32)
             .with_n_ubatch(BATCH as u32)
-            .with_n_seq_max(STEMS as u32 + MOST_STEMS as u32)
+            .with_n_seq_max(WEIGHED as u32 + MOST_WEIGHED as u32)
             .with_kv_unified(true)
             .with_offload_kqv(false)
             .with_op_offload(false)
             .with_n_threads(threads)
             .with_n_threads_batch(threads);
         let context = model.new_context(backend, params).ok()?;
-        Some(Self { model, context, asked: vec![], stems: vec![] })
+        let pieces = pieces(model);
+        Some(Self { model, context, pieces, asked: vec![], stems: vec![] })
     }
 
     fn forget(&mut self) {
@@ -155,13 +173,79 @@ impl Llama {
         Ok(token)
     }
 
+    /// What looks like a mark of the model in there is only text.
+    fn cut(&self, text: &str, is_first: bool) -> Vec<LlamaToken> {
+        let vocab = self.model.vocab();
+        match &self.pieces {
+            Some(pieces) => {
+                let begins = is_first.then(|| vocab.bos());
+                begins.into_iter().chain(pieces.cut(text).into_iter().map(LlamaToken)).collect()
+            }
+            None => vocab.tokenize(text.as_bytes(), is_first, false),
+        }
+    }
+
+    /// The prompt, and how much of it are the examples, which end with the last empty line.
+    fn cut_prompt(&self, prompt: &str) -> (Vec<LlamaToken>, usize) {
+        let (stem, rest) = prompt.split_at(prompt.rfind("\n\n").map_or(0, |at| at + 2));
+        let mut tokens = if stem.is_empty() { vec![] } else { self.cut(stem, true) };
+        let stem = tokens.len();
+        tokens.extend(self.cut(rest, stem == 0));
+        (tokens, stem)
+    }
+
+    fn weigh(&mut self, ask: &Ask, go_on: GoOn) -> Result<String, ModelError> {
+        let (mut tokens, stem) = self.cut_prompt(&ask.prompt);
+        let last = tokens.pop().ok_or(ModelError::Failed)?;
+        let texts: Vec<Vec<LlamaToken>> =
+            ask.weighs.iter().map(|text| self.cut(&format!(" {text}\n"), false)).collect();
+        let longest = texts.iter().map(Vec::len).max().unwrap_or_default();
+        if tokens.len() < stem || longest >= BATCH || tokens.len() + 1 + longest > CONTEXT as usize {
+            return Err(ModelError::Failed);
+        }
+        self.prepare(&tokens, stem, 1 + longest, go_on)?;
+        let mut weights = Vec::with_capacity(texts.len());
+        // As many together as it reads at once, each in a sequence of its own. One by one takes several times as long.
+        let mut rest = &texts[..];
+        while !rest.is_empty() {
+            go_on()?;
+            let mut size = 0;
+            let fits = |text: &&Vec<LlamaToken>| {
+                size += text.len();
+                size <= BATCH
+            };
+            let (part, others) = rest.split_at(rest.iter().take(MOST_WEIGHED).take_while(fits).count());
+            let mut batch = LlamaBatch::new(BATCH, 1);
+            for (sequence, text) in (WEIGHED..).zip(part) {
+                self.copy(ASKED, sequence)?;
+                for (i, token) in [last].iter().chain(text).take(text.len()).enumerate() {
+                    batch.add(*token, (tokens.len() + i) as i32, &[sequence], true).map_err(|_| ModelError::Failed)?;
+                }
+            }
+            self.context.decode(&mut batch).map_err(|_| ModelError::Failed)?;
+            let mut at = 0;
+            for (sequence, text) in (WEIGHED..).zip(part) {
+                let sum: f32 = text.iter().zip(at..).map(|(token, at)| self.chance(at, *token)).sum();
+                weights.push(sum / text.len() as f32);
+                at += text.len() as i32;
+                self.drop_all(sequence)?;
+            }
+            rest = others;
+        }
+        serde_json::to_string(&weights).map_err(|_| ModelError::Failed)
+    }
+
+    /// The log probability of `token` after the one at `i` of what was read last.
+    fn chance(&self, i: i32, token: LlamaToken) -> f32 {
+        let all = self.context.get_logits_ith(i);
+        let most = all.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let sum: f32 = all.iter().map(|one| (one - most).exp()).sum();
+        all[token.0 as usize] - most - sum.ln()
+    }
+
     fn write(&mut self, ask: &Ask, go_on: GoOn) -> Result<String, ModelError> {
         let vocab = self.model.vocab();
-        // The examples end with the last empty line. What looks like a mark of the model in there is only text.
-        let (stem, rest) = ask.prompt.split_at(ask.prompt.rfind("\n\n").map_or(0, |at| at + 2));
-        let mut tokens = if stem.is_empty() { vec![] } else { vocab.tokenize(stem.as_bytes(), true, false) };
-        let stem = tokens.len();
-        tokens.extend(vocab.tokenize(rest.as_bytes(), stem == 0, false));
+        let (mut tokens, stem) = self.cut_prompt(&ask.prompt);
         let last = tokens.pop().ok_or(ModelError::Failed)?;
         if tokens.len() < stem || tokens.len() + 1 + ask.tokens > CONTEXT as usize {
             return Err(ModelError::Failed);
@@ -207,7 +291,7 @@ impl Llama {
 
 impl Engine for Llama {
     fn complete(&mut self, ask: &Ask, go_on: GoOn) -> Result<String, ModelError> {
-        let text = self.write(ask, go_on);
+        let text = if ask.weighs.is_empty() { self.write(ask, go_on) } else { self.weigh(ask, go_on) };
         if text == Err(ModelError::Failed) {
             self.forget();
         }

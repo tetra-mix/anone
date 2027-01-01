@@ -169,8 +169,40 @@ impl Model for Line {
             grammar: limits.grammar.clone(),
             seed: limits.seed,
             temperature: limits.temperature,
+            weighs: vec![],
         };
-        let until = Instant::now() + limits.within;
+        self.ask(ask, limits.within, stop)
+    }
+
+    fn weigh(
+        &mut self,
+        prompt: &Prompt,
+        texts: &[&str],
+        within: Duration,
+        stop: &Stop,
+    ) -> Result<Vec<f32>, ModelError> {
+        if texts.is_empty() {
+            return Ok(vec![]);
+        }
+        let ask = Ask {
+            id: 0,
+            prompt: prompt.text().into(),
+            tokens: 0,
+            within_ms: 0,
+            grammar: None,
+            seed: 0,
+            temperature: 0.0,
+            weighs: texts.iter().map(|text| (*text).into()).collect(),
+        };
+        let said = self.ask(ask, within, stop)?;
+        let weights: Vec<f32> = serde_json::from_str(&said).map_err(|_| ModelError::Failed)?;
+        if weights.len() == texts.len() { Ok(weights) } else { Err(ModelError::Failed) }
+    }
+}
+
+impl Line {
+    fn ask(&self, ask: Ask, within: Duration, stop: &Stop) -> Result<String, ModelError> {
+        let until = Instant::now() + within;
         let (answer, answered) = mpsc::sync_channel(1);
         self.desk.put(Job { rank: self.rank, ask, until, stop: stop.clone(), answer })?;
         loop {

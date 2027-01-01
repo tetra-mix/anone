@@ -83,6 +83,18 @@ pub enum ModelError {
 pub trait Model: Send {
     /// The rest of the line that the prompt leaves open.
     fn complete(&mut self, prompt: &Prompt, limits: &Limits, stop: &Stop) -> Result<String, ModelError>;
+
+    /// How well each of the texts would go on from the prompt: the mean log probability of its tokens, so that a long one is not worse
+    /// for that. One for each and in the same order, or none at all. Only for choosing among texts that have passed all checks.
+    fn weigh(
+        &mut self,
+        _prompt: &Prompt,
+        _texts: &[&str],
+        _within: Duration,
+        _stop: &Stop,
+    ) -> Result<Vec<f32>, ModelError> {
+        Err(ModelError::Missing)
+    }
 }
 
 /// For a PC without one. Everything works with it, in set phrases.

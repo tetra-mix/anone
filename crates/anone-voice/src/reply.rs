@@ -4,7 +4,7 @@
 
 use crate::{
     check::{MOST, is_japanese, is_kanji},
-    samples::replies,
+    samples::{AWAY, BACK, OUT, TO_BED, UP, replies},
     say::{Say, Scene, Ways, asks_how_it_is, clean, say, set_phrase},
     tone::Manner,
 };
@@ -36,15 +36,28 @@ pub struct Grounds<'a> {
     pub before: &'a [Before],
     /// What its friends and their people are called.
     pub names: &'a [String],
+    /// From 0 to 23, where its person is.
+    pub hour: u8,
 }
 
-const TRIES: u32 = 3;
-/// For all tries together. A person who sees it think waits a little longer than another mascot.
-const WITHIN: Duration = Duration::from_secs(10);
+/// It writes several, and says the one that fits best.
+const ENOUGH: usize = 6;
+const TRIES: u32 = 10;
+/// For all of it together, and until when it begins another one. A person sees it think, and rather waits than hears nonsense.
+const WITHIN: Duration = Duration::from_secs(20);
+const WRITES_WITHIN: Duration = Duration::from_secs(7);
+/// When it has written the same so often, it has nothing else to say.
+const REPEATS: u32 = 2;
+/// Only the likeliest are looked at closely, which takes the longest.
+const CLOSELY: usize = 4;
+/// How much it counts against a text that it would go well with anything.
+const FITS_ALL: f32 = 0.4;
+/// And that its person might just as well have said it. Small models lose track of who is who.
+const FITS_THEM: f32 = 0.3;
 /// To start and to read the examples takes several seconds, and more on a slow PC.
 const READS_WITHIN: Duration = Duration::from_secs(30);
-/// More would not fit in with the examples, and small models lose track anyway.
-const MOST_BEFORE: usize = 3;
+/// More would not fit in with the examples.
+pub const MOST_BEFORE: usize = 6;
 
 /// What it says to its own person at home. It does not leave this PC and is nothing to remember, so there is no way to send it.
 pub struct Answer {
@@ -58,7 +71,7 @@ pub struct Answer {
 pub fn listen(manner: Manner, model: &mut dyn Model, stop: &Stop) {
     let limits = Limits { tokens: 1, within: READS_WITHIN, grammar: None, seed: 0, temperature: 0.0 };
     // If that fails, it only takes longer later.
-    let _ = model.complete(&Prompt::new(replies(manner)).open("相手"), &limits, stop);
+    let _ = model.complete(&Prompt::new(&replies(manner)).open("相手"), &limits, stop);
 }
 
 pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop) -> Answer {
@@ -72,7 +85,13 @@ pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop)
     if asks && !is_named && !is_stranger && asks_how_it_is(heard.words) {
         return set(scene.manner.is_well(heard.feeling).into());
     }
-    let known = heard.knows.first().filter(|atom| asks && !(is_stranger && atom.who() == Who::Myself));
+    // What a "why" is about has just been said. Whatever else comes to its mind would be the answer to something else.
+    let goes_on = !is_named && !heard.before.is_empty() && asks_why(heard.words);
+    // "Which one do you want?" in the middle of a talk does not ask for its favorite color.
+    let strays =
+        |atom: &Atom| !heard.before.is_empty() && atom.text().starts_with("好きな") && !heard.words.contains("好き");
+    let comes_to_mind = |atom: &&Atom| asks && !goes_on && !strays(atom) && !(is_stranger && atom.who() == Who::Myself);
+    let known = heard.knows.first().filter(comes_to_mind);
     // What someone else did or likes has to stay as it is.
     let is_strict = is_named || known.is_some_and(|atom| atom.who() != Who::Myself);
     let what = |known| match known {
@@ -88,40 +107,131 @@ pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop)
     }
 
     let before = &heard.before[heard.before.len().saturating_sub(MOST_BEFORE)..];
-    let mut prompt = Prompt::new(replies(scene.manner));
+    let examples = replies(scene.manner);
+    let mut prompt = Prompt::new(&examples);
+    let now = |prompt: Prompt, words| match happens(words, heard.hour) {
+        Some(now) => prompt.field("いま", &now),
+        None => prompt,
+    };
     for one in before {
         if !one.words.is_empty() {
-            prompt = prompt.said("相手", &one.words);
+            prompt = now(prompt, &one.words).said("相手", &one.words);
         }
         prompt = prompt.said("返事", &one.answer);
     }
     if let Some(atom) = known {
         prompt = prompt.said("おぼえていること", atom.text());
     }
-    let prompt = prompt.said("相手", heard.words).open("返事");
+    let asked = now(prompt, heard.words).said("相手", heard.words);
+    let prompt = asked.clone().open("返事");
 
-    let until = Instant::now() + WITHIN;
-    let mut refused = vec![];
+    let since = Instant::now();
+    let (mut fine, mut refused) = (Vec::<String>::new(), vec![]);
+    let mut repeats = 0;
     for i in 0..TRIES {
-        let within = until.saturating_duration_since(Instant::now());
-        if within.is_zero() {
+        if repeats >= REPEATS {
             break;
         }
+        if fine.len() >= ENOUGH || (!fine.is_empty() && since.elapsed() >= WRITES_WITHIN) {
+            break;
+        }
+        let within = WITHIN.saturating_sub(since.elapsed());
         let seed = scene.seed.wrapping_mul(31).wrapping_add(i);
-        let limits = Limits { tokens: MOST, within, grammar: Some(LETTERS.into()), seed, temperature: 0.6 };
+        let limits = Limits { tokens: MOST, within, grammar: Some(LETTERS.into()), seed, temperature: 0.7 };
         let text = match model.complete(&prompt, &limits, stop) {
             Ok(text) => whole(&clean(&text)),
             Err(ModelError::Missing | ModelError::Late | ModelError::Stopped | ModelError::Failed) => break,
         };
-        if is_fine(&text, heard, known, before, scene) {
-            return Answer { text, is_set: false, refused };
+        if fine.contains(&text) || refused.contains(&text) {
+            repeats += u32::from(!fine.is_empty());
+            continue;
         }
-        refused.push(text);
+        if is_fine(&text, heard, known, before, scene) { fine.push(text) } else { refused.push(text) }
+    }
+    if !fine.is_empty() {
+        let any = Prompt::new(&examples).said("相手", "うん").open("返事");
+        let prompts = [&prompt, &any, &asked.open("相手")];
+        let best = best(&fine, prompts, WITHIN.saturating_sub(since.elapsed()), model, stop).unwrap_or(0);
+        return Answer { text: fine.swap_remove(best), is_set: false, refused };
     }
     if let Some(text) = scene.manner.greets_back(heard.words) {
         return Answer { text: text.into(), is_set: true, refused };
     }
     Answer { text: set_phrase(&what(known), scene), is_set: true, refused }
+}
+
+/// Which of the texts goes best with what they talk about: one that the model finds likely there, less so after anything else,
+/// and less so from the other one. None if it cannot tell.
+fn best(
+    texts: &[String],
+    [here, prompts @ ..]: [&Prompt; 3],
+    within: Duration,
+    model: &mut dyn Model,
+    stop: &Stop,
+) -> Option<usize> {
+    if texts.len() < 2 {
+        return Some(0);
+    }
+    let since = Instant::now();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let mut weights: Vec<(usize, f32)> =
+        model.weigh(here, &texts, within, stop).ok()?.into_iter().enumerate().collect();
+    weights.sort_by(|a, b| b.1.total_cmp(&a.1));
+    weights.truncate(CLOSELY);
+    let likeliest: Vec<&str> = weights.iter().map(|(at, _)| texts[*at]).collect();
+    for (prompt, counts) in prompts.into_iter().zip([FITS_ALL, FITS_THEM]) {
+        let all = model.weigh(prompt, &likeliest, within.saturating_sub(since.elapsed()), stop).ok()?;
+        weights.iter_mut().zip(all).for_each(|((_, weight), one)| *weight -= counts * one);
+    }
+    weights.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
+}
+
+/// What is going on when the person says something that is only said then. A small model often takes a greeting for something else. It
+/// still finds the words itself.
+fn happens(words: &str, hour: u8) -> Option<String> {
+    // Whatever is longer is about more than that.
+    const LONGEST: usize = 14;
+    if words.chars().count() > LONGEST {
+        return None;
+    }
+    let has = |all: &[&str]| all.iter().any(|one| words.contains(one));
+    let begins = |all: &[&str]| all.iter().any(|one| words.starts_with(one));
+    let now = if has(&["ただいま", "帰ったよ", "帰ってきた", "かえってきた", "戻ったよ", "もどったよ"])
+    {
+        BACK
+    } else if has(&["いってきま", "行ってきま", "行ってくる", "いってくる", "出かけてくる", "でかけてくる"])
+    {
+        OUT
+    } else if has(&["おはよ", "おっはー"]) {
+        UP
+    } else if has(&["おやすみ", "もう寝る", "寝るね", "もうねる", "ねるね"]) {
+        TO_BED
+    } else if has(&["またね", "じゃあね", "バイバイ", "またあとで"]) {
+        AWAY
+    } else if begins(&[
+        "こんにち",
+        "こんちは",
+        "こんばん",
+        "やあ",
+        "やっほ",
+        "ハロー",
+        "おっす",
+        "ひさしぶり",
+        "久しぶり",
+        "ねえ",
+    ]) && words.chars().count() <= 8
+    {
+        let day = match hour {
+            5..=10 => "朝",
+            11..=16 => "昼",
+            17..=18 => "夕方",
+            _ => "夜",
+        };
+        return Some(format!("{day}。家にいる相手が、声をかけてきた"));
+    } else {
+        return None;
+    };
+    Some(now.into())
 }
 
 /// Only what Japanese is written with. Some of these models fall into English otherwise.
@@ -136,6 +246,12 @@ fn needs_care(words: &str) -> Option<&'static str> {
     }
     has(&["全部いや", "全部嫌", "全部イヤ", "なにもかもいや", "何もかも嫌", "もう限界", "もうむり", "もう無理"])
         .then_some("そっか…。話したくなったら、ここで聞くよ")
+}
+
+fn asks_why(words: &str) -> bool {
+    words.contains("なんで")
+        || words.contains("なぜ")
+        || (words.contains("どうして") && !words.contains("どうしてた") && !words.contains("どうしてる"))
 }
 
 fn asks(words: &str) -> bool {
@@ -189,8 +305,11 @@ const BROKEN: &[&str] = &[
     "がを",
     "のを、",
     "がが",
-    "、が",
-    "。が",
+    "てもが",
+    "はを",
+    "たを",
+    "てだった",
+    "もを",
     "、を",
     "。を",
     "るだよ",
@@ -225,7 +344,14 @@ fn is_fine(text: &str, heard: &Grounds, known: Option<&Atom>, before: &[Before],
         [("ただいま", "おかえり"), ("おはよう", "おは"), ("おやすみ", "おやすみ"), ("いってきます", "いってらっしゃ")];
     let leaves_out = scene.manner.greets_back(heard.words).is_some()
         && greets.iter().any(|(one, back)| heard.words.contains(one) && !text.contains(back));
-    let breaks_off = text.ends_with(['、', 'を', 'が', 'は']) || text.starts_with(['、', 'を', 'が']);
+    // "がんばって" is no "が".
+    let bare = text.replace("がん", "ガン").replace("がっ", "ガッ");
+    let breaks_off = text.ends_with(['、', 'を', 'が', 'は'])
+        || bare
+            .split(['、', '。', '！', '？', '…'])
+            .any(|one| one.starts_with(['を', 'が']) || begins_with_particle(one))
+        || text.starts_with(['、', 'の'])
+        || text.starts_with("とか");
     if !is_said
         || !is_new
         || names
@@ -260,7 +386,15 @@ fn keeps_to(text: &str, atom: &Atom, words: &str) -> bool {
         && katakana.into_iter().all(|one| given.contains(one))
 }
 
+/// "に期待しよう" or "のが難しい" with nothing before it. "にぎやか" and "のんびり" go on in hiragana.
+fn begins_with_particle(text: &str) -> bool {
+    let is_kanji = |one: char| ('\u{4e00}'..='\u{9fff}').contains(&one);
+    text.starts_with("のが") || text.strip_prefix(['に', 'の']).is_some_and(|rest| rest.starts_with(is_kanji))
+}
+
 fn tells_a_story(text: &str) -> bool {
+    // That is how it says that it is glad.
+    let text = text.replace("待ってた", "");
     let end = text.trim_end_matches(['。', '！', '…', '〜']);
     let did =
         ["ったんだ", "ってたんだ", "てたんだ", "食べたよ", "行ったよ", "見たよ", "してたよ", "ってたよ", "遊んだよ"];
@@ -272,7 +406,7 @@ mod tests {
     use super::*;
 
     fn heard<'a>(words: &'a str, before: &'a [Before], names: &'a [String]) -> Grounds<'a> {
-        Grounds { may_find: true, own: "ソラ", words, knows: &[], feeling: Feeling::Curious, before, names }
+        Grounds { may_find: true, own: "ソラ", words, knows: &[], feeling: Feeling::Curious, before, names, hour: 12 }
     }
 
     #[test]
