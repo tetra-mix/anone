@@ -76,9 +76,9 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
   const [room] = useState(() => new Room(still))
   const offers = useHost<Offer[]>('offers', host.offers)
   const inside = useInside()
-  const [asks, setAsks] = useState(false)
+  const [isExplained, setExplained] = useState(true)
   useEffect(() => void host.wardrobe().then(setWardrobe), [])
-  useEffect(() => void host.asksToShare().then(setAsks, () => {}), [])
+  useEffect(() => void host.isSharingExplained().then(setExplained, () => {}), [])
 
   const own = inside.find((one) => one.place === 'own')
   const guest = inside.find((one) => one.place === 'guest')
@@ -205,7 +205,7 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
                       )}
                     </div>
                     {/* There is nobody to tell before. */}
-                    {asks && friends > 0 && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
+                    {!isExplained && friends > 0 && <Tells name={me.mascotName} done={() => setExplained(true)} />}
                     {friends > 0 && <Comings state={state} />}
                   </div>
                 )}
@@ -433,26 +433,18 @@ export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: st
   )
 }
 
-/** Asked once, before anything is told to anyone. */
-export function MayShare({ name, done }: { name: string; done: () => void }) {
+/** Said once, as soon as there is a friend. */
+export function Tells({ name, done }: { name: string; done: () => void }) {
   const { busy, error, run } = useAction()
-  const answer = async (on: boolean) => {
-    if (await run(() => host.setShares(on))) done()
-  }
   return (
     <Card>
-      <p className="text-lg font-bold">「日記のこと、友達に話してもいい？」</p>
+      <p className="text-lg font-bold">日記のことを、友達に話します</p>
       <p className="text-sm text-sub">
-        {name}は、見たことや話したことを日記につけます。「いいよ」にすると、友達と、その子に話します。「ないしょ」と言ったことは話しません。日記でいつでも変えられます。
+        {name}は、日記に書いたことを、10分たってから、友達とその子に話します。話してほしくないことは、日記でマーカーを引いてください。
       </p>
-      <div className="flex gap-2">
-        <Button primary disabled={busy} onClick={() => answer(true)}>
-          いいよ
-        </Button>
-        <Button disabled={busy} onClick={() => answer(false)}>
-          だめ
-        </Button>
-      </div>
+      <Button primary disabled={busy} onClick={async () => (await run(host.hasExplainedSharing)) && done()}>
+        わかった
+      </Button>
       <Problem text={error} />
     </Card>
   )

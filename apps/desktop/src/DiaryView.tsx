@@ -4,8 +4,8 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { type Leaf, type Sheet, pagesOf, spreadsOf } from './book.ts'
 import { type Diary, type DiaryLine, host, messageOf, useAction, useHost } from './host.ts'
+import { Pen, useMarker } from './marker.tsx'
 import { Button, Field, Name, Problem, useEscape } from './ui.tsx'
-import { StopWatching } from './WatchView.tsx'
 
 const close = () => void host.close()
 
@@ -13,7 +13,7 @@ export function DiaryView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const { diary, error } = useDiary()
   useEscape(close)
-  return <DiaryBook diary={diary} error={error} state={snapshot?.state ?? null} stop={<StopWatching />} />
+  return <DiaryBook diary={diary} error={error} state={snapshot?.state ?? null} />
 }
 
 /** What is in the diary, from now on. It is undefined until it has been read, and null when nobody lives here. */
@@ -51,7 +51,6 @@ interface DiaryBookProps {
   state: State | null
   /** Which pages it is open at. Without that it is closed at first, and opens at the latest ones. */
   openAt?: number
-  stop?: React.ReactNode
 }
 
 /** Between two places in the book. `from` is the older one. */
@@ -61,10 +60,12 @@ interface Turning {
   isBack: boolean
 }
 
+const NOTHING: DiaryLine[] = []
+
 /** Where the book is while its cover is still closed. */
 const COVER = -1
 
-export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBookProps) {
+export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps) {
   // Null is the latest place, and stays so when more is written.
   const [at, setAt] = useState<number | null>(openAt ?? COVER)
   const [turning, setTurning] = useState<Turning | null>(null)
@@ -73,6 +74,7 @@ export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBoo
   const last = spreads.length - 1
   const now = Math.min(at ?? last, last)
   const name = state?.me.mascotName ?? null
+  const marker = useMarker(diary?.lines ?? NOTHING, setChosenId)
 
   const turn = (to: number) => {
     if (turning || to < 0 || to > last || to === now) return
@@ -100,10 +102,15 @@ export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBoo
   const chosen = diary?.lines.find((line) => line.id === chosenId)
   const draw = (place: number, side: 0 | 1) => {
     if (place === COVER) return side === 1 ? <Cover name={name} /> : null
-    const choose = (id: number) => setChosenId(id === chosenId ? null : id)
+    const look = (line: DiaryLine): Look => ({
+      isChosen: line.id === chosenId,
+      isMarked: marker.isMarked(line),
+      isPenReady: marker.isHeld && line.share.state !== 'never',
+      press: () => marker.press(line) || setChosenId(line.id === chosenId ? null : line.id),
+    })
     const number = place * 2 + side + 1
     return (
-      <Page key={number} side={side} number={number} page={spreads[place]?.[side]} chosenId={chosenId} choose={choose}>
+      <Page key={number} side={side} number={number} page={spreads[place]?.[side]} look={look} draw={marker.begin}>
         {number === 1 && diary === null && 'まだ誰も住んでいません'}
         {number === 1 && diary?.lines.length === 0 && 'まだ何も書いていません'}
       </Page>
@@ -120,10 +127,10 @@ export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBoo
         setChosenId(null)
       }}
     >
-      {error && <Problem text={error} />}
+      <Problem text={error ?? marker.error} />
       <div className="flex items-center gap-1">
         <Turn label="前のページ" shape="M10 3 5 8l5 5" disabled={now <= 0} onClick={() => turn(now - 1)} />
-        <div className="book">
+        <div className={`book ${marker.isInHand ? 'has-pen' : ''}`}>
           <div className="book-side">{draw(left, 0)}</div>
           <div className="book-side book-right">{draw(right, 1)}</div>
           {now === last && !turning && <div className="bookmark" aria-hidden />}
@@ -139,16 +146,31 @@ export function DiaryBook({ diary, error = null, state, openAt, stop }: DiaryBoo
           {/* On the other page, so that what it is about can still be read. */}
           {diary && chosen && !turning && (
             <div className={`absolute bottom-5 w-[21.5rem] rounded-xl bg-paper p-4 shadow-[0_2px_16px_#0003] ${chosenSide === 0 ? 'right-7' : 'left-7'}`}>
-              <Chosen key={chosen.id} line={chosen} shares={diary.shares} state={state} />
+              <Chosen key={chosen.id} line={chosen} state={state} isMarked={marker.isMarked(chosen)} mark={(on) => marker.mark([chosen.id], on)} />
             </div>
           )}
         </div>
         <Turn label="次のページ" shape="m6 3 5 5-5 5" disabled={now === last || now === COVER} onClick={() => turn(now + 1)} />
       </div>
-      <div data-panel className="flex min-h-13 items-center gap-6">
-        {diary && <Shares on={diary.shares} />}
-        {stop}
+      <div className="flex h-13 items-center gap-5 text-sm">
+        {diary && (
+          <>
+            <button
+              type="button"
+              aria-label="話さないことに引くマーカー"
+              aria-pressed={marker.isHeld}
+              className="group rounded-lg bg-ink/5 p-1 transition-colors hover:bg-ink/10"
+              onClick={marker.hold}
+            >
+              <Pen className="drop-shadow-[0_1px_2px_#0003] transition-transform group-hover:-translate-y-0.5 group-aria-pressed:invisible motion-reduce:transition-none" />
+            </button>
+            <p className="w-72 whitespace-pre-line" aria-live="polite">
+              {marker.isHeld ? '話してほしくない文を、なぞってください。\nもう一度なぞると、線が消えます。' : '線を引いたことは、友達に話しません。'}
+            </p>
+          </>
+        )}
       </div>
+      {marker.inHand}
     </main>
   )
 }
@@ -168,22 +190,29 @@ const Cover = ({ name }: { name: string | null }) => (
   </div>
 )
 
+interface Look {
+  isChosen: boolean
+  isMarked: boolean
+  isPenReady: boolean
+  press: () => void
+}
+
 interface PageProps {
   side: 0 | 1
   number: number
   page: Leaf | undefined
-  chosenId: number | null
-  choose: (id: number) => void
+  look: (line: DiaryLine) => Look
+  draw: (e: React.PointerEvent) => void
   children: React.ReactNode
 }
 
-function Page({ side, number, page, chosenId, choose, children }: PageProps) {
+function Page({ side, number, page, look, draw, children }: PageProps) {
   return (
-    <article className={`paper ${side === 0 ? '' : 'paper-right'}`}>
+    <article className={`paper ${side === 0 ? '' : 'paper-right'}`} onPointerDown={draw}>
       <div className="paper-lines">
         {children}
         {page?.sheets.map((sheet) => (
-          <SheetText key={`${sheet.day}-${sheet.lines[0]!.id}`} sheet={sheet} chosenId={chosenId} choose={choose} />
+          <SheetText key={`${sheet.day}-${sheet.lines[0]!.id}`} sheet={sheet} look={look} />
         ))}
       </div>
       {/* Nobody has written on it yet, so it has no number either. */}
@@ -194,12 +223,12 @@ function Page({ side, number, page, chosenId, choose, children }: PageProps) {
   )
 }
 
-const SheetText = ({ sheet, chosenId, choose }: { sheet: Sheet; chosenId: number | null; choose: (id: number) => void }) => (
+const SheetText = ({ sheet, look }: { sheet: Sheet; look: PageProps['look'] }) => (
   <>
     {sheet.begins && <DayName day={sheet.day} />}
     <p className={`break-words ${sheet.goesOn ? '' : 'indent-[1em]'}`}>
       {sheet.lines.map((line) => (
-        <Sentence key={line.id} line={line} chosen={line.id === chosenId} choose={() => choose(line.id)} />
+        <Sentence key={line.id} line={line} {...look(line)} />
       ))}
     </p>
   </>
@@ -231,19 +260,21 @@ function DayName({ day }: { day: number }) {
 }
 
 /** A button cannot go on in the next line, and a sentence has to. */
-function Sentence({ line, chosen, choose }: { line: DiaryLine; chosen: boolean; choose: () => void }) {
-  const look = chosen ? 'bg-gift/60' : 'hover:bg-gift/30'
+function Sentence({ line, isChosen, isMarked, isPenReady, press }: Look & { line: DiaryLine }) {
+  const look = isChosen ? 'bg-ink/10' : isPenReady ? 'hover:bg-guest/25' : 'hover:bg-ink/5'
   return (
     <span
       role="button"
       tabIndex={0}
-      aria-pressed={chosen}
-      className={`cursor-pointer rounded-sm box-decoration-clone py-1 transition-colors ${look} ${line.share.state === 'blocked' ? 'text-ink/60 line-through' : ''}`}
-      onClick={choose}
+      aria-pressed={isPenReady ? isMarked : isChosen}
+      aria-description={isMarked ? '友達に話さない' : undefined}
+      data-line={line.id}
+      className={`sentence ${isMarked ? 'sentence-marked' : ''} ${look}`}
+      onClick={press}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return
         e.preventDefault()
-        choose()
+        press()
       }}
     >
       {line.text}
@@ -251,27 +282,12 @@ function Sentence({ line, chosen, choose }: { line: DiaryLine; chosen: boolean; 
   )
 }
 
-function Shares({ on }: { on: boolean }) {
-  const { busy, error, run } = useAction()
-  return (
-    <div className="text-center text-sm">
-      <label className="inline-flex min-h-8 items-center gap-2">
-        <input type="checkbox" className="size-4 accent-ink" checked={on} disabled={busy} onChange={(e) => run(() => host.setShares(e.target.checked))} />
-        友達と、その子に話してもいい
-      </label>
-      <p className="text-xs">{on ? '新しいことは、10分待ってから話します。' : ''}文を押すと、直したり消したりできます。</p>
-      <Problem text={error} />
-    </div>
-  )
-}
-
-function shareText({ share, told }: DiaryLine, shares: boolean, names: string) {
-  if (share.state === 'blocked' || share.state === 'never') {
+function shareText({ share, told }: DiaryLine, isMarked: boolean, names: string) {
+  if (isMarked || share.state === 'never') {
     if (told.length > 0) return `${names}にはもう話しました。これからは話しません`
-    return share.state === 'blocked' ? '話さない' : '友達には話さない'
+    return isMarked ? '話さない' : '友達には話さない'
   }
   const before = told.length > 0 ? `話した・${names}に` : null
-  if (!shares) return before ?? 'いまは話さない'
   if (share.state === 'held') {
     const wait = `まだ話さない（あと${Math.ceil(share.leftMs / 60_000)}分）`
     return before ? `${before}。直した後は、${wait}` : wait
@@ -279,12 +295,18 @@ function shareText({ share, told }: DiaryLine, shares: boolean, names: string) {
   return before ?? '話してもいい'
 }
 
-export function Chosen({ line, shares, state }: { line: DiaryLine; shares: boolean; state: State | null }) {
+interface ChosenProps {
+  line: DiaryLine
+  state: State | null
+  isMarked: boolean
+  mark: (on: boolean) => void
+}
+
+export function Chosen({ line, state, isMarked, mark }: ChosenProps) {
   const [open, setOpen] = useState<'correct' | 'forget' | null>(null)
   const { busy, error, run } = useAction()
   const peer = state?.friends.find((f) => f.mascotId === line.peer)?.mascotName
   const names = line.told.map((id) => state?.friends.find((f) => f.userId === id)?.mascotName ?? '友達').join('と')
-  const isCrossed = line.share.state === 'blocked'
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 text-xs">
@@ -292,18 +314,16 @@ export function Chosen({ line, shares, state }: { line: DiaryLine; shares: boole
         {peer && <Name guest>{peer}</Name>}
         <time dateTime={new Date(line.at).toISOString()}>{new Date(line.at).toLocaleTimeString('ja-JP', { hour: 'numeric', minute: '2-digit' })}</time>
         <span aria-live="polite" className="ml-auto font-semibold">
-          {shareText(line, shares, names)}
+          {shareText(line, isMarked, names)}
         </span>
       </div>
       {open === null && (
         <div className="flex flex-wrap gap-2">
           {line.share.state !== 'never' && (
-            <Button disabled={busy} onClick={() => run(() => host.crossOut(line.id, !isCrossed))}>
-              {isCrossed ? '話してもいい' : '話さない'}
-            </Button>
+            <Button className="px-4!" onClick={() => mark(!isMarked)}>{isMarked ? '話してもいい' : '話さない'}</Button>
           )}
-          <Button onClick={() => setOpen('correct')}>ちがうよ</Button>
-          <Button onClick={() => setOpen('forget')}>消す…</Button>
+          <Button className="px-4!" onClick={() => setOpen('correct')}>ちがうよ</Button>
+          <Button className="px-4!" onClick={() => setOpen('forget')}>消す…</Button>
         </div>
       )}
       <Problem text={error} />

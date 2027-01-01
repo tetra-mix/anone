@@ -99,6 +99,7 @@ export const Guests = () => (
   <ul className="list-disc space-y-1.5 pl-5 text-sm text-sub">
     <li>友達の子は、突然遊びに来ます</li>
     <li>ここで見聞きしたことを、家で話す子もいます</li>
+    <li>あなたの子も、日記のことを友達とその子に話します。話してほしくないことは、日記でマーカーを引けます</li>
     <li>PCどうしを直接つなぐので、友達にIPアドレスが伝わることがあります</li>
   </ul>
 )

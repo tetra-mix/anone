@@ -19,8 +19,7 @@ fn call(side: Side) -> Call {
 }
 
 fn released(text: &str, to: Together) -> Released {
-    let mut store = Store::in_memory().unwrap();
-    store.set_shares(true).unwrap();
+    let store = Store::in_memory().unwrap();
     let draft = Draft { text: text.into(), atoms: vec![], known: vec![text.into()], epoch: store.epoch().unwrap() };
     store.release(draft, Some(to), true).unwrap()
 }

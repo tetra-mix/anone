@@ -66,8 +66,7 @@ impl Home for Pc {
 
 impl Pc {
     fn new() -> Self {
-        let mut store = Store::in_memory().unwrap();
-        store.set_shares(true).unwrap();
+        let store = Store::in_memory().unwrap();
         Self {
             store: Arc::new(Mutex::new(store)),
             scene: Arc::default(),

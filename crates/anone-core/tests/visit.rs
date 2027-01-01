@@ -118,7 +118,6 @@ async fn say(pc: &Pc, text: &str, reply_to: Uuid) -> Result<Uuid, Untold> {
     // Asked once. If the visit ends after this, it is up to the engine to keep the words back.
     let Meeting { together, .. } = pc.meeting().ok_or(Untold::NoLine)?;
     let mut store = Store::in_memory().unwrap();
-    store.set_shares(true).unwrap();
     let event = Event {
         at: 0,
         kind: Kind::Seen,

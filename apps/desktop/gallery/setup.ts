@@ -10,7 +10,7 @@ const answers: Record<string, unknown> = {
   watching,
   draft: '',
   indoors: [{ mascotId: state.me.mascotId, place: 'own', name: state.me.mascotName, look: null, says: null }],
-  asks_to_share: false,
+  is_sharing_explained: true,
   create_invite: { code: 'anone-himitsu-no-code', expiresAt: Date.now() + 86_400_000 },
 }
 mockIPC((command) => {

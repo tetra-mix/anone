@@ -96,8 +96,6 @@ export interface Wardrobe {
 
 /** What the own mascot remembers. See diary.rs. */
 export interface Diary {
-  /** Whether friends are told anything at all. */
-  shares: boolean
   /** The latest first. */
   lines: DiaryLine[]
 }
@@ -169,8 +167,8 @@ export const host = {
   manners: () => invoke<Manner[]>('manners'),
   setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
   /** Nobody has said yet whether friends may be told. */
-  asksToShare: () => invoke<boolean>('asks_to_share'),
-  setShares: (on: boolean) => invoke<void>('set_shares', { on }),
+  isSharingExplained: () => invoke<boolean>('is_sharing_explained'),
+  hasExplainedSharing: () => invoke<void>('has_explained_sharing'),
   setRelayOnly: (on: boolean) => invoke<void>('set_relay_only', { on }),
   watching: () => invoke<Watching>('watching'),
   setWatching: (on: boolean) => invoke<void>('set_watching', { on }),
