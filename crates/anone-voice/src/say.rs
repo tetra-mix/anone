@@ -32,6 +32,16 @@ pub enum Manner {
     Gentle,
     /// Few words.
     Shy,
+    /// Only to try it out.
+    Own(&'static Examples),
+}
+
+/// As the prompt has them.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct Examples {
+    pub tells: String,
+    pub tells_of_them: String,
+    pub reacts: String,
 }
 
 #[derive(Clone, Copy)]
@@ -374,6 +384,7 @@ const ORDER_REACT: &str = "小さなマスコットになって、相手の言�
 
 fn tells(manner: Manner) -> &'static str {
     match manner {
+        Manner::Own(own) => &own.tells,
         Manner::Lively => {
             "\
 もと: ミナが赤い車を作ってたよ。気になる
@@ -470,6 +481,7 @@ fn tells(manner: Manner) -> &'static str {
 /// When the listener has done it, or has been there.
 fn tells_of_them(manner: Manner) -> &'static str {
     match manner {
+        Manner::Own(own) => &own.tells_of_them,
         Manner::Lively => {
             "\
 もと: 赤い車を作ってたね。気になる
@@ -563,7 +575,7 @@ fn asks(manner: Manner) -> &'static str {
 
 "
         }
-        Manner::Gentle => {
+        Manner::Gentle | Manner::Own(_) => {
             "\
 もと: ねえ、車って好き？
 言いかえ: 車は好き？
@@ -594,6 +606,7 @@ fn asks(manner: Manner) -> &'static str {
 
 fn reacts(manner: Manner) -> &'static str {
     match manner {
+        Manner::Own(own) => &own.reacts,
         Manner::Lively => {
             "\
 相手: ミナがね、赤い車を作ってたの

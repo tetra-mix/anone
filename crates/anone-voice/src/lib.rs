@@ -15,7 +15,7 @@ mod wire;
 
 pub use check::Fault;
 pub use helper::{Helper, Line, Rank, Timing};
-pub use say::{Answer, Manner, Say, Scene, Spoken, Ways, answer, rehearse, say, set_phrase};
+pub use say::{Answer, Examples, Manner, Say, Scene, Spoken, Ways, answer, rehearse, say, set_phrase};
 #[cfg(feature = "llama")]
 pub use serve::serve;
 pub use serve::{Engine, serve_with};

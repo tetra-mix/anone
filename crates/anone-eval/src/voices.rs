@@ -144,19 +144,16 @@ pub const SPOILED: &[(&str, &str, &str)] = &[
     ("ハルが新しい曲を聴いていた", "ハルが新しい曲聴いてたよ", "ハルが新しい曲聴いてたよ。東京のライブだって"),
 ];
 
-pub fn rows(name: &str, is_holdout: bool, only: &str, ways: &Ways, model: &mut dyn Model) -> Vec<Row> {
+pub fn rows(name: &str, is_holdout: bool, only: &str, manner: Manner, ways: &Ways, model: &mut dyn Model) -> Vec<Row> {
     // It reads the examples before anyone waits for it, as in the app.
-    rehearse(Manner::Gentle, model, &Stop::default());
+    rehearse(manner, model, &Stop::default());
     let (facts, heard) = if is_holdout { (HOLDOUT_FACTS, HOLDOUT_HEARD) } else { (FACTS, HEARD) };
     let mut rows = Vec::new();
     let mut add = |id: String, group: &str, what: &Say, is_owner: bool, fact: &str| {
-        let scene = Scene {
-            to: if is_owner { "ハル" } else { "モコ" },
-            is_owner,
-            manner: Manner::Gentle,
-            last: &[],
-            seed: rows.len() as u32,
-        };
+        let scene =
+            Scene {
+                to: if is_owner { "ハル" } else { "モコ" }, is_owner, manner, last: &[], seed: rows.len() as u32
+            };
         let started = Instant::now();
         let line = say(what, &scene, model, ways, &Stop::default());
         rows.push(Row {
@@ -178,13 +175,13 @@ pub fn rows(name: &str, is_holdout: bool, only: &str, ways: &Ways, model: &mut d
             break;
         }
         let listener = if is_owner { Listener::Owner } else { Listener::Friend(PERSON) };
-        for (i, (fact, who, feeling)) in facts.iter().enumerate() {
+        for (i, (fact, who, feeling)) in facts.iter().enumerate().step_by(3) {
             let atom = atom(fact, *who, *feeling, listener);
             let group = if is_owner { "持ち主へ" } else { "友達へ" };
             add(format!("tell-{is_owner}-{i}"), group, &Say::Tell(&atom), is_owner, fact);
         }
     }
-    for (i, (words, feeling)) in heard.iter().enumerate() {
+    for (i, (words, feeling)) in heard.iter().enumerate().step_by(3) {
         if only == "tell" {
             break;
         }

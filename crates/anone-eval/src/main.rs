@@ -7,7 +7,7 @@ mod report;
 mod stats;
 mod voices;
 
-use anone_voice::{Helper, Line, Rank, Ways};
+use anone_voice::{Helper, Line, Manner, Rank, Ways};
 use std::{path::PathBuf, time::Duration};
 
 const SEED: u64 = 20_270_101;
@@ -35,6 +35,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let what = args.next().unwrap_or_default();
     let (mut is_holdout, mut model, mut out, mut files) = (false, None, None, Vec::new());
+    let mut manner = Manner::Gentle;
     let (mut ways, mut only) = (Ways::default(), String::new());
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -42,6 +43,13 @@ fn main() {
             "--model" => model = args.next().map(PathBuf::from),
             "--out" => out = args.next().map(PathBuf::from),
             "--no-examples" => ways.has_examples = false,
+            "--tone" => {
+                let text = args.next().and_then(|file| std::fs::read_to_string(file).ok()).expect("a file");
+                let all: serde_json::Value = serde_json::from_str(&text).expect("it is json");
+                let of = |key: &str| all[key].as_str().expect("it is there").to_string();
+                let own = anone_voice::Examples { tells: of("tells"), tells_of_them: of("them"), reacts: of("reacts") };
+                manner = Manner::Own(Box::leak(Box::new(own)));
+            }
             "--only" => only = args.next().unwrap_or_default(),
             "--no-checks" => ways.has_checks = false,
             file => files.push(PathBuf::from(file)),
@@ -62,7 +70,7 @@ fn main() {
         "voices" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
             let name = name.as_deref().unwrap_or_default();
-            (voices::rows(name, is_holdout, &only, &ways, &mut open(path)), name)
+            (voices::rows(name, is_holdout, &only, manner, &ways, &mut open(path)), name)
         }
         "check-judge" | "judge" => {
             let Some(path) = &model else { return eprintln!("{USAGE}") };
