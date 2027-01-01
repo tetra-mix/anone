@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
 import { type Offer, type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
+import { WatchView } from './WatchView.tsx'
 import { Button, Field, Guests, Name, PIN_NAMES, Page, PinIcon, Problem, whoAnswers } from './ui.tsx'
 
 export function HomeView() {
@@ -92,6 +93,11 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
       {snapshot.ownHead && offers && offers.length > 0 && (
         <Section title="ことば">
           <Offers offers={offers} />
+        </Section>
+      )}
+      {snapshot.ownHead && (
+        <Section title="窓を見る">
+          <WatchView name={me.mascotName} />
         </Section>
       )}
       {mine.length > 0 && (

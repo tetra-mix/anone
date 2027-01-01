@@ -183,6 +183,11 @@ pub async fn remove(handle: &AppHandle) -> bool {
     is_gone
 }
 
+/// The model that can tell what a text from a window is about. None without one, and then such a text is not read at all.
+pub fn reader(handle: &AppHandle) -> Option<Box<dyn Model>> {
+    inner(handle).helper.as_ref().map(|(_, helper)| Box::new(helper.line(Rank::Chat)) as _)
+}
+
 /// Whoever finds the words at this moment.
 pub fn voice(handle: &AppHandle) -> Arc<dyn Fn() -> Box<dyn Model> + Send + Sync> {
     let handle = handle.clone();

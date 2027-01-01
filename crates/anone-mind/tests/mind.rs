@@ -119,56 +119,44 @@ fn it_only_wants_what_it_may() {
     assert!(!is_possible(GoalKind::Observe, None, &Situation { peers: vec![here], ..watches }));
 }
 
-fn visit() -> Goal {
-    Goal { kind: GoalKind::Visit, peer: Some(POPO), because: vec![], not_before: 0, expires_at: NOW + DAY }
+#[test]
+fn a_window_to_look_at_beats_doing_nothing_but_not_a_friend() {
+    let none = remembers(&[]).entries().unwrap();
+    let first = |now: &Situation, memories: &[Entry]| candidates(now, memories)[0].kind;
+    let now = Situation { can_observe: true, energy: 65, ..afternoon(vec![popo(true)]) };
+    assert_eq!(first(&now, &none), GoalKind::Observe);
+    assert_ne!(first(&Situation { can_observe: false, ..now.clone() }, &none), GoalKind::Observe);
+    assert_ne!(first(&Situation { energy: 30, ..now.clone() }, &none), GoalKind::Observe, "it is tired");
+    assert_ne!(first(&Situation { is_busy: true, ..now.clone() }, &none), GoalKind::Observe, "the person is busy");
+    let news = remembers(&[
+        event(2, Who::Mascot(POPO), Some(POPO), "ポポが、青が好きと言っていた", &["好きな色", "青"]),
+        Event {
+            source: Source::Seen, ..event(0, Who::Owner, None, "アキが青い絵を描いていた", &["絵", "青"])
+        },
+    ]);
+    assert_eq!(first(&now, &news.entries().unwrap()), GoalKind::Visit);
 }
 
 #[test]
-fn a_visit_goes_there_and_back() {
-    let (mut plan, first) = Plan::begin(&visit(), NOW);
-    assert_eq!(first, Command::Begin(Step::Ask(POPO)));
-    let way = [Step::Ask(POPO), Step::Connect(POPO), Step::Enter, Step::Together(POPO), Step::Leave, Step::Home];
-    for (i, step) in way.into_iter().enumerate() {
-        assert!(plan.on(Report::Done(Step::Look), NOW).is_empty(), "that is not what it is doing");
-        let next = way.get(i + 1).map_or(Command::Over(End::Done), |next| Command::Begin(*next));
-        assert_eq!(plan.on(Report::Done(step), NOW), [next]);
-    }
-    assert_eq!(plan.done(), way);
-    assert!(plan.on(Report::Stopped, NOW).is_empty() && plan.tick(NOW + DAY).is_empty());
-}
-
-#[test]
-fn whoever_is_away_gets_home_whatever_happens() {
-    let begin = || {
-        let (mut plan, _) = Plan::begin(&visit(), NOW);
-        plan.on(Report::Done(Step::Ask(POPO)), NOW);
-        plan
-    };
-    let mut early = begin();
-    assert_eq!(
-        early.on(Report::Failed(Step::Connect(POPO)), NOW),
-        [Command::Abort(Step::Connect(POPO)), Command::Over(End::Failed)]
-    );
-    assert!(!early.done().contains(&Step::Enter), "it has never been there");
-    let mut late = begin();
-    late.on(Report::Done(Step::Connect(POPO)), NOW);
-    late.on(Report::Done(Step::Enter), NOW);
-    assert_eq!(late.on(Report::Stopped, NOW), [Command::Abort(Step::Together(POPO)), Command::Begin(Step::Home)]);
-    assert_eq!(late.tick(NOW + 60_000), [Command::Abort(Step::Home), Command::Over(End::Failed)]);
-}
-
-#[test]
-fn a_look_can_be_stopped_and_starts_over_after_an_interruption() {
-    let goal = Goal { kind: GoalKind::Observe, peer: None, because: vec![], not_before: 0, expires_at: NOW + 60_000 };
-    let (mut plan, _) = Plan::begin(&goal, NOW);
-    plan.on(Report::Done(Step::Approach), NOW);
-    assert_eq!(plan.on(Report::Interrupted, NOW), [Command::Abort(Step::Cue)]);
-    assert!(plan.on(Report::Done(Step::Cue), NOW).is_empty(), "nobody looks while it waits");
-    assert_eq!(plan.on(Report::Free, NOW), [Command::Begin(Step::Approach)]);
-    assert_eq!(plan.on(Report::Stopped, NOW), [Command::Abort(Step::Approach), Command::Over(End::Cancelled)]);
-    let (mut plan, _) = Plan::begin(&goal, NOW);
-    plan.on(Report::Interrupted, NOW);
-    assert_eq!(plan.on(Report::Free, NOW + 60_000), [Command::Over(End::Expired)]);
+fn what_was_interrupted_is_taken_up_again_if_it_still_makes_sense() {
+    let mut store = remembers(&[event(1, Who::Mascot(POPO), Some(POPO), "ポポと絵の話をした", &["絵"])]);
+    let memories = store.entries().unwrap();
+    let goal = |kind, peer| Goal { kind, peer, because: vec![], not_before: NOW, expires_at: NOW + 60_000 };
+    let visit = store.plan_for(&goal(GoalKind::Visit, Some(POPO))).unwrap();
+    let look = store.plan_for(&goal(GoalKind::Observe, None)).unwrap();
+    let waiting = store.goals(NOW).unwrap();
+    let again = |now: &Situation| resume(&waiting, &candidates(now, &memories)).map(|(id, _)| *id);
+    let now = afternoon(vec![popo(true)]);
+    assert_eq!(again(&now), Some(visit));
+    let here = Peer { is_here: true, ..popo(true) };
+    assert_eq!(again(&afternoon(vec![here])), None, "nobody visits someone who is here, and there is no window");
+    assert_eq!(again(&Situation { can_observe: true, ..afternoon(vec![popo(false)]) }), Some(look));
+    let tired = Situation { energy: 10, can_observe: true, ..now };
+    assert_eq!(again(&tired), None, "it would rather do nothing by now");
+    store.end_goal(visit, End::Done, NOW).unwrap();
+    assert_eq!(store.goals(NOW).unwrap().len(), 1);
+    store.expire_goals(NOW + 60_000).unwrap();
+    assert!(store.goals(NOW).unwrap().is_empty());
 }
 
 #[test]

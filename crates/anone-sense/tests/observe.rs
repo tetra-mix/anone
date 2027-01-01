@@ -272,6 +272,8 @@ fn turns_away_when_someone_comes_or_the_person_goes_elsewhere() {
     assert_eq!(observer.notice(Some(&window), false, now), None);
     assert_eq!(observer.notice(Some(&window), true, now), Some(Refusal::Guest));
     assert!(observer.job(now).is_none());
+    observer.notice(Some(&window), false, now);
+    assert!(observer.is_curious(now + 3 * MINUTE, 0).is_some(), "it has not had its look yet");
 
     let (mut observer, now) = ready(&scene, &permits);
     assert_eq!(observer.notice(Some(&other), false, now), Some(Refusal::Changed));
@@ -280,6 +282,8 @@ fn turns_away_when_someone_comes_or_the_person_goes_elsewhere() {
     let (mut observer, now) = ready(&scene, &permits);
     permits.set_on(false);
     assert_eq!(observer.notice(Some(&window), false, now), Some(Refusal::NotAllowed));
+    permits.set_on(true);
+    assert!(observer.is_curious(now + 3 * MINUTE, 0).is_none(), "the person has stopped it");
 }
 
 #[test]

@@ -15,6 +15,8 @@ pub enum Sign {
     Heart,
     Note,
     Dizzy,
+    /// It is about to look at a window, or does.
+    Lens,
     /// Something is on its mind, and it does not say so.
     Thought(Idea),
 }
@@ -49,7 +51,7 @@ pub struct Mark {
 
 impl Sign {
     #[cfg(test)]
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Sleep,
         Self::Anger,
         Self::Sweat,
@@ -58,6 +60,7 @@ impl Sign {
         Self::Heart,
         Self::Note,
         Self::Dizzy,
+        Self::Lens,
         Self::Thought(Idea::RiceBall),
     ];
 
@@ -173,6 +176,16 @@ impl Sign {
                     let shape = solid("M0 -7L2 -2.4L7 -2.2L3.1 .9L4.4 5.7L0 3L-4.4 5.7L-3.1 .9L-7 -2.2L-2 -2.4Z", gift);
                     add(40.0 * turn.cos(), -52.0 + 7.0 * turn.sin(), 0.65 + 0.4 * near, 0.0, 0.5 + 0.5 * near, &shape);
                 }
+            }
+            Self::Lens => {
+                // It sways over what it is to find.
+                let (x, y) = (50.0 + 3.0 * (TAU * time * 0.5).sin(), -22.0 + 2.0 * (TAU * time * 0.9).cos());
+                let handle = line("M7.5 7.5L15 15", ink, 5.0);
+                let glass = format!(
+                    r#"<circle r="11.5" fill="{paper}"/><circle r="10" fill="{own}" fill-opacity=".45" stroke="{ink}" stroke-width="3"/><path d="M-5.4 -2.6A6 6 0 0 1 -1.4 -5.8" fill="none" stroke="{paper}" stroke-width="2.2" stroke-linecap="round"/>"#,
+                    paper = theme.paper,
+                );
+                add(x, y, pops(time), 0.0, 1.0, &format!("{handle}{glass}"));
             }
             Self::Thought(idea) => {
                 // Two dots rise from the head, and then the bubble.
