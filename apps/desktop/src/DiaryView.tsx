@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { Switch } from './HomeView.tsx'
 import { type Diary, type DiaryLine, host, messageOf, useAction, useHost } from './host.ts'
+import { StopWatching } from './WatchView.tsx'
 import { Button, Field, Name, Page, Problem, useEscape } from './ui.tsx'
 
 const PAGE = 100
@@ -14,7 +15,7 @@ export function DiaryView() {
   const [most, setMost] = useState(PAGE)
   const { diary, error } = useDiary(most)
   useEscape(close)
-  return <DiaryPage diary={diary} error={error} state={snapshot?.state ?? null} readOn={() => setMost(most + PAGE)} />
+  return <DiaryPage diary={diary} error={error} state={snapshot?.state ?? null} readOn={() => setMost(most + PAGE)} stop={<StopWatching />} />
 }
 
 /** What is in the diary, from now on. It is undefined until it has been read, and null when nobody lives here. */
@@ -51,9 +52,10 @@ interface DiaryPageProps {
   /** It is null without a network. Then there are no names, and all else is as it is. */
   state: State | null
   readOn?: () => void
+  stop?: React.ReactNode
 }
 
-export function DiaryPage({ diary, error = null, state, readOn }: DiaryPageProps) {
+export function DiaryPage({ diary, error = null, state, readOn, stop }: DiaryPageProps) {
   const title = state ? `${state.me.mascotName}の日記` : '日記'
   return (
     <Page title={title}>
@@ -67,6 +69,7 @@ export function DiaryPage({ diary, error = null, state, readOn }: DiaryPageProps
             on={diary.shares}
             change={host.setShares}
           />
+          {stop}
           {diary.lines.length === 0 && <p>まだ何も書いていません</p>}
           {days(diary.lines).map(({ day, lines }) => (
             <section key={day}>

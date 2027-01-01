@@ -2,6 +2,9 @@
 mod perch;
 #[cfg(feature = "ambit")]
 mod play;
+mod watch;
+
+pub use watch::Look;
 
 use crate::{
     Event, Frame, SIZE,
@@ -66,6 +69,10 @@ pub struct Wishes {
     pub put_away: bool,
     /// When the person last asked where the own mascot is.
     pub asked: Option<Instant>,
+    /// The window that the own mascot is to look at now.
+    pub look: Option<Look>,
+    /// It may look at windows now and then. So that nobody takes a game for that, it does not play with a magnifier.
+    pub lens_tells: bool,
 }
 
 /// The window, and all that is in it.
@@ -85,6 +92,7 @@ pub struct Stage {
     home: (f64, f64),
     /// When the person last moved it, until that is its home.
     moved: Option<Instant>,
+    watch: Option<watch::Watch>,
     /// The way that the mascots took.
     #[cfg(feature = "ambit")]
     way: Option<Way>,
@@ -175,6 +183,7 @@ impl Stage {
             place: (x, y),
             home: (x, y),
             moved: None,
+            watch: None,
             #[cfg(feature = "ambit")]
             way: None,
             #[cfg(feature = "ambit")]
@@ -286,6 +295,7 @@ impl Stage {
         }
         if wishes.put_away || self.scene == Scene::default() {
             self.cushion = None;
+            self.watch = None;
             if self.shown {
                 self.window.hide();
                 // Or it would be there for a moment when the window comes back.
@@ -328,7 +338,9 @@ impl Stage {
         if self.scene.actors.is_empty() {
             self.go_home();
         }
-        let mut pauses = [None; 7];
+        let mut pauses = [None; 8];
+        // Before they live on, so that it does not begin something else first.
+        pauses[7] = self.watch(wishes.look, Instant::now());
         #[cfg(feature = "ambit")]
         {
             let answers = self.painted.as_ref().and_then(|p| p.words.as_ref()).filter(|w| w.to_person);
@@ -517,6 +529,9 @@ impl Stage {
 
     /// An answer to the person comes before what the mascots say to each other.
     fn words(&mut self) -> Option<Words> {
+        if let Some((_, words)) = self.signs_of_look() {
+            return Some(words);
+        }
         if let Some((place, bubble, to_person)) = self.speech.tick(&self.scene, &self.painter, Instant::now()) {
             return Some(Words { place, bubble: bubble.clone(), to_person });
         }
@@ -530,7 +545,6 @@ impl Stage {
 
     fn paint(&mut self, asked: Option<Instant>) {
         let is_high = is_high(&self.window);
-        #[cfg_attr(not(feature = "ambit"), allow(unused_mut))]
         let mut wanted = Painted {
             scene: Scene {
                 cushion: self.scene.cushion.clone().filter(|_| !self.is_left()),
@@ -552,6 +566,10 @@ impl Stage {
                 is_high,
             },
         };
+        if let Some((lens, _)) = self.signs_of_look() {
+            wanted.marks.retain(|mark| mark.place != lens.place);
+            wanted.marks.push(lens);
+        }
         #[cfg(feature = "ambit")]
         if self.climb.is_up() {
             // A name would be in front of the title of the window.
