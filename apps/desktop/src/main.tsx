@@ -2,11 +2,12 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BubbleView } from './BubbleView.tsx'
+import { DiaryView } from './DiaryView.tsx'
 import { HistoryView } from './HistoryView.tsx'
 import { HomeView } from './HomeView.tsx'
 import './style.css'
 
-const views: Record<string, () => React.ReactNode> = { bubble: BubbleView, history: HistoryView, home: HomeView }
+const views: Record<string, () => React.ReactNode> = { bubble: BubbleView, diary: DiaryView, history: HistoryView, home: HomeView }
 const View = views[getCurrentWebviewWindow().label] ?? HomeView
 
 createRoot(document.getElementById('root')!).render(

@@ -5,11 +5,12 @@ mod api;
 mod clock;
 mod core;
 mod engine;
+mod line;
 mod notifier;
 mod scene;
 pub mod types;
 
 pub use api::{Api, Error};
-pub use core::View;
-pub use engine::Engine;
+pub use core::{Meeting, View};
+pub use engine::{Engine, Heard};
 pub use scene::{Actor, Cue, Cushion, Entrance, Place, Says, Scene, Stage};

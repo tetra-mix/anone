@@ -3,6 +3,8 @@ use crate::{
     scene::{Actor, Cue, Cushion, Entrance, Place, Says, Scene},
     types::*,
 };
+use anone_mind::Together;
+use anone_peer::{Call, Ice, Side};
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -31,6 +33,7 @@ pub enum Job {
     Claim { mascot: Uuid },
     Renew { mascot: Uuid, epoch: u64 },
     Report { mascot: Uuid, visit: Uuid, action: VisitAction },
+    Link { mascot: Uuid, visit: Uuid, action: LinkAction, nonce: Uuid },
     Turns { mascot: Uuid },
     Lived { mascot: Uuid, epoch: u64, news: News },
     Told { visit: Uuid, kind: TaleKind },
@@ -68,6 +71,26 @@ pub struct View {
     /// The mascots that are here right now.
     pub here: Vec<Uuid>,
     pub turns: HashMap<Uuid, Vec<Turn>>,
+}
+
+/// Two mascots are together, and this PC can talk to the one at which the head or the body of the guest is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Meeting {
+    /// What is here: the head of the own mascot, which is out, or the body of a guest.
+    pub side: Side,
+    /// The friend is the person at the other PC, as the policy wants to know it before anything is told.
+    pub together: Together,
+    /// The one that lives at the other PC.
+    pub mascot: Uuid,
+}
+
+/// A connection to another PC that there should be.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub call: Call,
+    /// The guest.
+    pub mascot: Uuid,
+    pub ice: Vec<Ice>,
 }
 
 struct Held {
@@ -124,6 +147,13 @@ pub struct Core {
     /// The visit that the own mascot is about to set out for, and since when.
     leaving: Option<(Uuid, Duration)>,
     tallies: Vec<Tally>,
+    /// Whether the connections with these nonces are there, or have ended.
+    links: HashMap<Uuid, bool>,
+    links_reported: HashSet<(Uuid, LinkAction)>,
+    /// Who is no friend any more, whether the server knows or not.
+    parted: HashSet<Uuid>,
+    /// The visits that are to end as soon as the server can be told.
+    ending: HashSet<Uuid>,
     /// The visit whose arrival has been shown. A guest that only lost its lease for a while does not arrive again.
     greeted: Option<Uuid>,
 }
@@ -302,7 +332,7 @@ impl Core {
             let me = &state.me;
             let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
             let stay = state.visits.iter().find(|v| v.host_id == me.user_id && is_moving(v));
-            let sets_out = trip.filter(|v| v.state == VisitState::Preparing && self.leases.contains_key(&me.mascot_id));
+            let sets_out = trip.filter(|v| is_leaving(v) && self.leases.contains_key(&me.mascot_id));
             let lingers = sets_out.is_some_and(|visit| {
                 if self.leaving.is_none_or(|(id, _)| id != visit.id) {
                     self.leaving = Some((visit.id, now));
@@ -312,23 +342,36 @@ impl Core {
                 self.leaving.is_some_and(|(_, since)| now < since + LEAVES)
             });
             let here = [
-                (trip.is_none() || lingers).then_some(me.mascot_id),
+                (trip.is_none_or(is_still_home) || lingers).then_some(me.mascot_id),
                 stay.filter(|v| v.state == VisitState::Active).map(|v| v.mascot_id),
             ];
             self.leases.retain(|mascot, _| here.contains(&Some(*mascot)));
             self.turns.retain(|mascot, _| here.contains(&Some(*mascot)) || *mascot == me.mascot_id);
-            self.was_out = trip.map(|v| v.id).or(self.was_out);
+            self.was_out = trip.filter(|v| !is_still_home(v)).map(|v| v.id).or(self.was_out);
 
             // Each report is made after the lines above took the mascot off the screen.
             let reports = [
-                trip.filter(|v| v.state == VisitState::Preparing && !lingers).map(|v| (v, VisitAction::Hidden)),
+                trip.filter(|v| is_leaving(v) && !lingers).map(|v| (v, VisitAction::Hidden)),
                 stay.filter(|v| v.state == VisitState::Preparing).map(|v| (v, VisitAction::Ready)),
                 stay.filter(|v| v.state == VisitState::Returning).map(|v| (v, VisitAction::Hidden)),
+                trip.filter(|v| v.link.is_some() && self.ending.contains(&v.id)).map(|v| (v, VisitAction::Leave)),
+                stay.filter(|v| v.state == VisitState::Active && self.ending.contains(&v.id))
+                    .map(|v| (v, VisitAction::Dismiss)),
             ];
             for (visit, action) in reports.into_iter().flatten() {
                 let is_ready = action != VisitAction::Hidden || !self.takes_along(visit.mascot_id);
                 if is_ready && !self.reported.contains(&(visit.id, action)) {
                     wanted.push(Job::Report { mascot: visit.mascot_id, visit: visit.id, action });
+                }
+            }
+            for visit in [trip, stay].into_iter().flatten() {
+                let Some(link) = &visit.link else { continue };
+                // The server thinks of a connection that this app, which has just started, knows nothing of.
+                let is_up = self.links.get(&link.nonce).copied().or(link.up.then_some(false));
+                let Some(is_up) = is_up else { continue };
+                let action = if is_up { LinkAction::Connected } else { LinkAction::Lost };
+                if !self.links_reported.contains(&(link.nonce, action)) {
+                    wanted.push(Job::Link { mascot: visit.mascot_id, visit: visit.id, action, nonce: link.nonce });
                 }
             }
             for mascot in here.into_iter().flatten() {
@@ -376,6 +419,10 @@ impl Core {
             }
             (Job::Report { visit, action, .. }, Ok(_)) => {
                 self.reported.insert((visit, action));
+                self.refresh();
+            }
+            (Job::Link { action, nonce, .. }, Ok(_)) => {
+                self.links_reported.insert((nonce, action));
                 self.refresh();
             }
             (Job::Turns { mascot }, Ok(Answer::Turns(turns))) if self.leases.contains_key(&mascot) => {
@@ -440,10 +487,16 @@ impl Core {
             return;
         }
         self.reported.retain(|(id, _)| state.visits.iter().any(|v| v.id == *id));
+        self.ending.retain(|id| state.visits.iter().any(|v| v.id == *id && is_moving(v)));
+        self.parted.retain(|id| state.friends.iter().any(|friend| friend.user_id == *id));
+        let is_open =
+            |nonce: &Uuid| state.visits.iter().any(|v| v.link.as_ref().is_some_and(|link| link.nonce == *nonce));
+        self.links.retain(|nonce, _| is_open(nonce));
+        self.links_reported.retain(|(nonce, _)| is_open(nonce));
         self.tales_told.retain(|told, _| state.tales.iter().any(|tale| (tale.visit_id, tale.kind) == *told));
         if self.state.as_ref().is_some_and(|known| known.revision < state.revision) {
             // Where the mascots are may be clear now.
-            let depends = |job: &Job| matches!(job, Job::Claim { .. } | Job::Report { .. });
+            let depends = |job: &Job| matches!(job, Job::Claim { .. } | Job::Report { .. } | Job::Link { .. });
             self.retry_at.retain(|job, _| !depends(job));
             self.failures.retain(|job, _| !depends(job) && self.running.contains(job));
         }
@@ -496,6 +549,84 @@ impl Core {
         let again = state.memories.iter().any(|m| m.mascot_id == mascot && m.giver_id == me)
             || state.visits.iter().any(|v| v.mascot_id == mascot && v.host_id == me && stayed(v));
         Some(if again { Entrance::VisitAgain } else { Entrance::FirstVisit })
+    }
+
+    // ---- The line to another PC ----
+
+    /// The connections that there should be now. All others are to end at once.
+    pub fn lines(&self) -> Vec<Line> {
+        let line = |visit: &Visit, side| {
+            let link = visit.link.as_ref()?;
+            let is_over = self.links.get(&link.nonce) == Some(&false);
+            let is_old = link.up && !self.links.contains_key(&link.nonce);
+            if is_over || is_old || self.ending.contains(&visit.id) || !self.is_friend(other(visit, side)) {
+                return None;
+            }
+            let call = Call { side, visit: visit.id, epoch: link.epoch, nonce: link.nonce };
+            let ice = link.ice.iter().cloned();
+            let ice = ice.map(|IceServer { urls, username, credential }| Ice { urls, username, credential });
+            Some(Line { call, mascot: visit.mascot_id, ice: ice.collect() })
+        };
+        self.visits_with_sides().filter_map(|(visit, side)| line(visit, side)).collect()
+    }
+
+    /// With whom this PC can talk. What is said to anyone else, or by them, is nobody's business.
+    pub fn meetings(&self) -> Vec<Meeting> {
+        let lines = self.lines();
+        let meets = |visit: &Visit, side| {
+            let nonce = visit.link.as_ref()?.nonce;
+            let is_up = self.links.get(&nonce) == Some(&true) && lines.iter().any(|line| line.call.nonce == nonce);
+            let is_there = match side {
+                Side::Head => visit.state == VisitState::Active,
+                Side::Body => visit.state == VisitState::Active && self.leases.contains_key(&visit.mascot_id),
+            };
+            let friend = other(visit, side);
+            let mascot = self.state.as_ref()?.friends.iter().find(|known| known.user_id == friend)?.mascot_id;
+            let together = Together { visit: visit.id, friend };
+            (is_up && is_there).then_some(Meeting { side, together, mascot })
+        };
+        self.visits_with_sides().filter_map(|(visit, side)| meets(visit, side)).collect()
+    }
+
+    /// The visit of the own mascot, if its head is here. It ends when the app closes.
+    pub fn away(&self) -> Option<&Visit> {
+        let mine = self.visits_with_sides().find(|(visit, side)| *side == Side::Head && visit.link.is_some());
+        mine.map(|(visit, _)| visit)
+    }
+
+    fn visits_with_sides(&self) -> impl Iterator<Item = (&Visit, Side)> {
+        let state = self.state.iter().filter(|_| !self.rejected && !self.outdated);
+        state.flat_map(|state| {
+            let me = state.me.user_id;
+            let side = move |visit: &Visit| if visit.owner_id == me { Side::Head } else { Side::Body };
+            let open = state.visits.iter().filter(|v| matches!(v.state, VisitState::Connecting | VisitState::Active));
+            open.map(move |visit| (visit, side(visit)))
+        })
+    }
+
+    fn is_friend(&self, person: Uuid) -> bool {
+        let friends = self.state.iter().flat_map(|state| &state.friends);
+        !self.parted.contains(&person) && friends.into_iter().any(|friend| friend.user_id == person)
+    }
+
+    /// A connection is there, or has ended and does not come back. The server makes a new one of it, if there is time.
+    pub fn link_changed(&mut self, nonce: Uuid, is_up: bool) {
+        // Once it is over, nothing late changes that.
+        self.links.entry(nonce).and_modify(|up| *up &= is_up).or_insert(is_up);
+    }
+
+    /// Not a word goes to this person or comes from them any more. `false`: it did not work out with the server.
+    pub fn part(&mut self, friend: Uuid, is_so: bool) {
+        if is_so {
+            self.parted.insert(friend)
+        } else {
+            self.parted.remove(&friend)
+        };
+    }
+
+    /// The own mascot comes home, or the guest has to go.
+    pub fn end_visit(&mut self, visit: Uuid) {
+        self.ending.insert(visit);
     }
 
     pub fn view(&self) -> View {
@@ -566,7 +697,8 @@ impl Core {
             });
         }
 
-        let trip = state.visits.iter().find(|v| v.mascot_id == me.mascot_id && is_moving(v));
+        let is_out = |v: &&Visit| v.mascot_id == me.mascot_id && is_moving(v) && !is_still_home(v);
+        let trip = state.visits.iter().find(is_out);
         // It is still to be seen while it says goodbye.
         let trip = trip.filter(|_| !self.leases.contains_key(&me.mascot_id));
         let cushion = trip.map(|v| Cushion { host_name: v.host_name.clone(), called: v.called });
@@ -586,6 +718,25 @@ impl Core {
         let state = self.state.as_ref()?;
         state.visits.iter().find(|v| v.host_id == state.me.user_id && v.state == VisitState::Active)
     }
+}
+
+/// Who is at the other PC.
+fn other(visit: &Visit, side: Side) -> Uuid {
+    if side == Side::Head { visit.host_id } else { visit.owner_id }
+}
+
+fn is_linked(visit: &Visit) -> bool {
+    visit.link.as_ref().is_some_and(|link| link.up)
+}
+
+/// Nobody knows yet whether it can get there.
+fn is_still_home(visit: &Visit) -> bool {
+    visit.state == VisitState::Connecting && !is_linked(visit)
+}
+
+/// It is time to say goodbye and go.
+fn is_leaving(visit: &Visit) -> bool {
+    visit.state == VisitState::Preparing || (visit.state == VisitState::Connecting && is_linked(visit))
 }
 
 fn is_moving(visit: &Visit) -> bool {
@@ -622,7 +773,7 @@ mod tests {
                 let answer = match job {
                     Job::State => Answer::State(Box::new(state.clone())),
                     Job::Claim { .. } | Job::Renew { .. } => Answer::Lease(lease(1)),
-                    Job::Report { .. } => Answer::Visit,
+                    Job::Report { .. } | Job::Link { .. } => Answer::Visit,
                     Job::Turns { .. } => Answer::Turns(Vec::new()),
                     Job::Lived { .. } => Answer::Lived,
                     Job::Told { .. } => Answer::Told,
@@ -815,6 +966,93 @@ mod tests {
         assert!(matches!(jobs[..], [Job::Report { action: VisitAction::Hidden, .. }]), "{jobs:?}");
         assert_eq!(places(&core), []);
         assert!(core.scene().cushion.is_some());
+    }
+
+    /// Aki's PC, whose mascot would like to see Ren. Both have brains of their own.
+    fn sets_out(up: bool) -> State {
+        let mut state = state();
+        let visit = &mut state.visits[0];
+        let nonce = Uuid::from_u128(70);
+        (visit.state, visit.deadline) = (VisitState::Connecting, None);
+        visit.link = Some(LinkTo { epoch: 4, nonce, up, ice: Vec::new() });
+        state.me.user_id = visit.owner_id;
+        state.me.mascot_id = visit.mascot_id;
+        state.friends[0].user_id = visit.host_id;
+        state.friends[0].mascot_id = Uuid::from_u128(4);
+        state.visits.truncate(1);
+        state
+    }
+
+    fn link_jobs(jobs: &[Job]) -> Vec<LinkAction> {
+        jobs.iter().filter_map(|job| if let Job::Link { action, .. } = job { Some(*action) } else { None }).collect()
+    }
+
+    #[test]
+    fn it_stays_until_both_pcs_have_found_each_other() {
+        let mut core = Core::default();
+        let asked = run(&mut core, &sets_out(false), at(0));
+        assert!(!asked.iter().any(|job| matches!(job, Job::Report { .. })), "{asked:?}");
+        assert_eq!((places(&core), core.scene().cushion, core.lines().len()), (vec![Place::Own], None, 1));
+        let nonce = Uuid::from_u128(70);
+        core.link_changed(nonce, true);
+        assert_eq!(link_jobs(&run(&mut core, &sets_out(false), at(1))), [LinkAction::Connected]);
+        assert_eq!(core.meetings(), [], "it is not there yet");
+
+        let mut next = sets_out(true);
+        next.revision += 1;
+        core.saw_revision(next.revision);
+        run(&mut core, &next, at(2));
+        assert_eq!(core.scene().actors[0].cue.map(|cue| cue.entrance), Some(Entrance::SetsOut));
+        let asked = run(&mut core, &next, at(7));
+        assert!(asked.iter().any(|job| matches!(job, Job::Report { action: VisitAction::Hidden, .. })), "{asked:?}");
+        assert!(core.scene().cushion.is_some());
+        next.visits[0].state = VisitState::Active;
+        next.revision += 1;
+        core.saw_revision(next.revision);
+        run(&mut core, &next, at(8));
+        let visit = &next.visits[0];
+        let together = Together { visit: visit.id, friend: visit.host_id };
+        assert_eq!(core.meetings(), [Meeting { side: Side::Head, together, mascot: Uuid::from_u128(4) }]);
+
+        // They part, and that counts at once, whatever the server knows.
+        core.part(visit.host_id, true);
+        assert_eq!((core.meetings(), core.lines()), (vec![], vec![]));
+        core.part(visit.host_id, false);
+        assert_eq!(core.meetings().len(), 1);
+        core.link_changed(nonce, false);
+        core.link_changed(nonce, true);
+        assert_eq!((core.meetings(), core.lines()), (vec![], vec![]), "what is over is over");
+        assert_eq!(link_jobs(&core.poll(at(9))), [LinkAction::Lost]);
+    }
+
+    #[test]
+    fn a_connection_from_before_the_app_started_is_no_connection() {
+        let mut core = Core::default();
+        let mut there = sets_out(true);
+        there.visits[0].state = VisitState::Active;
+        assert_eq!(link_jobs(&run(&mut core, &there, at(0))), [LinkAction::Lost]);
+        assert_eq!(core.lines(), []);
+        // The server has made a new one of it.
+        there.revision += 1;
+        there.visits[0].link = Some(LinkTo { epoch: 4, nonce: Uuid::from_u128(71), up: false, ice: Vec::new() });
+        core.saw_revision(there.revision);
+        assert_eq!(link_jobs(&run(&mut core, &there, at(1))), []);
+        assert_eq!(core.lines()[0].call.nonce, Uuid::from_u128(71));
+    }
+
+    #[test]
+    fn a_visit_that_is_to_end_is_asked_for_until_the_server_knows() {
+        let mut core = Core::default();
+        let mut there = sets_out(false);
+        there.visits[0].state = VisitState::Active;
+        run(&mut core, &there, at(0));
+        core.end_visit(there.visits[0].id);
+        assert_eq!(core.lines(), []);
+        let leaves =
+            |jobs: Vec<Job>| jobs.into_iter().find(|job| matches!(job, Job::Report { action: VisitAction::Leave, .. }));
+        let job = leaves(core.poll(at(1))).unwrap();
+        core.finished(job, Err(Error::Offline), at(1), at(1));
+        assert_eq!(leaves(core.poll(at(5))), Some(job));
     }
 
     #[test]

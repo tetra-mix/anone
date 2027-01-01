@@ -1,7 +1,7 @@
-import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, Look, Mood, Nature, Pastime, Pin, Visit, VisitAction } from '@anone/contracts'
+import type { Deeds, Errand, ErrandDone, Fondness, Habit, Lease, LinkAction, Look, Mood, Nature, Pastime, Pin, Signal, Visit, VisitAction } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
 import { type Outcome, type Ties, areCross, bondOf, closeness, lived, outcomeOf, strangers } from './bond.ts'
-import { type Env, homeOf, mascotOf } from './env.ts'
+import { type Env, homeOf, iceOf, mascotOf } from './env.ts'
 import { type Diary, type Tally, begin, dayOf, emptyDiary, fondnessOf, goOut, grow, hear, newborn, nothing, startOf, sum } from './growth.ts'
 import { type Felt, moodAfter } from './mood.ts'
 import { MAX_OUTINGS_PER_DAY, SAME_HOME_MS, answerCall, soonMs, stayFor, waitMs } from './outing.ts'
@@ -12,7 +12,7 @@ import { happened, isLoose, talesOf } from './tale.ts'
 import { type Happening, type Idea, RuleThinker, type ThinkInput, type Thinker, GOAL_KINDS, check } from './thinker.ts'
 import { type Goal, type Peer, SHAPE as THOUGHTS, Thoughts, daytimeOf } from './thoughts.ts'
 import { type Traits, traitsOf } from './traits.ts'
-import { type Input, LEASE_MS, PREPARE_MS, type Party, RENEW_MS, type Trip, nextTick, step, viewFor } from './visit.ts'
+import { CONNECT_MS, type Input, LEASE_MS, PREPARE_MS, type Party, RENEW_MS, type Trip, isLinked, nextTick, step, viewFor } from './visit.ts'
 
 /** From when nobody could have it over until it tries again. */
 const RETRY_MS = 15 * 60_000
@@ -25,6 +25,10 @@ const AWAY_MS = 5 * 60_000
 /** From the end of a visit until it is clear what has happened there. The last of it may arrive after the mascot has left. */
 const SETTLES_MS = 20_000
 const KEEP_CLOSED_MS = 30 * 24 * 3_600_000
+/** From one try to get to a friend until the next, when nothing came of the first. */
+const TRY_AGAIN_MS = 60_000
+/** How often one side may send the same connection. What is lost is sent again. */
+const MOST_SIGNALS = 20
 
 /** It thinks this long after someone has begun to show it, and then again after the last time. */
 const THINKS_FIRST_MS = 5 * 60_000
@@ -80,6 +84,8 @@ export interface Audience {
   traits: Traits
   habits: Habit[]
   into: Pastime[]
+  /** On the PC of its owner, so the server has nothing to say for it. */
+  thinksElsewhere: boolean
 }
 
 /** The same one, when nothing of it has changed. */
@@ -108,6 +114,8 @@ export class Mascot extends DurableObject<Env> {
   /** Who has stopped being a friend while it looked for someone to visit. */
   private readonly parted = new Set<string>()
   private readonly settling = new Set<string>()
+  /** For the latest connection, by who has sent them. */
+  private signals = { nonce: '', owner: 0, host: 0 }
   /** For trying it out: how many times faster the days go by. */
   private readonly pace = Number(this.env.PACE) || 1
 
@@ -141,6 +149,63 @@ export class Mascot extends DurableObject<Env> {
     const stayed = (this.now() - (trip.startedAt ?? this.now())) * this.pace
     const answer = answerCall(this.traits(), stayed, this.dice)
     return this.change(userId, visitId, (by) => ({ type: 'call', by, ...answer, inMs: answer.inMs / this.pace }))
+  }
+
+  /** What one of the two PCs says of the link between them. */
+  async link(userId: string, visitId: string, type: LinkAction, nonce: string): Promise<Result<Visit>> {
+    const next = crypto.randomUUID()
+    return this.change(userId, visitId, (by) => ({ type, by, nonce, next }))
+  }
+
+  /** Hands on what one of the two PCs needs to find the other, and keeps nothing of it. */
+  async signal(userId: string, visitId: string, signal: Signal): Promise<Result<null>> {
+    if (!this.self()) return fail('NOT_FOUND')
+    this.tick()
+    const trip = this.trip(visitId)
+    const party = trip && this.partyOf(trip, userId)
+    if (!trip || !party) return fail('NOT_FOUND')
+    const isOpen = trip.state === 'connecting' || trip.state === 'active'
+    if (!isOpen || trip.line?.nonce !== signal.nonce) return fail('CONFLICT')
+    if ((signal.kind === 'offer') !== (party === 'owner')) return fail('INVALID')
+    if (this.signals.nonce !== signal.nonce) this.signals = { nonce: signal.nonce, owner: 0, host: 0 }
+    if (++this.signals[party] > MOST_SIGNALS) return fail('TOO_MANY')
+    const isHeard = await homeOf(this.env, party === 'owner' ? trip.hostId : trip.ownerId).signal(visitId, signal)
+    return isHeard ? ok(null) : fail('UNAVAILABLE')
+  }
+
+  /** From now on its head is on the PC of its owner, or here again. */
+  async thinkElsewhere(isSo: boolean) {
+    if (!this.self() || this.isElsewhere === isSo) return
+    this.ctx.storage.kv.put('elsewhere', isSo)
+    // Nobody is left who could speak for it there.
+    if (!isSo) for (const trip of this.open()) if (trip.line) this.apply(trip, { type: 'leave', by: 'owner' })
+    if (!isSo) this.plan({ wish: this.now() + waitMs(this.traits(), this.dice) / this.pace })
+    await this.deliver()
+  }
+
+  /** Its head wants to go and see a friend. Of why that cannot be, it learns no more than what it may know. */
+  async goToSee(userId: string, hostId: string): Promise<Result<Visit>> {
+    const self = this.self()
+    if (self?.ownerId !== userId) return fail('NOT_FOUND')
+    this.tick()
+    // The answer may have been lost, and it asks again.
+    const away = this.away()
+    if (away) return away.line && away.hostId === hostId ? this.view(userId, away) : fail('CONFLICT')
+    if (!this.isElsewhere || this.setsOut) return fail('CONFLICT')
+    if (this.outingsLeft() <= 0 || this.hasJustTried()) return fail('TOO_MANY')
+    this.setsOut = true
+    this.parted.clear()
+    try {
+      const friend = (await homeOf(this.env, userId).friendsOfMine()).find((one) => one.userId === hostId)
+      if (!friend) return fail('NOT_FOUND')
+      if (areCross(this.tiesWith(friend.mascotId, hostId), this.now())) return fail('UNAVAILABLE')
+      const trip = await this.embark(friend, true)
+      if (!trip) return fail('UNAVAILABLE')
+      await this.deliver()
+      return this.view(userId, this.trip(trip.id) ?? trip)
+    } finally {
+      this.setsOut = false
+    }
   }
 
   /** The host gives it something to say at home. */
@@ -255,7 +320,7 @@ export class Mascot extends DurableObject<Env> {
     const lease = this.lend({ epoch, until: 0 })
     if (lease.ok) lease.value.mood = moodAfter(this.felt(), this.now(), this.pace)
     this.ctx.storage.kv.put('diary', begin(this.diary(), dayOf(this.now()), epoch, userId))
-    const stay = this.away()
+    const stay = this.stay()
     if (stay) this.save({ ...stay, epochs: [...stay.epochs, epoch] })
     await this.growUp()
     await this.schedule()
@@ -288,7 +353,9 @@ export class Mascot extends DurableObject<Env> {
     this.plan({ spoken: this.now() })
     const { mascotName, ownerId } = self
     const { habits, into = [] } = self.nature
-    return { mascotName, ownerId, visitId: this.away()?.id ?? null, traits: this.traits(), habits, into }
+    const stay = this.stay()
+    const thinksElsewhere = stay ? !!stay.line : this.isElsewhere
+    return { mascotName, ownerId, visitId: stay?.id ?? null, traits: this.traits(), habits, into, thinksElsewhere }
   }
 
   async alarm() {
@@ -325,7 +392,9 @@ export class Mascot extends DurableObject<Env> {
     // The one whose screen it leaves says that it is hidden, so the lease is over.
     const leaves =
       input.type === 'hidden' &&
-      ((trip.state === 'preparing' && input.by === 'owner') || (trip.state === 'returning' && input.by === 'host'))
+      ((trip.state === 'preparing' && input.by === 'owner') ||
+        (trip.state === 'connecting' && input.by === 'owner' && isLinked(trip)) ||
+        (trip.state === 'returning' && input.by === 'host'))
     if (leaves) this.endLease()
     const next = step(trip, input, { now: this.now(), leaseUntil: this.held().until })
     if (!next || next === trip) return next
@@ -392,7 +461,7 @@ export class Mascot extends DurableObject<Env> {
     const mine = into(this.likings())
     const { wasOut, theirs } = await mascotOf(this.env, trip.hostMascotId).met(from, outcome, had, trip.startedAt!, trip.endedAt!, mine, together)
     if (outcome.met && !deeds.quarrels) await this.catchOn(trip.id, theirs, together)
-    if (this.ties().some((ties) => ties.mascotId === trip.hostMascotId)) {
+    if (!this.isElsewhere && this.ties().some((ties) => ties.mascotId === trip.hostMascotId)) {
       const alone = [deeds.strokes > 0 && ('petted' as const), trip.pin && ('pin' as const), wasOut && ('host_out' as const)]
       this.thoughts.remember({
         id: trip.id,
@@ -404,7 +473,10 @@ export class Mascot extends DurableObject<Env> {
       if (this.held().until > this.now()) this.thinking({ next: this.now() })
     }
     const traits = this.traits()
-    const tales = talesOf(trip, happened(trip, deeds, wasOut), traits, this.now(), this.dice, this.pace)
+    // Its head knows itself what has happened. Only what the person there has given it to say went by the server.
+    const tales = talesOf(trip, happened(trip, deeds, wasOut), traits, this.now(), this.dice, this.pace).filter(
+      ({ kind }) => !trip.line || kind === 'message',
+    )
     await homeOf(this.env, self.ownerId).hearOf(trip.id, trip.hostId, tales)
     this.ctx.storage.kv.delete(`outcome:${trip.id}`)
   }
@@ -425,7 +497,7 @@ export class Mascot extends DurableObject<Env> {
       .toArray()
       .map((row): Trip => JSON.parse(row.data))
       .some((trip) => trip.startedAt !== null && trip.startedAt <= from && (trip.endedAt ?? Infinity) >= to)
-    if (!wasOut) this.thoughts.remember({ id: outcome.visitId, kind: 'hosted', day: dayOf(from), peer: guest, had })
+    if (!wasOut && !this.isElsewhere) this.thoughts.remember({ id: outcome.visitId, kind: 'hosted', day: dayOf(from), peer: guest, had })
     const theirs = into(this.likings())
     if (!wasOut && outcome.met && !had.includes('quarrelled')) await this.catchOn(outcome.visitId, others, together)
     return { wasOut, theirs }
@@ -451,7 +523,7 @@ export class Mascot extends DurableObject<Env> {
   /** Goes to see a friend when it feels like it. Nobody is asked, and nobody hears of it when it stays. */
   private async setOut() {
     const self = this.self()
-    if (!self || this.setsOut || this.away()) return
+    if (!self || this.isElsewhere || this.setsOut || this.away()) return
     const now = this.now()
     const longs = now >= this.plans().wish
     // Someone that it has in mind to see. That changes where it goes, and when, but nothing of what follows.
@@ -471,8 +543,7 @@ export class Mascot extends DurableObject<Env> {
     if (now < free) return later(free)
     const traits = this.traits()
     const today = dayOf(now)
-    const { days } = this.diary()
-    const left = MAX_OUTINGS_PER_DAY * this.pace - (days.find((d) => d.day === today)?.counts.outings ?? 0)
+    const left = this.outingsLeft()
     if (left <= 0)
       return later(startOf(today + 1) + waitMs(traits, this.dice) / 2)
 
@@ -492,61 +563,75 @@ export class Mascot extends DurableObject<Env> {
       if (!friends.length) return later(now + NO_FRIENDS_MS / this.pace)
       const isInMind = (friend: { mascotId: string }) => friend.mascotId === goal?.peer?.mascotId
       const open = this.order(friends, traits.openness).filter((f) => !plans.some(({ peer }) => peer?.mascotId === f.mascotId))
-      for (const { userId, mascotId, note } of [...open.filter(isInMind), ...open.filter((f) => longs && !isInMind(f))]) {
-        const id = crypto.randomUUID()
-        const ties = this.tiesWith(mascotId, userId)
-        // It stays longer with someone it likes, but never beyond the hour.
-        const stayMs = Math.max(15 * 60_000, stayFor(traits, this.dice) * (0.6 + 0.004 * closeness(self.mascotId, ties))) / this.pace
-        const host = homeOf(this.env, userId)
-        const until = this.now() + PREPARE_MS + stayMs + 10 * 60_000
-        const there = await host.receive(id, self.ownerId, until).catch(() => null)
-        if (!there) continue
-        if (this.parted.has(userId)) {
-          await host.releaseRoom(id).catch(() => {})
-          continue
-        }
-        const wanted = isInMind({ mascotId }) ? this.thoughts.goal(goal!.id) : undefined
+      for (const friend of [...open.filter(isInMind), ...open.filter((f) => longs && !isInMind(f))]) {
         // It has changed its mind, or they are no friends any more, while the home answered.
-        if (!longs && wanted?.state !== 'planned') return void (await host.releaseRoom(id).catch(() => {}))
-        const trip: Trip = {
-          id,
-          mascotId: self.mascotId,
-          mascotName: self.mascotName,
-          // They may have changed while the homes answered.
-          look: this.self()!.look,
-          nature: this.self()!.nature,
-          ownerId: self.ownerId,
-          ownerName: self.ownerName,
-          hostId: userId,
-          hostName: there.name,
-          hostMascotId: mascotId,
-          hostMascotName: there.mascotName,
-          bond: bondOf(self.mascotId, ties),
-          reply: null,
-          epochs: [],
-          state: 'preparing',
-          note,
-          deadline: this.now() + PREPARE_MS,
-          called: null,
-          reason: null,
-          pin: null,
-          version: 1,
-          stayMs,
-          hostReady: false,
-          sourceHidden: false,
-          startedAt: null,
-          calledAt: null,
-          endedAt: null,
-          goalId: wanted?.id ?? null,
-        }
-        if (wanted) this.thoughts.save({ ...wanted, state: 'executing' })
-        this.sql.exec('insert into trips values (?, ?, ?, ?)', trip.id, trip.state, this.now(), JSON.stringify(trip))
-        this.notify(trip)
-        return
+        const wanted = () => (isInMind(friend) ? this.thoughts.goal(goal!.id) : undefined)
+        const goes = () => longs || wanted()?.state === 'planned'
+        if (await this.embark(friend, false, goes, wanted)) return
+        if (!goes()) return
       }
     } finally {
       this.setsOut = false
     }
+  }
+
+  /** Asks whether it can come, and sets out if so. `goes`: it still wants to when the home has answered. */
+  private async embark(
+    { userId, mascotId, note }: { userId: string; mascotId: string; note: string | null },
+    links: boolean,
+    goes = () => true,
+    wanted: () => Goal | undefined = () => undefined,
+  ): Promise<Trip | null> {
+    const id = crypto.randomUUID()
+    const ties = this.tiesWith(mascotId, userId)
+    const { mascotId: me, ownerId, ownerName, mascotName } = this.self()!
+    // It stays longer with someone it likes, but never beyond the hour.
+    const stayMs = Math.max(15 * 60_000, stayFor(this.traits(), this.dice) * (0.6 + 0.004 * closeness(me, ties))) / this.pace
+    const host = homeOf(this.env, userId)
+    const until = this.now() + PREPARE_MS + stayMs + 10 * 60_000
+    const there = await host.receive(id, ownerId, until, links).catch(() => null)
+    if (!there) return null
+    if (this.parted.has(userId) || !goes()) {
+      await host.releaseRoom(id).catch(() => {})
+      return null
+    }
+    const goal = wanted()
+    const trip: Trip = {
+      id,
+      mascotId: me,
+      mascotName,
+      // They may have changed while the homes answered.
+      look: this.self()!.look,
+      nature: this.self()!.nature,
+      ownerId,
+      ownerName,
+      hostId: userId,
+      hostName: there.name,
+      hostMascotId: mascotId,
+      hostMascotName: there.mascotName,
+      bond: bondOf(me, ties),
+      reply: null,
+      epochs: [],
+      state: links ? 'connecting' : 'preparing',
+      note,
+      deadline: this.now() + (links ? CONNECT_MS : PREPARE_MS),
+      called: null,
+      reason: null,
+      pin: null,
+      version: 1,
+      stayMs,
+      hostReady: false,
+      sourceHidden: false,
+      startedAt: null,
+      calledAt: null,
+      endedAt: null,
+      goalId: goal?.id ?? null,
+      ...(links && { line: { epoch: this.nextLine(), nonce: crypto.randomUUID(), up: { owner: false, host: false }, lostAt: null } }),
+    }
+    if (goal) this.thoughts.save({ ...goal, state: 'executing' })
+    this.sql.exec('insert into trips values (?, ?, ?, ?)', trip.id, trip.state, this.now(), JSON.stringify(trip))
+    this.notify(trip)
+    return trip
   }
 
   /** The friends to try, the one it would like to see most first. It does not go to the same place twice in a
@@ -574,7 +659,12 @@ export class Mascot extends DurableObject<Env> {
 
   /** It can be switched off for all of them. Then they live as if they had nothing in mind. */
   private get thinks() {
-    return this.env.THINKING !== 'off'
+    return this.env.THINKING !== 'off' && !this.isElsewhere
+  }
+
+  /** Its head is on the PC of its owner. Then it does nothing of its own accord here. */
+  private get isElsewhere() {
+    return this.ctx.storage.kv.get<boolean>('elsewhere') ?? false
   }
 
   private felt() {
@@ -742,7 +832,7 @@ export class Mascot extends DurableObject<Env> {
         try {
           if (party === 'after') {
             if (trip) await this.settle(trip)
-          } else if (trip) await homeOf(this.env, party === 'owner' ? trip.ownerId : trip.hostId).visitChanged(viewFor(party, trip, isLoose(this.traits())))
+          } else if (trip) await homeOf(this.env, party === 'owner' ? trip.ownerId : trip.hostId).visitChanged(viewFor(party, trip, isLoose(this.traits()), iceOf(this.env)))
           if (this.trip(trip_id)?.version === trip?.version)
             this.sql.exec('delete from notices where trip_id = ? and party = ?', trip_id, party)
         } catch {
@@ -764,7 +854,7 @@ export class Mascot extends DurableObject<Env> {
     const ticks = this.open().map((trip) => nextTick(trip, until))
     const { due } = this.sql.exec<{ due: number | null }>('select min(due_at) due from notices').one()
     const isHome = !ticks.length && !!this.self()
-    const wish = isHome ? this.plans().wish : null
+    const wish = isHome && !this.isElsewhere ? this.plans().wish : null
     const next = Math.min(...[...ticks, due, wish, ...(this.self() && this.thinks ? this.thinksAt(isHome) : [])].filter((t) => t !== null))
     if (Number.isFinite(next)) await this.ctx.storage.setAlarm(Math.max(next, this.now()))
     else await this.ctx.storage.deleteAlarm()
@@ -785,7 +875,7 @@ export class Mascot extends DurableObject<Env> {
 
   private lend({ epoch }: Held): Result<Lease> {
     const now = this.now()
-    const stay = this.away()
+    const stay = this.stay()
     const until = Math.min(now + LEASE_MS, stay?.deadline ?? Infinity)
     this.ctx.storage.kv.put<Held>('held', { epoch, until })
     // At home nothing waits for the lease, so there is no alarm to move.
@@ -804,7 +894,34 @@ export class Mascot extends DurableObject<Env> {
 
   private isWith(userId: string) {
     const away = this.away()
-    return away ? away.state === 'active' && away.hostId === userId : this.self()?.ownerId === userId
+    // Until the two PCs have found each other, nobody knows whether it can go at all.
+    const isStillHome = !away || (away.state === 'connecting' && !isLinked(away))
+    return isStillHome ? this.self()?.ownerId === userId : away.state === 'active' && away.hostId === userId
+  }
+
+  /** The trip, once it is there. */
+  private stay() {
+    const away = this.away()
+    return away?.state === 'active' ? away : undefined
+  }
+
+  private outingsLeft() {
+    const today = dayOf(this.now())
+    return MAX_OUTINGS_PER_DAY * this.pace - (this.diary().days.find((d) => d.day === today)?.counts.outings ?? 0)
+  }
+
+  /** No two visits have the same number. */
+  private nextLine() {
+    const next = (this.ctx.storage.kv.get<number>('lines') ?? 0) + 1
+    this.ctx.storage.kv.put('lines', next)
+    return next
+  }
+
+  private hasJustTried() {
+    return this.sql
+      .exec<{ data: string }>('select data from trips where created_at > ?', this.now() - TRY_AGAIN_MS / this.pace)
+      .toArray()
+      .some((row) => (JSON.parse(row.data) as Trip).startedAt === null)
   }
 
   /** The trip that has the mascot, if one does. */
@@ -829,7 +946,7 @@ export class Mascot extends DurableObject<Env> {
   }
 
   private view(userId: string, trip: Trip): Result<Visit> {
-    return ok(viewFor(userId === trip.ownerId ? 'owner' : 'host', trip, isLoose(this.traits())))
+    return ok(viewFor(userId === trip.ownerId ? 'owner' : 'host', trip, isLoose(this.traits()), iceOf(this.env)))
   }
 
   private self(): Self | undefined {

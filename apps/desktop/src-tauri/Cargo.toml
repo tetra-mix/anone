@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 ambit = { path = "../../../crates/ambit", optional = true }
 anone-core = { path = "../../../crates/anone-core" }
+anone-mind = { path = "../../../crates/anone-mind" }
 anone-stage = { path = "../../../crates/stage" }
 keyring = "4"
 # See crates/stage.

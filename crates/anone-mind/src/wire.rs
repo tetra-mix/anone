@@ -13,7 +13,7 @@ pub const LONGEST: usize = 2_048;
 pub struct Envelope {
     pub version: u32,
     pub visit: Uuid,
-    /// Of the lease under which the mascot is there.
+    /// Of the visit, as the server has numbered it.
     pub epoch: u64,
     /// From 1, and one more each time.
     pub seq: u64,

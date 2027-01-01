@@ -42,6 +42,9 @@ jobs:
       # With llama.cpp, which takes a while to build. No model is downloaded, so this only shows that it builds and links.
       - run: cargo clippy -p anone-voice --all-targets --features llama -- -D warnings
       - run: cargo test -p anone-voice --features llama
+      # Reads a window that it opens itself, to see that what is typed or hidden stays out.
+      - if: runner.os != 'Linux'
+        run: cargo test -p anone-sense --lib -- --ignored --nocapture
       # The real window on a real screen, with the mouse of the system.
       - if: runner.os == 'Linux'
         run: |
