@@ -79,7 +79,7 @@ pub trait Model: Send {
 
 利用条件は、sarashina2.2 が MIT、Qwen3 と LLM-jp が Apache-2.0、LFM2.5 が独自（年間売上 1,000 万ドル未満なら商用可、配るときは条件文を添える）。
 
-**いまの第一候補は sarashina2.2 0.5B と LFM2.5 1.2B JP。** RFC の主候補の Qwen3 0.6B は、日本語の短文では見劣りした。07 の比較で決める。
+**いまの第一候補は sarashina2.2 0.5B と LFM2.5 1.2B JP。** RFC の主候補の Qwen3 0.6B は、日本語の短文では見劣りした。07 の比較では、よさの差は言えなかった（[results.md](results.md) §3）。軽い sarashina2.2 0.5B を先に勧める。
 
 ## 6. 予算
 
