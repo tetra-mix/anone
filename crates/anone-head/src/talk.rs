@@ -392,7 +392,6 @@ mod tests {
 
     fn store() -> Store {
         let mut store = Store::in_memory().unwrap();
-        store.set_shares(true).unwrap();
         for event in tastes_of(Uuid::from_u128(7), NOW) {
             store.remember(&event, &event.fact, None).unwrap();
         }

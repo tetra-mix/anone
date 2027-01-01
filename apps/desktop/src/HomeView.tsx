@@ -76,9 +76,9 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
   const [room] = useState(() => new Room(still))
   const offers = useHost<Offer[]>('offers', host.offers)
   const inside = useInside()
-  const [asks, setAsks] = useState(false)
+  const [isExplained, setExplained] = useState(true)
   useEffect(() => void host.wardrobe().then(setWardrobe), [])
-  useEffect(() => void host.asksToShare().then(setAsks, () => {}), [])
+  useEffect(() => void host.isSharingExplained().then(setExplained, () => {}), [])
 
   const own = inside.find((one) => one.place === 'own')
   const guest = inside.find((one) => one.place === 'guest')
@@ -205,7 +205,7 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
                       )}
                     </div>
                     {/* There is nobody to tell before. */}
-                    {asks && friends > 0 && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
+                    {!isExplained && friends > 0 && <Tells name={me.mascotName} done={() => setExplained(true)} />}
                     {friends > 0 && <Comings state={state} />}
                   </div>
                 )}
@@ -228,12 +228,12 @@ export function House({ snapshot, state, start = 'home', went }: { snapshot: Sna
                       </Section>
                     )}
                     {hasOffers && (
-                      <Section title="思い出の探し方">
+                      <Section title="記憶の検索">
                         <Readers offers={offers.filter((offer) => offer.job === 'meanings')} isBusy={isGetting} />
                       </Section>
                     )}
                     {snapshot.ownHead && (
-                      <Section title="見てもいいもの">
+                      <Section title="画面の読み取り">
                         <WatchView name={me.mascotName} />
                       </Section>
                     )}
@@ -358,9 +358,9 @@ export function Offers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean })
     <>
       <p className="px-1 text-sm text-sub">
         {used
-          ? `${used.name}が、このPCの中で返事を作っています。`
-          : 'インストールすると、このPCの中で返事を作ります。しなくても、決まった言い方で返事をします。'}
-        話したことは、モデルを作った会社にも届きません。
+          ? `${used.name}が、このPCの中で返事を作ります。`
+          : 'インストールすると、会話に合わせて返事ができるようになります。返事は、このPCの中で作ります。'}
+        話したことは、モデルの開発元には届きません。
       </p>
       <OfferRows offers={offers} isBusy={isBusy} />
     </>
@@ -373,9 +373,9 @@ export function Readers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }
     <>
       <p className="px-1 text-sm text-sub">
         {offers.some((offer) => offer.inUse)
-          ? '言い方が違っても、意味の近い思い出を見つけます。'
-          : 'いまは、同じ言葉が入った思い出だけを見つけます。インストールすると、言い方が違っても見つけます。'}
-        このモデルは、このPCの中だけで動きます。
+          ? '言い方が違っても、前のことを思い出せます。'
+          : 'インストールすると、言い方が違っても、前のことを思い出せるようになります。'}
+        このPCの中だけで動き、画面の文字を読むときにも使います。
       </p>
       <OfferRows offers={offers} isBusy={isBusy} />
     </>
@@ -389,7 +389,7 @@ function OfferRows({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
     <>
       <Rows>
         {offers.map((offer) => (
-          <OfferRow key={offer.id} offer={offer} get={used ? 'こちらに替える' : 'インストール'} primary={!used} waits={isBusy} />
+          <OfferRow key={offer.id} offer={offer} get={used ? '切り替える' : 'インストール'} primary={!used} waits={isBusy} />
         ))}
       </Rows>
     </>
@@ -421,7 +421,7 @@ export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: st
     <div className="space-y-3">
       <Row title={offer.name} hint={`${offer.madeBy}・約${mb(offer.bytes)}`}>
         {offer.getting !== null ? (
-          <Button onClick={() => run(host.stopOffer)}>やめる</Button>
+          <Button onClick={() => run(host.stopOffer)}>中止</Button>
         ) : offer.inUse ? (
           <Button disabled={busy} onClick={() => run(() => host.removeOffer(offer.id))}>
             削除
@@ -451,26 +451,18 @@ export function OfferRow({ offer, get, primary, waits }: { offer: Offer; get: st
   )
 }
 
-/** Asked once, before anything is told to anyone. */
-export function MayShare({ name, done }: { name: string; done: () => void }) {
+/** Said once, as soon as there is a friend. */
+export function Tells({ name, done }: { name: string; done: () => void }) {
   const { busy, error, run } = useAction()
-  const answer = async (on: boolean) => {
-    if (await run(() => host.setShares(on))) done()
-  }
   return (
     <Card>
-      <p className="text-lg font-bold">「日記のこと、友達に話してもいい？」</p>
+      <p className="text-lg font-bold">日記のことを、友達に話します</p>
       <p className="text-sm text-sub">
-        {name}は、見たことや話したことを日記につけます。「いいよ」にすると、友達と、その子に話します。「ないしょ」と言ったことは話しません。日記でいつでも変えられます。
+        {name}は、日記に書いたことを、10分たってから、友達とその子に話します。話してほしくないことは、日記でマーカーを引いてください。
       </p>
-      <div className="flex gap-2">
-        <Button primary disabled={busy} onClick={() => answer(true)}>
-          いいよ
-        </Button>
-        <Button disabled={busy} onClick={() => answer(false)}>
-          だめ
-        </Button>
-      </div>
+      <Button primary disabled={busy} onClick={async () => (await run(host.hasExplainedSharing)) && done()}>
+        わかった
+      </Button>
       <Problem text={error} />
     </Card>
   )
@@ -530,7 +522,7 @@ export const Rest = ({ until }: { until: number | null }) => (
 export const RelayOnly = ({ on }: { on: boolean }) => (
   <Switch
     label="友達にIPアドレスを見せない"
-    hint="遊びに行くときは、友達のPCと直接つなぐので、IPアドレスが伝わることがあります。オンにすると、いつも中継を通します。次につなぐときから変わります。"
+    hint="ふだんは友達のPCと直接つながるので、IPアドレスが伝わることがあります。オンにすると、次からサーバーを通してつながります。"
     on={on}
     change={host.setRelayOnly}
   />
@@ -538,7 +530,7 @@ export const RelayOnly = ({ on }: { on: boolean }) => (
 
 /** Whether mascots recall what this person has said to them before. */
 export const Remembers = ({ on }: { on: boolean }) => (
-  <Switch label="前に話したことを覚えていてもらう" hint="やめても、「前の話」は30日残り、いつでも消せます。" on={on} change={host.remember} />
+  <Switch label="会話を記憶する" hint="オフにしても、「前の話」は30日残ります。いつでも消せます。" on={on} change={host.remember} />
 )
 
 interface SwitchProps {

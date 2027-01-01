@@ -112,7 +112,6 @@ const withMimo = { place: 'away', peer: aki.mascotId } as const
 
 /** In the words of diary.rs. */
 export const diary: Diary = {
-  shares: true,
   lines: [
     line(1, 4, 10, '好きな色は青。'),
     line(2, 4, 10, 'ミモと友達になった。うれしかった。', { peer: aki.mascotId }),
