@@ -1169,6 +1169,11 @@ impl Director {
         self.member(place).map_or_else(Body::default, |member| member.body)
     }
 
+    /// Whether the person carries them, or they fall or leap.
+    pub fn is_off_the_ground(&self) -> bool {
+        self.is_held() || self.air.is_up()
+    }
+
     /// Whether a mascot does something of its own while nothing is asked of it. That would go against what it shows.
     pub fn is_at_ease(&self, place: Place) -> bool {
         self.held.as_ref().is_none_or(|held| held.place != place)

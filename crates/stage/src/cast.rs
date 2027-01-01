@@ -3,7 +3,7 @@ use crate::{
     director::things::Prop,
     gesture::{Gesture, Reaction},
 };
-use ambit::{Error, Rect, Renderer, Result};
+use ambit::{Error, Rect, Renderer, Result, Shadow};
 use anone_behavior::Thing;
 use anone_core::{
     Actor, Place, Scene,
@@ -29,10 +29,12 @@ pub struct Cast {
     members: Vec<Member>,
     /// The things that have been brought so far. None could not be, and they do without it.
     things: Vec<(u64, Option<Held>)>,
+    /// What each of them casts.
+    shade: Shadow,
 }
 
-/// How a thing was last turned, leaned and pressed.
-type Held = ((f32, f32), (f64, f64));
+/// How a thing was last turned, leaned and pressed, and what it cast.
+type Held = ((f32, f32), (f64, f64), Shadow);
 
 struct Member {
     place: Place,
@@ -43,6 +45,7 @@ struct Member {
     reduced_motion: bool,
     face: (f32, f32),
     bend: (f64, f64),
+    shadow: Shadow,
     /// How strong each expression is held.
     held: [Option<f64>; HELD],
     gestures: bool,
@@ -75,7 +78,7 @@ fn name(thing: Thing) -> &'static str {
 
 impl Cast {
     pub fn new(renderer: Renderer) -> Self {
-        Self { renderer, members: Vec::new(), things: Vec::new() }
+        Self { renderer, members: Vec::new(), things: Vec::new(), shade: Shadow::default() }
     }
 
     pub fn renderer(&mut self) -> &mut Renderer {
@@ -174,6 +177,21 @@ impl Cast {
         Ok(())
     }
 
+    /// Has a mascot cast a shadow, until it is told otherwise.
+    pub fn shade(&mut self, place: Place, shadow: Shadow) -> Result {
+        let Some(member) = self.members.iter_mut().find(|m| m.place == place) else { return Ok(()) };
+        if member.shadow != shadow {
+            self.renderer.cast(number(place), &shadow)?;
+            member.shadow = shadow;
+        }
+        Ok(())
+    }
+
+    /// The same for all that they have.
+    pub fn shade_things(&mut self, shadow: Shadow) {
+        self.shade = shadow;
+    }
+
     /// Gets something ready to be drawn, and says whether it can be.
     fn bring(&mut self, prop: &Prop) -> Result<bool> {
         let number = number_of(prop);
@@ -182,7 +200,7 @@ impl Cast {
             None => {
                 let loaded = self.renderer.load(number, name(prop.thing));
                 let held = match loaded.and_then(|()| self.renderer.set_gestures(number, false)) {
-                    Ok(()) => Some(((0.0, 0.0), (0.0, 1.0))),
+                    Ok(()) => Some(((0.0, 0.0), (0.0, 1.0), Shadow::default())),
                     Err(error) => {
                         eprintln!("a thing cannot be shown: {error}");
                         None
@@ -192,7 +210,7 @@ impl Cast {
                 self.things.len() - 1
             }
         };
-        let Some((face, bend)) = &mut self.things[index].1 else { return Ok(false) };
+        let Some((face, bend, shadow)) = &mut self.things[index].1 else { return Ok(false) };
         if *face != prop.face {
             self.renderer.face(number, prop.face.0.into(), prop.face.1.into())?;
             *face = prop.face;
@@ -200,6 +218,10 @@ impl Cast {
         if *bend != (prop.roll, prop.stretch) {
             self.renderer.bend(number, prop.roll, prop.stretch)?;
             *bend = (prop.roll, prop.stretch);
+        }
+        if *shadow != self.shade {
+            self.renderer.cast(number, &self.shade)?;
+            *shadow = self.shade;
         }
         Ok(true)
     }
@@ -283,6 +305,7 @@ impl Member {
             reduced_motion: false,
             face: (0.0, 0.0),
             bend: (0.0, 1.0),
+            shadow: Shadow::default(),
             held: [None; HELD],
             gestures: true,
             waiting: None,

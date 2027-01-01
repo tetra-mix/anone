@@ -27,6 +27,8 @@ mod lines;
 #[cfg_attr(not(feature = "ambit"), allow(dead_code))]
 mod marks;
 mod overlay;
+#[cfg(feature = "ambit")]
+mod shade;
 mod speech;
 mod stage;
 #[cfg(feature = "ambit")]
