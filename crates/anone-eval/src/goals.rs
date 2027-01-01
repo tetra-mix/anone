@@ -320,3 +320,19 @@ pub fn rows(cases: &[Case], seed: u64, name: &str, mut model: Option<&mut dyn Mo
     }
     rows
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_seed_makes_other_cases_even_for_the_rules() {
+        let of = |is_holdout, seed| -> Vec<Situation> {
+            cases(is_holdout, 5, seed).into_iter().map(|case| case.now).collect()
+        };
+        let (tune, holdout) = (of(false, 1), of(true, 2));
+        assert!(
+            tune.iter().zip(&holdout).all(|(a, b)| (a.hour, a.energy, a.curiosity) != (b.hour, b.energy, b.curiosity))
+        );
+    }
+}
