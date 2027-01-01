@@ -117,7 +117,7 @@ function Gallery() {
           </Part>
           <Part title="前のページ">
             <Spread>
-              <DiaryBook diary={diary} state={state} openAt={0} stop={<Button>窓を見るのをやめてもらう</Button>} />
+              <DiaryBook diary={diary} state={state} openAt={0} stop={<Button>画面を見るのをやめる</Button>} />
             </Spread>
           </Part>
           <Part title="まだ何もない">
@@ -151,12 +151,12 @@ function Gallery() {
               <Offers offers={offers} isBusy />
             </Page>
           </Window>
-          <Window title="思い出を探すモデル" height={250}>
+          <Window title="記憶の検索" height={250}>
             <Page>
               <Readers offers={[reader]} isBusy={false} />
             </Page>
           </Window>
-          <Window title="見てもいいアプリを選ぶ" height={900}>
+          <Window title="画面の読み取り" height={900}>
             <Page>
               <Watch name={state.me.mascotName} watching={watching} offers={[{ ...reader, inUse: true }, pictures]} />
             </Page>

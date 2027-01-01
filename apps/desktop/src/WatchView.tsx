@@ -27,7 +27,7 @@ export function StopWatching() {
   return (
     <div>
       <Button disabled={busy} onClick={() => run(() => host.setWatching(false))}>
-        窓を見るのをやめてもらう
+        画面を見るのをやめる
       </Button>
       <Problem text={error} />
     </div>
@@ -40,22 +40,23 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
   const reader = offers.find((offer) => offer.job === 'meanings')
   const pictures = offers.find((offer) => offer.job === 'pictures')
   const isBusy = offers.some((offer) => offer.getting !== null)
-  if (!possible) return <Card>このPCでは、窓を見られません。</Card>
+  if (!possible) return <Card>このPCでは使用できません。</Card>
   return (
     <>
       <Switch
-        label="開いている窓を、10分に1回くらい見てもらう"
-        hint={`${name}が窓のところへ行き、虫眼鏡を出して、窓のふちを光らせます。その2秒後に、一度だけ見ます。いやなときは、${name}をつつけば、見ずにやめます。`}
+        label="アプリの画面を見る"
+        hint={`アプリの画面をたまに見て、日記に書いたり、話題にしたりします。${name}をクリックすると、「見ないで」と伝えられます。`}
         on={on}
         change={host.setWatching}
       />
       {on && (
         <>
           {!mayRead && allowed.length > 0 && (
-            <Problem text="まだ見られません。Macの「システム設定」の「プライバシーとセキュリティ」から「アクセシビリティ」を開いて、anoneを入れてください。" />
+            <Problem text="画面を見るには、Macの「システム設定」→「プライバシーとセキュリティ」→「アクセシビリティ」で、anoneをオンにしてください。" />
           )}
+          <h3 className="px-1 pt-2 font-medium">見てもいいアプリ</h3>
           {apps.length === 0 ? (
-            <p className="px-1 text-sm text-sub">見てほしいアプリを開いてから、ここに戻ってください。</p>
+            <p className="px-1 text-sm text-sub">アプリを開くと、ここに表示されます。</p>
           ) : (
             <Rows>
               {apps.map((app) => (
@@ -65,39 +66,31 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
           )}
           {allowed.length > 0 && reader?.inUse && (
             <>
-              <h3 className="px-1 pt-2 font-medium">自分で書いている文も見ていいアプリ</h3>
+              <h3 className="px-1 pt-2 font-medium">入力中の文章も読み取るアプリ</h3>
               <Rows>
                 {allowed.map((app) => (
                   <SwitchRow key={app.id} label={app.name} on={app.typed} change={(on) => host.allowTyped(app.id, on)} />
                 ))}
               </Rows>
-              <p className="px-1 text-[13px] text-sub">入れるまでは、書きかけの文や検索の言葉は読みません。パスワードの欄は、入れても読みません。</p>
+              <p className="px-1 text-[13px] text-sub">オフの間は、入力中の文章や検索の言葉を読みません。パスワードは、オンにしても読みません。</p>
             </>
           )}
-          <div className="space-y-2 px-1 text-[13px] text-sub">
-            <p>
-              窓に出ている文字を読み、「旅行」「料理」「プログラミング」など、決まった一覧から一つだけ選びます。文字が少ない窓は、一枚だけ絵として撮り、写っているものを選びます。読んだ文字も絵も、すぐに捨てます。保存はせず、どこにも送りません。
-            </p>
-            <p>
-              日記には『旅行のことを見ていたみたいだった』のような一言をつけます。「みたいだった」とつくものは当てたもので、友達には話しません。絵や動画や曲の名前が題名で分かるときは、『「青い海」の絵を描いていた』とつけます。こちらは、友達に話してよいことにしていれば、話すことがあります。日記でいつでも止めたり、消したりできます。
-            </p>
-            <p>お金や体のことなど、人に知られたくなさそうな内容だと思ったら、何も残しません。パスワード、銀行、メール、チャットのアプリは、選べません。お客さんがいる間は見ません。</p>
-          </div>
-          {reader && (
+          {/* Once it is here, it is found where memories are looked for. */}
+          {reader && !reader.inUse && (
             <>
-              <h3 className="px-1 pt-2 font-medium">文字から話題を選ぶモデル</h3>
-              <p className="px-1 text-[13px] text-sub">思い出を探すのと同じモデルです。なければ、窓の題名だけを見ます。</p>
+              <h3 className="px-1 pt-2 font-medium">画面の文字を読み取る</h3>
+              <p className="px-1 text-[13px] text-sub">インストールすると、画面の文字からも話題を見つけます。それまでは、タイトルだけを見ます。</p>
               <Rows>
-                <OfferRow offer={reader} get="インストール" primary={!reader.inUse} waits={isBusy} />
+                <OfferRow offer={reader} get="インストール" primary waits={isBusy} />
               </Rows>
             </>
           )}
           {pictures && (
             <>
-              <h3 className="px-1 pt-2 font-medium">写っているものを見分けるモデル</h3>
-              <p className="px-1 text-[13px] text-sub">文字の少ない、絵や動画の窓のためのものです。なければ、絵は撮りません。</p>
+              <h3 className="px-1 pt-2 font-medium">画像を見分ける</h3>
+              <p className="px-1 text-[13px] text-sub">{pictures.inUse ? 'イラストや動画に、何が写っているかが分かります。' : 'インストールすると、イラストや動画に何が写っているかも分かるようになります。'}</p>
               {pictures.inUse && !maySee && (
-                <Problem text="まだ絵は撮れません。Macの「システム設定」の「プライバシーとセキュリティ」から「画面収録とシステムオーディオ録音」を開いて、anoneを入れてください。そのあと、anoneを開き直してください。" />
+                <Problem text="画像を見分けるには、Macの「システム設定」→「プライバシーとセキュリティ」→「画面収録とシステムオーディオ録音」でanoneをオンにし、anoneを開き直してください。" />
               )}
               <Rows>
                 <OfferRow offer={pictures} get="インストール" primary={false} waits={isBusy} />
@@ -106,6 +99,17 @@ export function Watch({ name, watching, offers }: { name: string; watching: Watc
           )}
         </>
       )}
+      {/* Also before it is on, so that one knows all of it before. */}
+      <h3 className="px-1 pt-2 font-medium">プライバシー</h3>
+      <ul className="list-disc space-y-1.5 pr-1 pl-6 text-[13px] text-sub">
+        <li>見るのは、許可したアプリだけです。約10分おきに見ます。</li>
+        <li>見る2秒前に、ウィンドウのふちが光ります。その間に{name}をクリックすると、見るのをやめます。</li>
+        <li>読み取った文字や画像は、このPCの中だけで使い、すぐに消します。</li>
+        <li>日記に残るのは「旅行のことを見ていたみたいだった」のような一言だけで、いつでも消せます。</li>
+        <li>推測したことは、友達に話しません。タイトルから分かった作品名や曲名は、友達に話すことを許可していれば、話すことがあります。</li>
+        <li>お金や健康など、人に知られたくない内容だと判断したときは、何も残しません。</li>
+        <li>パスワード管理、銀行、メール、チャットのアプリは選べません。友達の子が来ている間も見ません。</li>
+      </ul>
     </>
   )
 }

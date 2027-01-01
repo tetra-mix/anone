@@ -358,7 +358,7 @@ function Correct({ line, done }: { line: DiaryLine; done: () => void }) {
 
 type Place = NonNullable<DiaryLine['place']>
 
-const PLACE_NAMES: Record<Place, string> = { home: '家で', away: 'おでかけ先で', window: '窓を見て' }
+const PLACE_NAMES: Record<Place, string> = { home: '家で', away: 'おでかけ先で', window: '画面を見て' }
 
 const PLACE_SHAPES: Record<Place, React.ReactNode> = {
   home: <path d="M8 1.5 1 8h2v6h4v-4h2v4h4V8h2Z" />,
