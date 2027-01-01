@@ -5,7 +5,7 @@ import type { z } from 'zod'
 import { type Env, doorOf, homeOf, mascotOf } from './env.ts'
 import type { Person } from './home.ts'
 import type { Result } from './result.ts'
-import { homeIdOf, makeCode, sameSecret } from './secret.ts'
+import { homeIdOf, sameSecret } from './secret.ts'
 
 export { Door } from './door.ts'
 export { Home } from './home.ts'

@@ -1,6 +1,5 @@
 export const clamp = (value: number, from = 0, to = 1) => Math.max(from, Math.min(to, value))
 export const gently = (p: number) => (p < 0.5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2)
-const quickly = (p: number) => 1 - (1 - p) ** 4
 
 const WAYS = {
   gently,
@@ -33,6 +32,5 @@ export function leap(t: number, from: number, to: number, height: number): numbe
 }
 
 export const ease = (t: number, from: number, to: number, way = gently) => way(clamp((t - from) / (to - from)))
-export const easeOut = (t: number, from: number, to: number) => ease(t, from, to, quickly)
 /** From 0 to 1 and a little past it. */
 export const spring = (t: number, from: number) => (t <= from ? 0 : 1 - Math.exp(-9 * (t - from)) * Math.cos(15 * (t - from)))

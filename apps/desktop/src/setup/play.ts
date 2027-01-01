@@ -224,9 +224,6 @@ export const PARTS: Part[] = [
   },
 ]
 
-/** The talk, which those who have no friends yet see again in the house. */
-export const TALK = PARTS[2]!
-
 /** What `since` seconds after the beginning is in the time of the part, which goes round. */
 export function timeIn({ round: [from, to] }: Part, since: number): number {
   return since < to ? since : from + ((since - from) % (to - from))

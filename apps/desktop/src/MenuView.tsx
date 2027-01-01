@@ -1,15 +1,14 @@
-import { type Tail, useFittingWindow } from './BubbleView.tsx'
+import { Beside, type Tail, useTail } from './Beside.tsx'
 import { type Choice, type Menu, type Snapshot, host, useHost } from './host.ts'
 import { Name, Toggle, useEscape } from './ui.tsx'
 
 const close = () => void host.close()
-const never = () => new Promise<never>(() => {})
 
 /** What a right click on a mascot brings up, or on what the own one has left here. */
 export function MenuView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const menu = useHost('menu', host.menu)
-  const tail = useHost<Tail>('tail', never)
+  const tail = useTail()
   useEscape(close)
   return <MenuBubble snapshot={snapshot} menu={menu} tail={tail} />
 }
@@ -18,7 +17,6 @@ const ROAMS = { roams_never: '動かない', roams_sometimes: 'ときどき', ro
 const QUIET = { may_talk: 'オフ', quiet_hour: '1時間', quiet_today: '今日だけ' }
 
 export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null; menu: Menu | null; tail: Tail | null }) {
-  const box = useFittingWindow()
   const state = snapshot?.state
   const visits = state?.visits.filter((visit) => visit.state === 'active') ?? []
   const guest = visits.find((visit) => visit.hostId === state?.me.userId)
@@ -31,7 +29,7 @@ export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null
   const set = (id: Choice) => () => void host.choose(id)
 
   return (
-    <div ref={box} className={`bubble bubble-${tail?.side ?? 'right'}`} style={{ '--at': `${tail?.at ?? 0}px` } as React.CSSProperties}>
+    <Beside tail={tail}>
       {state && menu && (
         <div ref={focus} tabIndex={-1} role="group" aria-label="メニュー" className="outline-0! -mr-1 -ml-2 space-y-2.5 py-1" onKeyDown={walk}>
           <p className="flex items-baseline gap-2 px-1 text-[15px] font-bold">
@@ -72,7 +70,7 @@ export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null
           </div>
         </div>
       )}
-    </div>
+    </Beside>
   )
 }
 

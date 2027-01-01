@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { OfferRow, Switch, SwitchRow } from './HomeView.tsx'
+import { OfferRow } from './offers.tsx'
+import { Switch, SwitchRow } from './Switch.tsx'
 import { type Offer, type Watching, host, useHost } from './host.ts'
 import { Card, Problem, Rows } from './ui.tsx'
 
