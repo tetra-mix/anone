@@ -6,7 +6,7 @@
 use serde::Serialize;
 use std::{sync::Mutex, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 use tokio::time::sleep;
 
 use crate::{App, log, menu};
@@ -119,7 +119,7 @@ async fn change_to(handle: &AppHandle, update: &Update) -> Result<(), &'static s
     };
     let bytes = update.download(on_part, || ()).await.map_err(|error| {
         log::note(&format!("the newer version did not come: {error}"));
-        "OFFLINE"
+        if matches!(error, Error::Reqwest(_) | Error::Network(_)) { "OFFLINE" } else { "INTERNAL" }
     })?;
     let app = handle.state::<App>();
     // A guest goes home first. On Windows the next step does not come back.

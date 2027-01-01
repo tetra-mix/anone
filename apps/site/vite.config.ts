@@ -3,4 +3,4 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 // GitHub Pages serves it at https://tetra-mix.github.io/anone/.
-export default defineConfig({ base: '/anone/', plugins: [react(), tailwindcss()] })
+export default defineConfig({ base: '/anone/', plugins: [react(), tailwindcss()], build: { rolldownOptions: { input: ['index.html', 'privacy/index.html'] } } })

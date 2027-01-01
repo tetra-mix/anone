@@ -29,6 +29,7 @@
     "macOS": {
       "minimumSystemVersion": "12.3",
       "signingIdentity": "-",
+      "hardenedRuntime": false,
       "dmg": {
         "background": "installer/dmg.png",
         "windowSize": { "width": 660, "height": 420 },
