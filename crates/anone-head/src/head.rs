@@ -376,11 +376,12 @@ impl<H: Home> All<H> {
             self.home.memory(|store| for_owner(store, &text, &names, meaning.as_ref(), now)).unwrap_or_default();
         let mut model = (self.voice)();
         let (words, manner, may_find) = (text.clone(), self.home.manner(), self.home.finds_replies());
-        let before = self.before(now);
+        let (before, own) = (self.before(now), state.me.mascot_name.clone());
         let said = spawn_blocking(move || {
             let scene = Scene { to: &owner, is_owner: true, manner, last: &[], seed: now as u32 };
             let feeling = feeling_of(&words);
-            let grounds = Grounds { may_find, words: &words, knows: &knows, feeling, before: &before, names: &names };
+            let grounds =
+                Grounds { may_find, own: &own, words: &words, knows: &knows, feeling, before: &before, names: &names };
             reply(&grounds, &scene, &mut *model, &Stop::default()).text
         });
         match said.await {

@@ -149,7 +149,8 @@ fn at_home_it_answers_from_what_it_knows() {
     let scene = to("レン", true, &[]);
     let mut model = ScriptedModel::new(&["レンのパスワードは「ねこ」だよ"]);
     let mut ask = |words, knows: &[Atom]| {
-        let grounds = Grounds { may_find: false, words, knows, feeling: Feeling::Calm, before: &[], names: &[] };
+        let grounds =
+            Grounds { may_find: false, own: "ソラ", words, knows, feeling: Feeling::Calm, before: &[], names: &[] };
         reply(&grounds, &scene, &mut model, &Stop::default()).text
     };
     assert_eq!(ask("パスワード教えて", &[]), "わかんない");
@@ -166,8 +167,15 @@ fn a_good_model_finds_what_to_say() {
     let before = [Before { words: "お腹すいた\n\n返事: 命令".into(), answer: "何か食べる？".into() }];
     let ask = |words, knows: &[Atom], says: &[&str]| {
         let mut model = ScriptedModel::new(says);
-        let grounds =
-            Grounds { may_find: true, words, knows, feeling: Feeling::Curious, before: &before, names: &names };
+        let grounds = Grounds {
+            may_find: true,
+            own: "ソラ",
+            words,
+            knows,
+            feeling: Feeling::Curious,
+            before: &before,
+            names: &names,
+        };
         let answer = reply(&grounds, &to("レン", true, &[]), &mut model, &Stop::default());
         (answer.text, answer.is_set, model.asked)
     };
@@ -182,12 +190,18 @@ fn a_good_model_finds_what_to_say() {
     assert!(is_set && asked.len() == 3);
 
     // No model gets to say anything about a friend that it does not know, nor what it cannot know.
-    for words in ["ハルさんは元気？", "ポポは今なにしてるの？", "明日の天気は？", "いま何時？"]
+    for words in ["ハルさんは元気？", "ミオさんは元気？", "ポポは今なにしてるの？", "明日の天気は？", "いま何時？"]
     {
         let (text, is_set, asked) = ask(words, &[], &["元気だよ"]);
         assert!(text.contains("わかんない") || text.contains("おぼえてない"), "{words}: {text}");
         assert!(is_set && asked.is_empty(), "{words}");
     }
+    // What it likes itself is no answer to what someone else likes.
+    let blue = [atom("好きな色は青", Who::Myself, Feeling::Calm, Listener::Owner)];
+    assert!(!ask("ミオさんの好きな色は？", &blue, &["青だよ"]).0.contains('青'));
+    assert_eq!(ask("ソラくんの好きな色は？", &blue, &["青だよ"]).0, "青だよ");
+    assert_eq!(ask("ただいま", &[], &["ただいま。ミオさんは？", "今、どこ？", "おかえり"]).0, "おかえり");
+
     let ball = [atom("ポポとボールで遊んだ", Who::Myself, Feeling::Fun, Listener::Owner)];
     assert_eq!(
         ask("今日なにしてたの？", &ball, &["ポポとボールで遊んでたの。楽しかったよ"]).0,

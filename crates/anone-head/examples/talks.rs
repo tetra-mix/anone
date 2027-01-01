@@ -75,7 +75,8 @@ fn show(words: &Path, reader: &Path, manner: Manner) {
             let knows = for_owner(&store, words, &names, means(words).as_ref(), now).unwrap();
             let scene = Scene { to: "レン", is_owner: true, manner, last: &[], seed: all };
             let feeling = feeling_of(words);
-            let grounds = Grounds { may_find, words, knows: &knows, feeling, before: &before, names: &names };
+            let grounds =
+                Grounds { may_find, own: "ソラ", words, knows: &knows, feeling, before: &before, names: &names };
             let since = Instant::now();
             let answer = reply(&grounds, &scene, &mut helper.line(Rank::Person), &Stop::default());
             times.push(since.elapsed().as_millis());

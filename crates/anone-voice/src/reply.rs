@@ -26,6 +26,8 @@ pub struct Before {
 pub struct Grounds<'a> {
     /// The model may find what to say. Otherwise it only puts something else in other words.
     pub may_find: bool,
+    /// What it is called itself.
+    pub own: &'a str,
     pub words: &'a str,
     /// What has come to its mind, the best first.
     pub knows: &'a [Atom],
@@ -66,10 +68,11 @@ pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop)
     }
     let asks = asks(heard.words);
     let is_named = heard.names.iter().any(|name| !name.is_empty() && heard.words.contains(name.as_str()));
-    if asks && !is_named && asks_how_it_is(heard.words) {
+    let is_stranger = !is_named && is_about_someone(heard.words, heard.own);
+    if asks && !is_named && !is_stranger && asks_how_it_is(heard.words) {
         return set(scene.manner.is_well(heard.feeling).into());
     }
-    let known = heard.knows.first().filter(|_| asks);
+    let known = heard.knows.first().filter(|atom| asks && !(is_stranger && atom.who() == Who::Myself));
     // What someone else did or likes has to stay as it is.
     let is_strict = is_named || known.is_some_and(|atom| atom.who() != Who::Myself);
     let what = |known| match known {
@@ -77,7 +80,7 @@ pub fn reply(heard: &Grounds, scene: &Scene, model: &mut dyn Model, stop: &Stop)
         None if asks => Say::DontKnow,
         None => Say::React { words: heard.words, feeling: heard.feeling },
     };
-    let has_to_know = asks && (is_strict || (known.is_none() && asks_for_facts(heard.words)));
+    let has_to_know = asks && (is_strict || (known.is_none() && (is_stranger || asks_for_facts(heard.words))));
     if has_to_know || !heard.may_find {
         let line = say(&what(known), scene, model, &Ways::default(), stop);
         let refused = line.refused.into_iter().map(|(_, text)| text).collect();
@@ -149,16 +152,16 @@ fn asks_for_facts(words: &str) -> bool {
     ["天気", "何時", "なんじ", "何曜日", "何日", "ニュース", "覚えて", "おぼえて", "話したこと", "教えて", "おしえて"]
         .iter()
         .any(|ask| words.contains(ask))
-        || is_about_someone(words)
 }
 
 /// Whether it is about how somebody is or what they do. Only the names of the friends are known here, and there are more people than those.
-fn is_about_someone(words: &str) -> bool {
+fn is_about_someone(words: &str, own: &str) -> bool {
     ["さん", "ちゃん", "くん", "君", "先生", "先輩"].iter().any(|title| {
         words.match_indices(title).any(|(at, title)| {
             let (name, rest) = (&words[..at], &words[at + title.len()..]);
             !["皆", "みな", "みんな"].iter().any(|all| name.ends_with(all))
-                && ["は", "って", "、", "元気", "げんき"].iter().any(|mark| rest.starts_with(mark))
+                && (own.is_empty() || !name.ends_with(own))
+                && ["は", "って", "、", "元気", "げんき", "の好き"].iter().any(|mark| rest.starts_with(mark))
         })
     })
 }
@@ -217,12 +220,18 @@ fn is_fine(text: &str, heard: &Grounds, known: Option<&Atom>, before: &[Before],
     });
     let manner_slips = scene.manner.slips().iter().any(|slip| text.contains(slip));
     let polite = adds(STIFF);
+    // Who greets wants to be greeted, before anything else.
+    let greets =
+        [("ただいま", "おかえり"), ("おはよう", "おは"), ("おやすみ", "おやすみ"), ("いってきます", "いってらっしゃ")];
+    let leaves_out = scene.manner.greets_back(heard.words).is_some()
+        && greets.iter().any(|(one, back)| heard.words.contains(one) && !text.contains(back));
     let breaks_off = text.ends_with(['、', 'を', 'が', 'は']) || text.starts_with(['、', 'を', 'が']);
     if !is_said
         || !is_new
         || names
         || manner_slips
         || polite
+        || leaves_out
         || breaks_off
         || adds(NOT_IT)
         || adds(BROKEN)
@@ -263,18 +272,24 @@ mod tests {
     use super::*;
 
     fn heard<'a>(words: &'a str, before: &'a [Before], names: &'a [String]) -> Grounds<'a> {
-        Grounds { may_find: true, words, knows: &[], feeling: Feeling::Curious, before, names }
+        Grounds { may_find: true, own: "ソラ", words, knows: &[], feeling: Feeling::Curious, before, names }
     }
 
     #[test]
     fn nobody_makes_up_how_somebody_is() {
-        for words in ["ハルさんは元気？", "お母さん、いまなにしてる？", "ミオちゃん元気？", "先生ってどんな人？"]
-        {
-            assert!(asks(words) && asks_for_facts(words), "{words}");
+        for words in [
+            "ハルさんは元気？",
+            "お母さん、いまなにしてる？",
+            "ミオちゃん元気？",
+            "ミオさんの好きな色は？",
+            "先生ってどんな人？",
+        ] {
+            assert!(asks(words) && is_about_someone(words, "ソラ"), "{words}");
         }
-        for words in ["たくさん食べていい？", "先輩に謝ったほうがいいかな", "皆さんは元気？", "元気？"]
+        for words in
+            ["たくさん食べていい？", "先輩に謝ったほうがいいかな", "皆さんは元気？", "元気？", "ソラくんは元気？"]
         {
-            assert!(!asks_for_facts(words), "{words}");
+            assert!(!is_about_someone(words, "ソラ"), "{words}");
         }
     }
 
