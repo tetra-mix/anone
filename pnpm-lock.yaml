@@ -13,7 +13,10 @@ importers:
       '@anone/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@fontsource/klee-one':
+      '@fontsource/fredoka':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource/zen-maru-gothic':
         specifier: ^6.0.1
         version: 6.0.1
       '@tauri-apps/api':
@@ -329,8 +332,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fontsource/klee-one@6.0.1':
-    resolution: {integrity: sha512-nsE5BufN74Wnn8s+gOC+4+LfoVGfwz0NHJGsK++nhkGxB909rqGpDHuqxn2gAc3qBsrHs21cpCLucTnRvTnOdw==}
+  '@fontsource/fredoka@6.0.1':
+    resolution: {integrity: sha512-HDn7Fn4mj8fidoGp0TQABxMED4TmSj13Imt77Olzd/0SpBYlKkDMmry1xdWosbA5Gkbzg/f6U7UXD14L46nYXA==}
+
+  '@fontsource/zen-maru-gothic@6.0.1':
+    resolution: {integrity: sha512-h5YJ1K/lJu9gKlVIPFny1IDtjD6h8Tzn5Jb1jylKLNxo0sllZSRdJVz/5r+Y/1KPjYIbwoesVRHWw5G+5Chn9Q==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -1560,7 +1566,9 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fontsource/klee-one@6.0.1': {}
+  '@fontsource/fredoka@6.0.1': {}
+
+  '@fontsource/zen-maru-gothic@6.0.1': {}
 
   '@img/colour@1.1.0': {}
 

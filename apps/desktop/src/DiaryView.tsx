@@ -1,5 +1,6 @@
 import type { State } from '@anone/contracts'
-import '@fontsource/klee-one/400.css'
+import '@fontsource/fredoka/latin-600.css'
+import '@fontsource/zen-maru-gothic/500.css'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { type Leaf, type Sheet, pagesOf, spreadsOf } from './book.ts'
@@ -52,7 +53,7 @@ interface DiaryBookProps {
   openAt?: number
 }
 
-/** Between two places in the book. `from` is the one that is further on the right, which is the older one. */
+/** Between two places in the book. `from` is the older one. */
 interface Turning {
   from: number
   to: number
@@ -62,7 +63,6 @@ interface Turning {
 /** Where the book is while its cover is still closed. */
 const COVER = -1
 
-/** It is read as books are in Japan: from the top to the bottom, and from the right to the left. */
 export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps) {
   // Null is the latest place, and stays so when more is written.
   const [at, setAt] = useState<number | null>(openAt ?? COVER)
@@ -71,7 +71,7 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
   const spreads = spreadsOf(pagesOf(diary?.lines ?? []))
   const last = spreads.length - 1
   const now = Math.min(at ?? last, last)
-  const title = state ? `${state.me.mascotName}の日記` : '日記'
+  const name = state?.me.mascotName ?? null
 
   const turn = (to: number) => {
     if (turning || to < 0 || to > last || to === now) return
@@ -88,8 +88,8 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return
-      if (e.key === 'ArrowLeft') turn(now + 1)
-      if (e.key === 'ArrowRight') turn(now - 1)
+      if (e.key === 'ArrowRight') turn(now + 1)
+      if (e.key === 'ArrowLeft') turn(now - 1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -98,20 +98,20 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
   const chosenSide = spreads[now]?.findIndex((page) => page?.sheets.some((sheet) => sheet.lines.some((line) => line.id === chosenId)))
   const chosen = diary?.lines.find((line) => line.id === chosenId)
   const draw = (place: number, side: 0 | 1) => {
-    if (place === COVER) return side === 1 ? <Cover title={title} /> : null
+    if (place === COVER) return side === 1 ? <Cover name={name} /> : null
     const choose = (id: number) => setChosenId(id === chosenId ? null : id)
     const number = place * 2 + side + 1
     return (
-      <Page key={number} side={side} number={number} title={title} page={spreads[place]?.[side]} chosenId={chosenId} choose={choose}>
+      <Page key={number} side={side} number={number} page={spreads[place]?.[side]} chosenId={chosenId} choose={choose}>
         {number === 1 && diary === null && 'まだ誰も住んでいません'}
         {number === 1 && diary?.lines.length === 0 && 'まだ何も書いていません'}
       </Page>
     )
   }
-  const [right, left] = [turning?.from ?? now, turning?.to ?? now]
+  const [left, right] = [turning?.from ?? now, turning?.to ?? now]
   return (
     <main
-      className="flex h-full flex-col items-center justify-center gap-4 bg-panel"
+      className="flex h-full flex-col items-center justify-center gap-6 bg-gift/25"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.nativeEvent.isComposing || !chosen) return
         // It is for this, and not for the window.
@@ -121,10 +121,11 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
     >
       {error && <Problem text={error} />}
       <div className="flex items-center gap-1">
-        <Turn label="次のページ" shape="M10 3 5 8l5 5" disabled={now === last || now === COVER} onClick={() => turn(now + 1)} />
+        <Turn label="前のページ" shape="M10 3 5 8l5 5" disabled={now <= 0} onClick={() => turn(now - 1)} />
         <div className="book">
-          <div className="book-side book-left">{draw(left, 1)}</div>
-          <div className="book-side book-right">{draw(right, 0)}</div>
+          <div className="book-side">{draw(left, 0)}</div>
+          <div className="book-side book-right">{draw(right, 1)}</div>
+          {now === last && !turning && <div className="bookmark" aria-hidden />}
           {turning && (
             <div
               className={`book-leaf ${turning.isBack ? 'book-leaf-back' : ''} ${turning.from === COVER ? 'book-leaf-cover' : ''}`}
@@ -136,12 +137,12 @@ export function DiaryBook({ diary, error = null, state, openAt }: DiaryBookProps
           )}
           {/* On the other page, so that what it is about can still be read. */}
           {diary && chosen && !turning && (
-            <div className={`absolute bottom-5 w-[21.5rem] rounded-xl bg-paper p-4 shadow-[0_2px_16px_#0003] ${chosenSide === 0 ? 'left-7' : 'right-7'}`}>
+            <div className={`absolute bottom-5 w-[21.5rem] rounded-2xl bg-paper p-4 shadow-[0_2px_16px_#0003] ${chosenSide === 0 ? 'right-7' : 'left-7'}`}>
               <Chosen key={chosen.id} line={chosen} shares={diary.shares} state={state} />
             </div>
           )}
         </div>
-        <Turn label="前のページ" shape="m6 3 5 5-5 5" disabled={now <= 0} onClick={() => turn(now - 1)} />
+        <Turn label="次のページ" shape="m6 3 5 5-5 5" disabled={now === last || now === COVER} onClick={() => turn(now + 1)} />
       </div>
       <div className="min-h-13">{diary && <Shares on={diary.shares} />}</div>
     </main>
@@ -156,25 +157,32 @@ const Turn = ({ label, shape, ...props }: { label: string; shape: string; disabl
   </button>
 )
 
-const Cover = ({ title }: { title: string }) => (
-  <div className="grid size-full justify-center bg-own pt-20">
-    <p className="h-fit bg-paper px-3 py-6 font-pencil text-2xl tracking-widest [font-feature-settings:'vert'] [writing-mode:vertical-rl]">{title}</p>
+const Cover = ({ name }: { name: string | null }) => (
+  <div className="relative size-full overflow-hidden rounded-r-lg bg-own font-pop font-semibold">
+    <svg viewBox="0 0 400 520" aria-hidden className="absolute inset-0">
+      <circle cx="318" cy="92" r="128" className="fill-gift" />
+      <path d="M0 520V372a148 148 0 0 1 148 148Z" className="fill-guest" />
+      <circle cx="322" cy="434" r="26" className="fill-paper" />
+    </svg>
+    <p className="relative px-10 pt-44 leading-none break-words">
+      {name && <span className="block text-4xl">{name}</span>}
+      <span className="mt-2 block text-7xl">Diary</span>
+    </p>
   </div>
 )
 
 interface PageProps {
   side: 0 | 1
   number: number
-  title: string
   page: Leaf | undefined
   chosenId: number | null
   choose: (id: number) => void
   children: React.ReactNode
 }
 
-function Page({ side, number, title, page, chosenId, choose, children }: PageProps) {
+function Page({ side, number, page, chosenId, choose, children }: PageProps) {
   return (
-    <article className={`paper ${side === 0 ? 'paper-right' : 'paper-left'}`}>
+    <article className={`paper ${side === 0 ? '' : 'paper-right'}`}>
       <div className="paper-lines">
         {children}
         {page?.sheets.map((sheet) => (
@@ -183,10 +191,7 @@ function Page({ side, number, title, page, chosenId, choose, children }: PagePro
       </div>
       {/* Nobody has written on it yet, so it has no number either. */}
       {page && (
-        <p className={`absolute bottom-4 flex gap-3 text-[10px] ${side === 0 ? 'right-9' : 'left-9 flex-row-reverse'}`}>
-          {side === 0 && <span>{title}</span>}
-          <span>{number}</span>
-        </p>
+        <p className={`absolute bottom-5 font-pop text-sm font-semibold ${side === 0 ? 'left-10' : 'right-10'}`}>{number}</p>
       )}
     </article>
   )
@@ -203,27 +208,23 @@ const SheetText = ({ sheet, chosenId, choose }: { sheet: Sheet; chosenId: number
   </>
 )
 
-const DIGITS = '〇一二三四五六七八九'
+const DAY_MS = 24 * 3_600_000
+const TINTS = ['bg-gift', 'bg-guest', 'bg-own']
 
-/** As books in Japan write it, up to 99. */
-function kanji(n: number) {
-  const [tens, ones] = [Math.floor(n / 10), n % 10]
-  return `${tens > 1 ? DIGITS[tens] : ''}${tens > 0 ? '十' : ''}${ones > 0 ? DIGITS[ones] : ''}`
-}
-
+/** As tall as book.ts has it. Each day has a color, and the next one has another. */
 function DayName({ day }: { day: number }) {
   const date = new Date(day)
-  const year = date.getFullYear()
-  const inYear = year === new Date().getFullYear() ? '' : `${[...String(year)].map((digit) => DIGITS[Number(digit)]).join('')}年`
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
+  const tint = TINTS[Math.round(day / DAY_MS) % TINTS.length]
   return (
-    <h2 className="h-full w-(--heading)">
-      <time dateTime={date.toLocaleDateString('sv-SE')}>
-        <span className="text-2xl">
-          {inYear}
-          {kanji(date.getMonth() + 1)}月{kanji(date.getDate())}日
+    <h2 className="h-[calc(var(--line)*4)] font-pop leading-none font-semibold" aria-label={date.toLocaleDateString('ja-JP', { dateStyle: 'full' })}>
+      <span aria-hidden className="flex items-center gap-4">
+        <span className={`grid size-24 place-items-center rounded-full text-5xl ${tint}`}>{date.getDate()}</span>
+        <span>
+          <span className="block text-2xl">{date.toLocaleDateString('en-US', { month: 'long', year })}</span>
+          <span className="mt-1.5 block text-base">{date.toLocaleDateString('en-US', { weekday: 'long' })}</span>
         </span>
-        <span className="mt-4 text-sm">{date.toLocaleDateString('ja-JP', { weekday: 'long' })}</span>
-      </time>
+      </span>
     </h2>
   )
 }
@@ -236,7 +237,7 @@ function Sentence({ line, chosen, choose }: { line: DiaryLine; chosen: boolean; 
       role="button"
       tabIndex={0}
       aria-pressed={chosen}
-      className={`cursor-pointer rounded-sm box-decoration-clone px-1 transition-colors ${look} ${line.share.state === 'blocked' ? 'text-ink/60 line-through' : ''}`}
+      className={`cursor-pointer rounded-md box-decoration-clone py-1 transition-colors ${look} ${line.share.state === 'blocked' ? 'text-ink/60 line-through' : ''}`}
       onClick={choose}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return

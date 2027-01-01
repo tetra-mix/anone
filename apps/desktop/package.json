@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@anone/contracts": "workspace:*",
-    "@fontsource/klee-one": "^6.0.1",
+    "@fontsource/fredoka": "^6.0.1",
+    "@fontsource/zen-maru-gothic": "^6.0.1",
     "@tauri-apps/api": "^2.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

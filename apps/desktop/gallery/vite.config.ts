@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { pencil } from '../pencil.ts'
+import { woff2 } from '../woff2.ts'
 
 /** The page of all parts of the UI. It is not in the app. */
 export default defineConfig({
@@ -10,5 +10,5 @@ export default defineConfig({
   base: './',
   publicDir: '../public',
   build: { outDir: 'dist', assetsInlineLimit: 0 },
-  plugins: [pencil(), react(), tailwindcss()],
+  plugins: [woff2(), react(), tailwindcss()],
 })

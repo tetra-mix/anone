@@ -1,10 +1,10 @@
 import type { DiaryLine } from './host.ts'
 
 // How much fits on a page. It has to go with `.paper-lines` in style.css.
-const LINES = 9
+const LINES = 13
 /** One less than there is room for, as no line begins with a full stop. */
-const LETTERS = 22
-const HEADING_LINES = 2
+const LETTERS = 19
+const HEADING_LINES = 4
 /** After so long without anything to write, a new paragraph begins. */
 const PAUSE_MS = 2 * 3_600_000
 
@@ -56,7 +56,7 @@ export function pagesOf(lines: DiaryLine[]): Leaf[] {
   return pages
 }
 
-/** Two pages lie open at a time, the right one first. There is always a place to open the book at. */
+/** Two pages lie open at a time, the left one first. There is always a place to open the book at. */
 export function spreadsOf(pages: Leaf[]): [Leaf?, Leaf?][] {
   const spreads: [Leaf?, Leaf?][] = []
   for (let i = 0; i < pages.length; i += 2) spreads.push([pages[i], pages[i + 1]])

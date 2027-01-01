@@ -1,10 +1,10 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { pencil } from './pencil.ts'
+import { woff2 } from './woff2.ts'
 
 export default defineConfig({
-  plugins: [pencil(), react(), tailwindcss()],
+  plugins: [woff2(), react(), tailwindcss()],
   // The rules of the app let no font in that is written into the styles.
   build: { assetsInlineLimit: 0 },
   clearScreen: false,

@@ -3,8 +3,9 @@
 
 @theme {
   --font-sans: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans CJK JP', 'Noto Sans JP', system-ui, sans-serif;
-  /* What a mascot writes with. It comes with the app, for the diary alone. */
-  --font-pencil: 'Klee One', var(--font-sans);
+  /* What a mascot writes with, and what is on the cover of its diary. They come with the app, for the diary alone. */
+  --font-diary: 'Zen Maru Gothic', var(--font-sans);
+  --font-pop: 'Fredoka', 'Zen Maru Gothic', var(--font-sans);
 }
 
 html,
@@ -85,26 +86,30 @@ body {
   left: var(--page-width);
 }
 /* The cover is a little larger than the pages. */
-.book-side:not(:empty)::before {
+.book-side:not(:empty)::before,
+.book-leaf-cover .book-face-under::before {
   content: '';
   position: absolute;
-  inset: -7px 0 -7px -7px;
-  border-radius: 6px 0 0 6px;
-  box-shadow: 0 8px 24px #0002;
+  inset: -8px 0 -8px -8px;
+  border-radius: 14px 0 0 14px;
   @apply bg-own;
 }
+.book-side:not(:empty)::before {
+  box-shadow: 0 8px 24px #0002;
+}
 .book-right:not(:empty)::before {
-  inset: -7px -7px -7px 0;
-  border-radius: 0 6px 6px 0;
+  inset: -8px -8px -8px 0;
+  border-radius: 0 14px 14px 0;
 }
 .book-side > *,
 .book-face > * {
   position: relative;
 }
-/* It lies on the left, and goes over to the right as the book goes on. */
+/* It lies on the right, and goes over to the left as the book goes on. */
 .book-leaf {
   --direction: normal;
-  transform-origin: right;
+  left: var(--page-width);
+  transform-origin: left;
   transform-style: preserve-3d;
   animation: turn 800ms var(--direction) both;
 }
@@ -116,11 +121,11 @@ body {
     animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.7);
   }
   50% {
-    transform: rotateY(90deg);
+    transform: rotateY(-90deg);
     animation-timing-function: cubic-bezier(0.1, 0.3, 0.5, 1);
   }
   to {
-    transform: rotateY(180deg);
+    transform: rotateY(-180deg);
   }
 }
 /* Only one side of it is seen at a time. Without a graphics card, WebKit does not see to that by itself. */
@@ -152,39 +157,39 @@ body {
 .book-leaf .paper {
   box-shadow: 0 0 14px #0002;
 }
-.book-leaf-cover .book-face-under::before {
-  content: '';
-  position: absolute;
-  inset: -7px -7px -7px 0;
-  border-radius: 0 6px 6px 0;
-  @apply bg-own;
-}
 
 .paper {
-  --line: 36px;
-  --heading: calc(var(--line) * 2);
-  --rule: --alpha(var(--color-ink) / 9%);
+  --line: 32px;
+  --dot: --alpha(var(--color-ink) / 11%);
   width: 100%;
   height: 100%;
-  padding: 50px 38px 56px;
+  padding: 44px 40px 60px;
+  border-radius: 8px 0 0 8px;
   /* Towards the middle the paper bends down. */
-  --bend: transparent 82%, --alpha(var(--color-ink) / 3%) 93%, --alpha(var(--color-ink) / 13%);
+  --bend: transparent 86%, --alpha(var(--color-ink) / 2%) 94%, --alpha(var(--color-ink) / 9%);
+  background-image: linear-gradient(to right, var(--bend));
   @apply bg-paper;
 }
 .paper-right {
+  border-radius: 0 8px 8px 0;
   background-image: linear-gradient(to left, var(--bend));
 }
-.paper-left {
-  background-image: linear-gradient(to right, var(--bend));
-}
+/* All that is on it keeps to the dots. */
 .paper-lines {
-  width: calc(var(--line) * 9);
-  height: 414px;
-  writing-mode: vertical-rl;
-  /* WebKit on Linux does not ask the font for the marks of vertical text by itself. */
-  font-feature-settings: 'vert';
-  font-size: 18px;
+  width: 320px;
+  height: calc(var(--line) * 13);
+  font-size: 16px;
   line-height: var(--line);
-  background: repeating-linear-gradient(to left, transparent 0 calc(var(--line) - 1px), var(--rule) 0 var(--line));
-  @apply font-pencil;
+  background: radial-gradient(circle, var(--dot) 1px, transparent 1.3px) 0 0 / 16px 16px;
+  @apply font-diary;
+}
+/* It lies between the pages, so only its end is seen. */
+.bookmark {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 48px;
+  width: 22px;
+  height: 30px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
+  @apply bg-guest;
 }
