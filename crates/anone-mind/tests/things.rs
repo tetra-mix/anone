@@ -43,7 +43,7 @@ fn whoever_has_no_friends_finds_something_in_the_first_days() {
     assert!(!store.finds(BORN + HOUR).unwrap(), "it has only just come");
     assert!(store.could_find(BORN + DAY).unwrap());
     assert!(store.finds(BORN + DAY).unwrap());
-    assert_eq!(store.things().unwrap()["sprout"].as_deref(), Some("おさんぽでふたばを見つけた"));
+    assert_eq!(store.things().unwrap()["sprout"].from.as_deref(), Some("おさんぽでふたばを見つけた"));
     assert!(!store.finds(BORN + 30 * DAY).unwrap(), "there is one of each");
 }
 
@@ -86,21 +86,31 @@ fn nothing_is_taken_away() {
     let mut store = newborn("絵");
     store.keep_thing("crown").unwrap();
     store.keep_thing("beanie").unwrap();
-    assert_eq!(store.things().unwrap().into_iter().collect::<Vec<_>>(), [("crown".to_string(), None)]);
+    assert_eq!(
+        store.things().unwrap().into_iter().collect::<Vec<_>>(),
+        [("crown".to_string(), Has { from: None, is_new: false })]
+    );
     assert!(store.finds(BORN + DAY).unwrap(), "what it wore before is nothing new");
 
     store.tidy(BORN + 1000 * DAY).unwrap();
-    assert!(store.things().unwrap()["sprout"].is_some(), "it still knows after years");
+    assert!(store.things().unwrap()["sprout"].from.is_some(), "it still knows after years");
     store.forget(latest(&store).id).unwrap();
-    assert_eq!(store.things().unwrap()["sprout"], None);
+    assert_eq!(store.things().unwrap()["sprout"].from, None);
 }
 
 #[test]
-fn its_person_is_told_once() {
+fn it_is_new_until_its_person_has_looked_at_it() {
     let mut store = newborn("絵");
     store.keep_thing("crown").unwrap();
-    assert_eq!(store.shows_thing().unwrap(), None);
+    assert_eq!(store.thing_to_tell().unwrap(), None);
     store.finds(BORN + DAY).unwrap();
-    assert_eq!(store.shows_thing().unwrap(), Some(Some(latest(&store).id)));
-    assert_eq!(store.shows_thing().unwrap(), None);
+    let (thing, event) = store.thing_to_tell().unwrap().unwrap();
+    assert_eq!((thing.id, event), ("sprout", Some(latest(&store).id)));
+
+    store.told_of_thing("sprout").unwrap();
+    assert_eq!(store.thing_to_tell().unwrap(), None);
+    assert!(store.things().unwrap()["sprout"].is_new);
+    store.has_seen_thing("sprout").unwrap();
+    store.told_of_thing("sprout").unwrap();
+    assert!(!store.things().unwrap()["sprout"].is_new);
 }

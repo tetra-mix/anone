@@ -7,14 +7,14 @@ use anone_core::{
     types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, State, Turn, TurnStatus},
 };
 use anone_mind::{
-    Draft, End, Error, Event, EventId, Feeling, Goal, GoalKind, Kind, Listener, Meaning, Peer, Refusal, Released,
-    Situation, Source, Store, Who, candidates, choose, is_sensitive, meaning,
+    Draft, End, Error, Event, EventId, Feeling, Goal, GoalKind, Kind, Meaning, Peer, Refusal, Released, Situation,
+    Source, Store, Who, candidates, choose, is_sensitive, meaning,
     model::{Model, Stop},
     resume,
     wire::Heard,
 };
 use anone_peer::{Side, Tell};
-use anone_voice::{Manner, Say, Scene, Ways, answer, say, set_phrase};
+use anone_voice::{Manner, Scene, Ways, answer, say, set_phrase};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -58,10 +58,6 @@ pub trait Home: Send + Sync + 'static {
     /// The name of the model that can tell what a text means, and the model. See [`anone_mind::meaning`].
     fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
         None
-    }
-    /// Whether its person could read what it says now.
-    fn is_seen(&self) -> bool {
-        true
     }
     /// Whether there is a window that it may look at, and could get curious about.
     fn can_observe(&self) -> bool {
@@ -515,9 +511,6 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
     if all.home.memory(|store| store.takes_to(now)) == Some(true) {
         all.home.changed();
     }
-    if !wants.is_busy && meetings.is_empty() && all.home.is_seen() {
-        shows_thing(all, &state);
-    }
     let Some(memories) = all.home.memory(|store| store.entries()) else { return };
     wants.done.retain(|(_, _, at)| now - at < DAY_MS);
     let peers = state.friends.iter().map(|friend| {
@@ -584,19 +577,6 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
     };
     let Some(id) = all.home.memory(|store| store.plan_for(&goal)) else { return };
     set_out(all, wants, &state, id, &goal).await;
-}
-
-/// Tells its person of what it has got to wear. It does not put it on: that is up to them.
-fn shows_thing<H: Home>(all: &All<H>, state: &State) {
-    let atom = all.home.memory(|store| match store.shows_thing()?.flatten() {
-        Some(event) => Ok(store.atoms(Listener::Owner, &[event])?.pop()),
-        None => Ok(None),
-    });
-    let Some(atom) = atom.flatten() else { return };
-    let scene = Scene { to: &state.me.name, is_owner: true, manner: all.home.manner(), last: &[], seed: 0 };
-    let text = set_phrase(&Say::Tell(&atom), &scene);
-    let says = Says { turn: Uuid::new_v4(), text, done: true, at: unix_now(), aside: false };
-    all.home.show(state.me.mascot_id, says);
 }
 
 /// Does it, or for what was interrupted, starts over with it.

@@ -36,15 +36,24 @@ struct WearSlot {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Asset {
     id: String,
     name: String,
     /// How the mascot came by it. None: it was there from the first day, or nobody remembers.
     from: Option<String>,
+    /// The person has not looked at it yet.
+    is_new: bool,
 }
 
-/// What the mascot has come by since the first day, and how. See things.rs of anone-mind.
-pub type Things = HashMap<String, Option<String>>;
+/// What the mascot has come by since the first day. See things.rs of anone-mind.
+pub type Things = HashMap<String, Found>;
+
+#[derive(Clone, Default)]
+pub struct Found {
+    pub from: Option<String>,
+    pub is_new: bool,
+}
 
 /// Which of the accessories of Ambit suit these mascots. Some are made for others.
 const WEAR: &str = include_str!("../wear.json");
@@ -206,8 +215,10 @@ impl Wardrobe {
             let all: Vec<_> = assets.iter().filter_map(known).collect();
             let has =
                 |a: &&&Accessory| !later.contains(&a.id) || things.is_none_or(|things| things.contains_key(&a.id));
-            let from = |id: &str| things.and_then(|things| things.get(id)?.clone());
-            let asset = |a: &&Accessory| Asset { id: a.id.clone(), name: a.name.clone(), from: from(&a.id) };
+            let asset = |a: &&Accessory| {
+                let Found { from, is_new } = things.and_then(|things| things.get(&a.id)).cloned().unwrap_or_default();
+                Asset { id: a.id.clone(), name: a.name.clone(), from, is_new }
+            };
             let assets: Vec<_> = all.iter().filter(has).map(asset).collect();
             WearSlot { id, name, has_more: assets.len() < all.len(), assets }
         });
@@ -263,7 +274,7 @@ mod tests {
     #[test]
     fn only_what_it_has_is_there() {
         let how = "ポポにマフラーをもらった";
-        let things = Things::from([("scarf".into(), Some(how.into()))]);
+        let things = Things::from([("scarf".into(), Found { from: Some(how.into()), is_new: true })]);
         let neck = |things: &Things| {
             let wardrobe = Wardrobe::read(Path::new(ambit::DEV_CATALOG), Some(things)).unwrap();
             wardrobe.wear.slots.into_iter().find(|slot| slot.id == "neckwear").unwrap()
@@ -272,6 +283,6 @@ mod tests {
         assert!(first.has_more && !first.assets.is_empty() && !first.assets.iter().any(|asset| asset.id == "scarf"));
         let later = neck(&things);
         let scarf = later.assets.iter().find(|asset| asset.id == "scarf").unwrap();
-        assert_eq!((scarf.from.as_deref(), later.has_more), (Some(how), false));
+        assert_eq!((scarf.from.as_deref(), scarf.is_new, later.has_more), (Some(how), true, false));
     }
 }

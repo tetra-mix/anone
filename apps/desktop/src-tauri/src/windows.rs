@@ -1,3 +1,4 @@
+use anone_core::Place;
 use anone_stage::Frame;
 use serde::Serialize;
 use std::{sync::Mutex, time::Duration};
@@ -9,7 +10,7 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::{
-    App,
+    App, gift,
     stage::{self, Around, Feet},
 };
 
@@ -152,6 +153,8 @@ pub fn set_in_dock(app: &AppHandle, is_in: bool) {
 /// The bubble that the person writes in. There is one, and talking to the other mascot takes it over.
 pub fn open_bubble(app: &AppHandle, mascot: Uuid) -> tauri::Result<()> {
     *app.state::<App>().chat_with.lock().unwrap() = Some(mascot);
+    // There is room for one. The other comes back after this.
+    close_gift(app)?;
     stage::heed(app, Some(mascot));
     stage::set_writing(app, true);
     if let Some(engine) = app.state::<App>().engine() {
@@ -228,19 +231,69 @@ fn around_indoors(app: &AppHandle) -> Option<(Around, Feet)> {
     Some((Around { window, area, units }, Feet { left: 0.0, right: 2.0 * HALF, center: HALF }))
 }
 
-/// Fits the bubble around what is in it, and shows it.
-pub fn fit_bubble(app: &AppHandle, height: f64) -> tauri::Result<()> {
-    let Some(window) = app.get_webview_window("bubble") else { return Ok(()) };
+/// Fits the bubble, or the one with something new, around what is in it, and shows it.
+pub fn fit_bubble(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
+    let app = window.app_handle();
     let height = height.clamp(40.0, BUBBLE_HEIGHT);
-    *app.state::<App>().bubble_height.lock().unwrap() = height;
+    app.state::<App>().heights.lock().unwrap().insert(window.label().into(), height);
     // GTK does not let a window that cannot be resized shrink by itself.
     window.set_size(LogicalSize::new(BUBBLE_WIDTH, height))?;
-    place_bubble(app);
+    let takes_keys = window.label() == "bubble";
+    if takes_keys {
+        place_bubble(app)
+    } else {
+        place_gift(app)
+    }
     if !window.is_visible()? {
         window.show()?;
-        tauri::async_runtime::spawn(focus(window));
+        if takes_keys {
+            tauri::async_runtime::spawn(focus(window.clone()));
+        }
     }
     Ok(())
+}
+
+/// Something new that the mascot has, beside it. It goes along with the mascot, and the person goes on with what they do.
+pub fn open_gift(app: &AppHandle) -> tauri::Result<()> {
+    if !gift::has_room(app) {
+        return close_gift(app);
+    }
+    if app.get_webview_window("gift").is_some() {
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(app, "gift", WebviewUrl::default())
+        .title("anone")
+        .inner_size(BUBBLE_WIDTH, 60.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .focusable(false)
+        // On macOS the first click would only wake the window up.
+        .accept_first_mouse(true)
+        .visible(false)
+        .build()?;
+    Ok(())
+}
+
+pub fn close_gift(app: &AppHandle) -> tauri::Result<()> {
+    app.get_webview_window("gift").map_or(Ok(()), |window| window.destroy())
+}
+
+/// Takes it away as soon as the mascot is gone. It comes back with it.
+pub fn hide_gift(app: &AppHandle) {
+    if app.get_webview_window("gift").is_some() && !gift::has_room(app) {
+        let _ = close_gift(app);
+    }
+}
+
+pub fn place_gift(app: &AppHandle) {
+    if let Some(around) = stage::around(app) {
+        place(app, "gift", around, stage::feet(app, stage::mascot_at(app, Place::Own)));
+    }
 }
 
 /// The window managers of Linux do not hear of the focus before the window is really there.
@@ -256,12 +309,16 @@ async fn focus(window: WebviewWindow) {
 
 /// Puts the bubble next to the mascot it is for. Call it again when that has moved.
 pub fn place_bubble(app: &AppHandle) {
-    let state = app.state::<App>();
-    let mascot = *state.chat_with.lock().unwrap();
-    let height = *state.bubble_height.lock().unwrap();
-    let Some(window) = app.get_webview_window("bubble") else { return };
-    let place = around_indoors(app).or_else(|| Some((stage::around(app)?, stage::feet(app, mascot))));
-    let Some((around, feet)) = place else { return };
+    let mascot = *app.state::<App>().chat_with.lock().unwrap();
+    let beside_whom = around_indoors(app).or_else(|| Some((stage::around(app)?, stage::feet(app, mascot))));
+    if let Some((around, feet)) = beside_whom {
+        place(app, "bubble", around, feet);
+    }
+}
+
+fn place(app: &AppHandle, label: &str, around: Around, feet: Feet) {
+    let Some(window) = app.get_webview_window(label) else { return };
+    let height = app.state::<App>().heights.lock().unwrap().get(label).copied().unwrap_or(60.0);
     let ((x, y), side) = beside(around, feet, height);
     let mascot = (around.window.x - x) / around.units + feet.center;
     // As the system counts. See `Frame`.

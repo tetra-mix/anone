@@ -47,6 +47,15 @@ pub const THINGS: &[Thing] = &[
     Thing { id: "crown", name: "おうかん", way: Way::Likes(&["ゲーム"]) },
 ];
 
+/// Something that it has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Has {
+    /// How it came by it, for as long as that is in the diary.
+    pub from: Option<String>,
+    /// Its person has not looked at it yet.
+    pub is_new: bool,
+}
+
 impl Thing {
     /// What a friend may give.
     pub fn gift(id: &str) -> Option<&'static Self> {
@@ -62,17 +71,20 @@ impl Thing {
 }
 
 impl Store {
-    /// What it has of these things, and how it came by each, for as long as that is in the diary.
-    pub fn things(&self) -> Result<HashMap<String, Option<String>>, Error> {
-        let mut query =
-            self.sql.prepare_cached("select things.id, fact from things left join events on events.id = event")?;
-        Ok(query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?)
+    /// What it has of these things.
+    pub fn things(&self) -> Result<HashMap<String, Has>, Error> {
+        let mut query = self
+            .sql
+            .prepare_cached("select things.id, fact, news from things left join events on events.id = event")?;
+        let has = query
+            .query_map([], |row| Ok((row.get(0)?, Has { from: row.get(1)?, is_new: row.get::<_, i64>(2)? > 0 })))?;
+        Ok(has.collect::<Result<_, _>>()?)
     }
 
     /// It wears that already. Nothing is ever taken away, whatever is added to the things that come later.
     pub fn keep_thing(&mut self, id: &str) -> Result<(), Error> {
         if THINGS.iter().any(|thing| thing.id == id) {
-            self.sql.execute("insert or ignore into things values (?, 0, null, 1)", [id])?;
+            self.sql.execute("insert or ignore into things values (?, 0, null, 0)", [id])?;
         }
         Ok(())
     }
@@ -118,16 +130,34 @@ impl Store {
     /// `event` says how it came by it.
     pub fn get_thing(&mut self, thing: &Thing, event: &Event) -> Result<(), Error> {
         let id = self.remember(event, &event.fact, None)?;
-        self.sql.execute("insert or ignore into things values (?, ?, ?, 0)", params![thing.id, event.at, id.0])?;
+        self.sql.execute("insert or ignore into things values (?, ?, ?, 2)", params![thing.id, event.at, id.0])?;
         Ok(())
     }
 
-    /// Something new that its person has not been told of. It comes up once. None in there: it is not to be talked about any more.
-    pub fn shows_thing(&mut self) -> Result<Option<Option<EventId>>, Error> {
-        let sql = "update things set shown = 1 where id = (select id from things where shown = 0 order by at limit 1) returning event";
-        let mut query = self.sql.prepare_cached(sql)?;
-        let mut shown = query.query_map([], |row| Ok(row.get::<_, Option<i64>>(0)?.map(EventId)))?;
-        Ok(shown.next().transpose()?)
+    /// The oldest thing that its person has not been told of, and what there is to say about that, if it is still in the diary.
+    pub fn thing_to_tell(&self) -> Result<Option<(&'static Thing, Option<EventId>)>, Error> {
+        let mut query = self.sql.prepare_cached("select id, event from things where news = 2 order by at, id")?;
+        let all = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?)))?;
+        for one in all {
+            let (id, event) = one?;
+            // An app before this one may have known others.
+            if let Some(thing) = THINGS.iter().find(|thing| thing.id == id) {
+                return Ok(Some((thing, event.map(EventId))));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Its person knows that it has that.
+    pub fn told_of_thing(&mut self, id: &str) -> Result<(), Error> {
+        self.sql.execute("update things set news = min(news, 1) where id = ?", [id])?;
+        Ok(())
+    }
+
+    /// They have also looked at it in the wardrobe, so it is nothing new any more.
+    pub fn has_seen_thing(&mut self, id: &str) -> Result<(), Error> {
+        self.sql.execute("update things set news = 0 where id = ?", [id])?;
+        Ok(())
     }
 
     fn next(&self, now: i64, comes: impl Fn(&Way) -> bool) -> Result<Option<&'static Thing>, Error> {

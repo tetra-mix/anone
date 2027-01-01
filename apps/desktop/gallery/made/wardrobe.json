@@ -818,32 +818,38 @@
           {
             "id": "beanie",
             "name": "ニットぼう",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "beret",
             "name": "ベレーぼう",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "cap",
             "name": "キャップ",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "straw-hat",
             "name": "むぎわらぼうし",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "ribbon",
             "name": "リボン",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "cat-ears",
             "name": "ねこみみ",
-            "from": null
+            "from": null,
+            "isNew": false
           }
         ],
         "hasMore": true
@@ -855,22 +861,26 @@
           {
             "id": "round-glasses",
             "name": "まるめがね",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "square-glasses",
             "name": "しかくめがね",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "soft-sunglasses",
             "name": "サングラス",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "star-glasses",
             "name": "ほしめがね",
-            "from": null
+            "from": null,
+            "isNew": false
           }
         ],
         "hasMore": false
@@ -882,17 +892,20 @@
           {
             "id": "scarf",
             "name": "マフラー",
-            "from": "ポポにマフラーをもらった"
+            "from": "ポポにマフラーをもらった",
+            "isNew": true
           },
           {
             "id": "bow-tie",
             "name": "ちょうネクタイ",
-            "from": null
+            "from": null,
+            "isNew": false
           },
           {
             "id": "bell",
             "name": "すず",
-            "from": null
+            "from": null,
+            "isNew": false
           }
         ],
         "hasMore": false

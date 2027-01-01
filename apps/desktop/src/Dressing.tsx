@@ -1,8 +1,8 @@
 import type { Accessory, Look, State } from '@anone/contracts'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Room } from './home/room.ts'
 import { type Wardrobe, host, useAction } from './host.ts'
-import { type Part, type Paints, noteOf } from './setup/looks.ts'
+import { type Part, type Paints, hasNews, noteOf } from './setup/looks.ts'
 import { Big, Foot, Heading, Middle, Note, Soft, Strong, Up } from './setup/pieces.tsx'
 import { Problem, Tabs } from './ui.tsx'
 
@@ -107,7 +107,7 @@ export function partsOf(wardrobe: Wardrobe): Part[] {
         choices: [
           { id: 'none', name: 'なし', has: (look) => !look.accessories?.[id], put: put(null) },
           // The same one again has its own color back.
-          ...assets.map((one) => ({ id: one.id, name: one.name, picture: one.id, has: (look: Look) => look.accessories?.[id]?.asset === one.id, put: put({ asset: one.id }) })),
+          ...assets.map((one) => ({ id: one.id, name: one.name, picture: one.id, isNew: one.isNew, has: (look: Look) => look.accessories?.[id]?.asset === one.id, put: put({ asset: one.id }) })),
         ],
         paints: [
           {
@@ -126,10 +126,19 @@ export function partsOf(wardrobe: Wardrobe): Part[] {
   return [colors('skin', '肌', '肌の色は？', ['skin']), ...slots, faces, ...wear]
 }
 
+/** Its look with that thing on it. */
+export const trying = (wardrobe: Wardrobe, look: Look | null, thing: string | null) =>
+  partsOf(wardrobe)
+    .flatMap((part) => part.choices)
+    .find((choice) => choice.id === thing)
+    ?.put(complete(wardrobe, look)) ?? complete(wardrobe, look)
+
 interface DressingProps {
   wardrobe: Wardrobe
   me: State['me']
   room: Room
+  /** A thing to begin with. */
+  tries: string | null
   /** Shows the look on the mascot beside it. */
   wear: (look: Look) => void
   /** Whether it stands in the middle, to be looked at once more. */
@@ -140,12 +149,19 @@ interface DressingProps {
 
 /** Dresses the own mascot, as on the first day: one thing after the other, and at the end one looks at all of it. Friends see it
  * once it is saved. */
-export function Dressing({ wardrobe, me, room, wear, isLast, setLast, done }: DressingProps) {
-  const [look, setLook] = useState(() => complete(wardrobe, me.look))
-  const [at, setAt] = useState(0)
-  const { busy, error, run } = useAction()
+export function Dressing({ wardrobe, me, room, tries, wear, isLast, setLast, done }: DressingProps) {
   const parts = partsOf(wardrobe)
+  const [look, setLook] = useState(() => trying(wardrobe, me.look, tries))
+  const [at, setAt] = useState(() => Math.max(0, parts.findIndex((part) => tries && part.choices.some((choice) => choice.id === tries))))
+  const [seen, setSeen] = useState<string[]>([])
+  const { busy, error, run } = useAction()
   const part = parts[at]!
+  // What is new stays marked for as long as one looks at it here, and no longer.
+  useEffect(() => {
+    if (!hasNews(part)) return
+    setSeen((seen) => [...seen, part.id])
+    for (const choice of part.choices) if (choice.isNew) void host.hasSeenThing(choice.id)
+  }, [part.id])
   const change = (next: Look, startles = false) => {
     setLook(next)
     wear(next)
@@ -182,7 +198,7 @@ export function Dressing({ wardrobe, me, room, wear, isLast, setLast, done }: Dr
   return (
     <>
       <div className="absolute inset-x-0 top-11.5 z-4">
-        <Tabs name="どこを選ぶか" all={parts} now={part.id} choose={(id) => setAt(parts.findIndex((part) => part.id === id))} />
+        <Tabs name="どこを選ぶか" all={parts.map((part) => ({ id: part.id, name: part.name, isNew: hasNews(part) && !seen.includes(part.id) }))} now={part.id} choose={(id) => setAt(parts.findIndex((part) => part.id === id))} />
       </div>
       <div key={part.id} className="absolute top-28 bottom-24 left-104 w-112 overflow-y-auto px-2 pt-3 pb-4">
         <Up>
@@ -201,6 +217,7 @@ export function Dressing({ wardrobe, me, room, wear, isLast, setLast, done }: Dr
               key={choice.id}
               name={choice.name}
               color={choice.color}
+              isNew={choice.isNew}
               picture={choice.picture && `${import.meta.env.BASE_URL}parts/${choice.picture}.png`}
               chosen={choice.has(look)}
               choose={() => change(choice.put(look), part.id === 'hair')}
@@ -247,19 +264,21 @@ interface ChoiceProps {
   name: string
   picture?: string
   color?: string
+  isNew?: boolean
   chosen: boolean
   choose: () => void
 }
 
-export const Choice = ({ name, picture, color, chosen, choose }: ChoiceProps) => (
+export const Choice = ({ name, picture, color, isNew, chosen, choose }: ChoiceProps) => (
   <button
     type="button"
     aria-pressed={chosen}
-    aria-label={name}
+    aria-label={isNew ? `${name}（新しい）` : name}
     title={name}
-    className={`flex items-center justify-center rounded-[18px] bg-field p-1.5 text-[15px] font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-94 aria-pressed:bg-own motion-reduce:transition-none ${picture || color ? 'min-h-25' : 'min-h-15'}`}
+    className={`relative flex items-center justify-center rounded-[18px] bg-field p-1.5 text-[15px] font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-94 aria-pressed:bg-own motion-reduce:transition-none ${picture || color ? 'min-h-25' : 'min-h-15'}`}
     onClick={choose}
   >
+    {isNew && <span className="absolute -top-1.5 -right-1.5 rounded-full bg-cross px-2 py-0.5 text-[11px] text-paper">新しい</span>}
     {picture ? (
       <img src={picture} alt="" width={84} height={84} loading="lazy" className="rounded-xl" />
     ) : color ? (
