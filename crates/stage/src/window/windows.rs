@@ -276,6 +276,14 @@ impl Window {
         known.as_bool().then(|| Duration::from_millis(now.wrapping_sub(last.dwTime).into()))
     }
 
+    /// Whether an app fills the screen, as a film, a game or slides do. The system knows, and holds back its own notes then.
+    pub fn is_filled(&self) -> bool {
+        use windows::Win32::UI::Shell::*;
+        // SAFETY: it only asks.
+        let state = unsafe { SHQueryUserNotificationState() };
+        state.is_ok_and(|state| [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state))
+    }
+
     pub fn reduced_motion(&self) -> bool {
         let mut animates = windows::core::BOOL(1);
         // SAFETY: this is the type that the question is answered with.

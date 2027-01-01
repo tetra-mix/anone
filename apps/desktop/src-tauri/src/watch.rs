@@ -192,7 +192,11 @@ fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot
         let said = result.ok().flatten().and_then(|found| write_down(app, found));
         over(app, how);
         if let Some(fact) = said {
-            stage::says(app, format!("{fact}。日記につけておくね"));
+            // Otherwise it is in the diary all the same.
+            if !stage::is_quiet(app) {
+                stage::says(app, format!("{fact}。日記につけておくね"));
+                app.state::<App>().with_head(|head, _| head.spoke());
+            }
         }
     }
 }
@@ -232,7 +236,11 @@ fn over(app: &AppHandle, how: Looked) {
 
 /// Whether there is a window that it could look at now, with someone there to see that it does.
 pub fn is_curious(app: &AppHandle) -> bool {
-    may_read() && stage::is_seen(app) && app.state::<Watch>().lock().observer.is_curious(Instant::now()).is_some()
+    // To say that it looks is to talk as well.
+    may_read()
+        && stage::is_seen(app)
+        && !stage::is_quiet(app)
+        && app.state::<Watch>().lock().observer.is_curious(Instant::now()).is_some()
 }
 
 /// Sets out to that window.

@@ -80,6 +80,7 @@ impl Pc {
         let engine = Arc::new(Engine::start(Api::new(&server, &me.token).with_own_head(), self.clone()));
         let pace = Pace {
             thinks,
+            haste: 1,
             settles: Duration::from_millis(200),
             pauses: Duration::from_millis(1500),
             stays: Duration::from_secs(14),
