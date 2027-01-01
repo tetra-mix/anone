@@ -134,6 +134,7 @@ dependencies = [
  "anone-voice",
  "chrono",
  "keyring",
+ "objc2",
  "reqwest",
  "serde",
  "serde_json",
