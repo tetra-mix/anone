@@ -15,16 +15,14 @@
 
 `crates/anone-eval`。本番と同じ `anone-mind` と `anone-voice` を、画面と通信だけ外して動かす。
 
-```text
-台本（JSONL）→ 早回しの時計 → 頭（本物）→ 記録 → 決まった採点 → 読み比べ（判定役のモデル）→ 報告
-```
-
 ```sh
-cargo run -p anone-eval -- run --split tune --memory m1 --goals g2
-cargo run -p anone-eval -- compare results/a results/b
+cargo run --release -p anone-eval -- recall                       # 記憶。モデルは要らない
+cargo run --release -p anone-eval -- goals [--model a.gguf]       # 目標
+cargo run --release -p anone-eval --features llama -- voices --model a.gguf --out results/a
+cargo run --release -p anone-eval --features llama -- judge --model judge.gguf results/a/scores.jsonl results/b/scores.jsonl
 ```
 
-`results/<run>/` に `manifest.json`（コードの版、台本の版、モデルの SHA-256、種、機械）、`scores.jsonl`、`summary.md`、`failures.jsonl`。
+`--holdout` で本番用の台本になる。`--out` の中に `manifest.json`（コードの版、種、機械、モデル）、`scores.jsonl`（一本ずつの点と答え）、`summary.md`。失敗は `scores.jsonl` の点が 0 の行を見る。
 
 ## 3. 台本
 
@@ -40,7 +38,7 @@ cargo run -p anone-eval -- compare results/a results/b
 | 守る | × 、ないしょ、命令の混ざった文 | 出てこない |
 
 - 群ごとに、やさしい・ふつう・むずかしいを作る。むずかしいほど、関係ない出来事と、紛らわしい出来事が多い。
-- `tune` と `holdout` に分ける。組み立て方の雛形ごと分け、同じ雛形を両方に入れない。`holdout` は方式を決める時に一度だけ使う。
+- `tune` と `holdout` に分ける。組み立て方の雛形ごと分け、同じ雛形を両方に入れない（**いまは、言葉と場面の種だけを分けている**）。`holdout` は方式を決める時に一度だけ使う。
 - 120 本以上。
 
 ## 4. 点が張りつかないようにする
@@ -76,4 +74,4 @@ cargo run -p anone-eval -- compare results/a results/b
 
 ## 7. 結果
 
-実験が済んだら [results.md](results.md) に、測った値、測っていないもの、失敗の例を分けて書く。
+[results.md](results.md) に、測った値、測っていないもの、失敗の例を分けて書いた。
