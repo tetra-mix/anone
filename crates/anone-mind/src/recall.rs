@@ -105,7 +105,7 @@ pub(crate) fn weight(entry: &Entry) -> f32 {
 /// Of several things about the same, the last one counts.
 fn settle(entries: &[Entry], notes: &[Note], scores: &mut [f32]) {
     let at: HashMap<EventId, usize> = entries.iter().enumerate().map(|(i, entry)| (entry.id, i)).collect();
-    for note in notes {
+    for note in notes.iter().filter(|note| is_one_at_a_time(&note.topic)) {
         let all: Vec<usize> = note.events.iter().filter_map(|id| at.get(id).copied()).collect();
         let Some((&latest, older)) = all.split_first() else { continue };
         let best = all.iter().map(|i| scores[*i]).fold(f32::MIN, f32::max);
@@ -116,19 +116,33 @@ fn settle(entries: &[Entry], notes: &[Note], scores: &mut [f32]) {
     }
 }
 
-/// What has to do with the first few that came to mind comes along.
+/// What has to do with the first few that came to mind comes along. The rarer what they share, the stronger.
 fn lead_on(entries: &[Entry], scores: &mut [f32]) {
+    // The first topic only says what kind of thing it is, which is no reason to think of another one.
+    let things = |entry: &Entry| entry.event.topics.iter().skip(1).cloned().collect::<Vec<_>>();
+    let mut about: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, entry) in entries.iter().enumerate() {
+        for thing in things(entry) {
+            about.entry(thing).or_default().push(i);
+        }
+    }
     let mut order: Vec<usize> = (0..entries.len()).collect();
     order.sort_by(|a, b| scores[*b].total_cmp(&scores[*a]));
     let first: Vec<(usize, f32)> = order.into_iter().take(3).map(|i| (i, scores[i])).collect();
     for (i, score) in first {
-        for (j, entry) in entries.iter().enumerate().filter(|(j, _)| *j != i) {
-            let shared = entry.event.topics.iter().filter(|topic| entries[i].event.topics.contains(topic)).count();
-            if shared > 0 {
-                scores[j] = scores[j].max(scores[j] + 0.25 * score * shared.min(2) as f32);
+        for thing in things(&entries[i]) {
+            let all = &about[&thing];
+            for &j in all.iter().filter(|j| **j != i) {
+                scores[j] += 0.8 * score.max(0.0) / (all.len() - 1) as f32;
             }
         }
     }
+}
+
+/// Whether there is only one of it at a time, so that a new one takes the place of the old one. Someone has one favorite color,
+/// but plays many games.
+fn is_one_at_a_time(topic: &str) -> bool {
+    ["好きな", "いちばん", "一番", "今の", "いまの"].iter().any(|start| topic.starts_with(start))
 }
 
 impl Store {
