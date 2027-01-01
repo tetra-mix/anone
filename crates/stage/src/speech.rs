@@ -27,10 +27,10 @@ pub struct Speech {
 }
 
 impl Speech {
-    /// What is to be seen at `now`, and by whom, when a bubble has room for `rows` lines.
-    pub fn tick(&mut self, scene: &Scene, painter: &Painter, rows: usize, now: Instant) -> Option<(Place, &str)> {
+    /// What is to be seen at `now`, by whom, and whether the person is meant, when a bubble has room for `rows` lines.
+    pub fn tick(&mut self, scene: &Scene, painter: &Painter, rows: usize, now: Instant) -> Option<(Place, &str, bool)> {
         let said = scene.actors.iter().filter_map(|actor| Some((actor.place, actor.says.as_ref()?)));
-        let (place, Says { turn, text, done, .. }) = said.max_by_key(|(_, says)| says.at)?;
+        let (place, Says { turn, text, done, aside, .. }) = said.max_by_key(|(_, says)| says.at)?;
         if self.turn != Some(*turn) {
             *self = Self { turn: Some(*turn), ..Self::default() };
         }
@@ -63,7 +63,7 @@ impl Speech {
             return None;
         }
         self.at = self.at.min(self.bubbles.len() - 1);
-        Some((place, &self.bubbles[self.at]))
+        Some((place, &self.bubbles[self.at], !aside))
     }
 }
 
@@ -79,7 +79,7 @@ mod tests {
         let start = Instant::now();
         let mut speech = Speech::default();
         let mut seen_in = |rows, seconds: u64, turn: u128, text: &str, done| {
-            let says = Says { turn: Uuid::from_u128(turn), text: text.into(), done, at: turn as i64 };
+            let says = Says { turn: Uuid::from_u128(turn), text: text.into(), done, at: turn as i64, aside: false };
             let actor = Actor {
                 mascot_id: Uuid::nil(),
                 place: Place::Own,
@@ -101,7 +101,7 @@ mod tests {
             };
             let scene = Scene { actors: vec![actor], ..Scene::default() };
             let now = start + Duration::from_secs(seconds);
-            speech.tick(&scene, &painter, rows, now).map(|(_, text)| text.to_owned())
+            speech.tick(&scene, &painter, rows, now).map(|(_, text, _)| text.to_owned())
         };
         let mut seen = |seconds, turn, text: &str, done| seen_in(SPEECH_ROWS, seconds, turn, text, done);
         assert_eq!(seen(0, 1, "", false).as_deref(), Some("…"));

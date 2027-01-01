@@ -5,6 +5,7 @@ import wardrobe from './made/wardrobe.json'
 const answers: Record<string, unknown> = {
   wardrobe,
   draft: '',
+  asks_to_share: false,
   create_invite: { code: 'anone-himitsu-no-code', expiresAt: Date.now() + 86_400_000 },
 }
 mockIPC((command) => answers[command] ?? null, { shouldMockEvents: true })

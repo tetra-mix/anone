@@ -15,6 +15,7 @@
 | `apps/server` | Cloudflare Workers と Durable Objects |
 | `crates/anone-core` | 端末側の状態、通信、表示の権利。画面に依存しない |
 | `crates/anone-behavior` | マスコットの性格、気分、二体のやりとり。画面も通信も、人の言葉も知らない |
+| `crates/anone-mind` | v2 の頭。記憶、許し、目標、計画。アプリでは、いまは日記の画面だけが使う。設計は [docs/design/v2](docs/design/v2/README.md) |
 | `crates/ambit` | Ambit の描画ライブラリを Rust から呼ぶ層 |
 | `crates/stage` | マスコットの窓。WebView を使わない |
 | `apps/desktop` | Tauri 2 のアプリと、会話・家の React の画面 |
@@ -41,7 +42,11 @@ ANONE_PROFILE=aki pnpm dev:desktop
 ANONE_PROFILE=ren pnpm dev:desktop:second
 ```
 
-マスコットは数時間に一度しか出かけません。すぐ見たいときは、`.dev.vars` に `PACE=60` を足すと、60倍の速さで一日が過ぎます。`THINKING=off` を足すと、マスコットは自分で次のことを決めなくなります。
+子の頭（記憶、考えること、ことば）は、アプリの側にあります。`ANONE_BRAIN=server` を付けると、版1のようにサーバーが考えます。
+
+`ANONE_PACE=10` を付けると、考える間隔と、日記を話すまでの10分が、10倍の速さで過ぎます（開発用のビルドだけ）。時計は変わらないので、夜は出かけません。
+
+版1の頭では、マスコットは数時間に一度しか出かけません。すぐ見たいときは、`.dev.vars` に `PACE=60` を足すと、60倍の速さで一日が過ぎます。`THINKING=off` を足すと、マスコットは自分で次のことを決めなくなります。
 
 1人目は `.dev.vars` の `SIGNUP_CODE` で始めます。2人目は、1人目が「家」で作った招待コードで始めます。
 

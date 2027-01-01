@@ -6,6 +6,8 @@ use uuid::Uuid;
 
 pub const PROTOCOL: u32 = 1;
 pub const REVISION_HEADER: &str = "x-anone-revision";
+/// `local`: this app thinks for its mascot itself.
+pub const BRAIN_HEADER: &str = "x-anone-brain";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -29,6 +31,8 @@ pub enum Receive {
 #[serde(rename_all = "snake_case")]
 pub enum VisitState {
     Preparing,
+    /// The two PCs look for each other. Only for visits with a link.
+    Connecting,
     Active,
     Returning,
     Closed,
@@ -41,6 +45,16 @@ pub enum VisitAction {
     Hidden,
     Call,
     Dismiss,
+    /// The head, which has stayed at home, wants it back.
+    Leave,
+}
+
+/// What a PC says of its link to the other one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkAction {
+    Connected,
+    Lost,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -395,6 +409,52 @@ pub struct Visit {
     pub reason: Option<CloseReason>,
     pub pin: Option<Pin>,
     pub version: u64,
+    /// Only while it is on its way or there, and only when its head stays at home. Without it, the server speaks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkTo>,
+}
+
+/// How the two PCs of a visit find each other.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LinkTo {
+    /// Of the visit.
+    pub epoch: u64,
+    /// For one connection.
+    pub nonce: Uuid,
+    /// Both have said that they are connected.
+    pub up: bool,
+    pub ice: Vec<IceServer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IceServer {
+    pub urls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+}
+
+/// What the other PC needs to find this one.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Signal {
+    pub nonce: Uuid,
+    pub kind: SignalKind,
+    pub sdp: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignalKind {
+    Offer,
+    Answer,
+}
+
+/// It has the addresses of someone's PC in it.
+impl std::fmt::Debug for Signal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Signal({:?})", self.kind)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -487,8 +547,17 @@ pub struct Turns {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    Changed { revision: u64 },
-    Turn { turn: Turn },
+    Changed {
+        revision: u64,
+    },
+    Turn {
+        turn: Turn,
+    },
+    Signal {
+        #[serde(rename = "visitId")]
+        visit_id: Uuid,
+        signal: Signal,
+    },
 }
 
 /// Someone who starts, with a mascot that has lived on this PC only so far. The PC makes the token and the ID of the mascot, so
@@ -606,6 +675,9 @@ mod tests {
         round_trip::<ApiError>(fixture!("error"));
         round_trip::<NewAccount>(fixture!("new_account"));
         round_trip::<Lived>(fixture!("lived"));
+        round_trip::<Visit>(fixture!("visit_link"));
+        round_trip::<Signal>(fixture!("signal"));
+        round_trip::<Event>(fixture!("event_signal"));
     }
 
     /// What a server from before says. See `PROTOCOL` in packages/contracts.

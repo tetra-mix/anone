@@ -12,6 +12,8 @@ export interface Snapshot {
   unreadable: boolean
   /** Ambit cannot draw the mascots for now, so they are simple drawings. */
   drawnSimply: boolean
+  /** What the own mascot hears and says stays on this PC. */
+  ownHead: boolean
   /** The mascot that is not registered yet. */
   newborn: Newborn | null
   online: boolean
@@ -41,11 +43,63 @@ export interface Wardrobe {
   wear: { material: string; swatches: string[]; slots: { id: string; name: string; assets: { id: string; name: string }[] }[] }
 }
 
+/** What the own mascot remembers. See diary.rs. */
+export interface Diary {
+  /** Whether friends are told anything at all. */
+  shares: boolean
+  /** The latest first. */
+  lines: DiaryLine[]
+  /** There are older ones. */
+  more: boolean
+}
+
+export interface DiaryLine {
+  id: number
+  at: number
+  text: string
+  /** What it takes for so, which is what the person can put right. */
+  fact: string
+  place: 'home' | 'away' | 'window' | null
+  /** The mascot that it has to do with. */
+  peer: string | null
+  share: { state: 'held'; leftMs: number } | { state: 'shareable' | 'blocked' | 'never' }
+  /** The people that it has told. */
+  told: string[]
+}
+
+/** A language model that can find the words of the mascots, on this PC. See words.rs. */
+export interface Offer {
+  id: string
+  name: string
+  madeBy: string
+  page: string
+  terms: string
+  termsPage: string
+  bytes: number
+  needsMb: number
+  inUse: boolean
+  /** The bytes that are here, while it is coming. */
+  getting: number | null
+  failed: 'DISK' | 'OFFLINE' | 'GONE' | null
+}
+
 export const host = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   readAgain: () => invoke<void>('read_again'),
   openHome: () => invoke<void>('open_home'),
   openHistory: () => invoke<void>('open_history'),
+  openDiary: () => invoke<void>('open_diary'),
+  readDiary: (most: number) => invoke<Diary | null>('read_diary', { most }),
+  offers: () => invoke<Offer[]>('offers'),
+  getOffer: (id: string) => invoke<void>('get_offer', { id }),
+  stopOffer: () => invoke<void>('stop_offer'),
+  removeOffer: () => invoke<void>('remove_offer'),
+  /** Nobody has said yet whether friends may be told. */
+  asksToShare: () => invoke<boolean>('asks_to_share'),
+  setShares: (on: boolean) => invoke<void>('set_shares', { on }),
+  crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
+  correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),
+  forget: (id: number) => invoke<void>('forget', { id }),
   fitBubble: (height: number) => invoke<void>('fit_bubble', { height }),
   chatWith: () => invoke<string | null>('chat_with'),
   close: () => invoke<void>('close_window'),
@@ -108,6 +162,7 @@ const MESSAGES: Record<string, string> = {
   TOO_MANY: '少し待ってからどうぞ',
   NOBODY: 'いまは聞こえないみたい',
   INVALID: '入力を確かめてください',
+  DIARY: '日記を開けませんでした',
   OFFLINE: 'つながりません',
   PROTOCOL: 'アプリを更新してください',
 }

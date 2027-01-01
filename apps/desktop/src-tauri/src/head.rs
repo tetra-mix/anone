@@ -1,0 +1,56 @@
+//! Connects the head of the own mascot with the rest of the app: its memory, its body on the screen, and whoever finds its
+//! words.
+
+use anone_core::{Engine, Says, types::Errand};
+use anone_head::{Head, Home, Pace};
+use anone_mind::{Error, Store};
+use chrono::Timelike;
+use std::sync::Arc;
+use tauri::AppHandle;
+use uuid::Uuid;
+
+use crate::{diary, log, stage, words};
+
+struct Here(AppHandle);
+
+impl Home for Here {
+    fn memory<T>(&self, action: impl FnOnce(&mut Store) -> Result<T, Error>) -> Option<T> {
+        diary::with(&self.0, action).unwrap_or_else(|error| {
+            log::note(&format!("the memory failed: {error}"));
+            None
+        })
+    }
+
+    fn show(&self, mascot: Uuid, says: Says) {
+        stage::set_says(&self.0, mascot, says);
+    }
+
+    fn errand(&self, errand: Option<Errand>) {
+        stage::set_errand(&self.0, errand);
+    }
+
+    fn hour(&self) -> u8 {
+        chrono::Local::now().hour() as u8
+    }
+
+    fn changed(&self) {
+        diary::changed(&self.0);
+    }
+}
+
+/// How many times as fast its days go by. To try things out, so a release does not have it.
+pub fn haste() -> u32 {
+    let asked = std::env::var("ANONE_PACE").ok().filter(|_| cfg!(debug_assertions));
+    asked.and_then(|pace| pace.parse().ok()).unwrap_or(1).clamp(1, 100)
+}
+
+fn pace() -> Pace {
+    let pace = Pace::default();
+    Pace { thinks: pace.thinks / haste(), pauses: pace.pauses / haste(), ..pace }
+}
+
+/// Call it within the runtime.
+pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Head {
+    stage::set_errand(app, None);
+    Head::start(engine, Here(app.clone()), words::voice(app), pace())
+}

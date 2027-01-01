@@ -134,7 +134,7 @@ app.use('/v1/*', async (c, next) => {
   if (c.res.status !== 101) c.header(REVISION_HEADER, String(session.revision))
 })
 
-app.get('/v1/state', async (c) => c.json(await myHome(c).state()))
+app.get('/v1/state', async (c) => c.json(await myHome(c).state(c.req.header(contracts.BRAIN_HEADER) === 'local')))
 app.get('/v1/events', (c) => {
   if (c.req.header('upgrade') !== 'websocket') throw new Refusal('INVALID')
   return myHome(c).fetch(c.req.raw)
@@ -183,9 +183,18 @@ app.put('/v1/mascots/:mascot/look', async (c) => {
   const { look } = await read(c, contracts.setLook)
   return c.json(unwrap(await mascot(c).dress(c.var.me.userId, look)))
 })
+app.post('/v1/visits', async (c) => {
+  const { hostId } = await read(c, contracts.setOut)
+  return c.json(unwrap(await mascotOf(c.env, c.var.me.mascotId).goToSee(c.var.me.userId, hostId)), 201)
+})
 app.post('/v1/mascots/:mascot/visits/:visit/actions', async (c) => {
-  const { action } = await read(c, contracts.actOnVisit)
-  return c.json(unwrap(await mascot(c).act(c.var.me.userId, param(c, 'visit'), action)))
+  const input = await read(c, contracts.actOnVisit)
+  const [me, visit] = [c.var.me.userId, param(c, 'visit')]
+  if ('nonce' in input) return c.json(unwrap(await mascot(c).link(me, visit, input.action, input.nonce)))
+  return c.json(unwrap(await mascot(c).act(me, visit, input.action)))
+})
+app.post('/v1/mascots/:mascot/visits/:visit/signal', async (c) => {
+  return c.json(unwrap(await mascot(c).signal(c.var.me.userId, param(c, 'visit'), await read(c, contracts.signal))))
 })
 app.put('/v1/mascots/:mascot/visits/:visit/pin', async (c) => {
   const { pin } = await read(c, contracts.givePin)

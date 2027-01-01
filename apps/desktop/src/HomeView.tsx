@@ -2,7 +2,7 @@ import { type Friend, type Memory, type ReceiveMode, type State, type Visit } fr
 import { useEffect, useState } from 'react'
 import { Birth } from './Birth.tsx'
 import { Dressing } from './Dressing.tsx'
-import { type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
+import { type Offer, type Snapshot, type Wardrobe, host, useAction, useHost } from './host.ts'
 import { Button, Field, Guests, Name, PIN_NAMES, Page, PinIcon, Problem, whoAnswers } from './ui.tsx'
 
 export function HomeView() {
@@ -43,7 +43,10 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
   const { me } = state
   const [wardrobe, setWardrobe] = useState<Wardrobe | null>(null)
   const [dressing, setDressing] = useState(false)
+  const offers = useHost<Offer[]>('offers', host.offers)
+  const [asks, setAsks] = useState(false)
   useEffect(() => void host.wardrobe().then(setWardrobe), [])
+  useEffect(() => void host.asksToShare().then(setAsks, () => {}), [])
   if (dressing && wardrobe)
     return (
       <Page title={`${me.mascotName}の着せ替え`}>
@@ -58,8 +61,12 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
       {!snapshot.saved && (
         <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
+      {asks && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
       {snapshot.drawnSimply && <Problem text="3Dの絵を描けないので、仮の絵で出しています。" />}
-      {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
+      <div className="flex flex-wrap gap-2">
+        {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
+        <Button onClick={() => void host.openDiary()}>日記を読む</Button>
+      </div>
       {state.friends.length > 0 && (
         <Section title="おでかけと来客">
           {untold.length > 0 && <Told friends={untold} />}
@@ -76,10 +83,15 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
         {/* A code that was used is of no use any more. */}
         <Invites key={state.friends.length} first={!state.friends.length} />
       </Section>
-      {me.remembers !== undefined && (
+      {me.remembers !== undefined && !snapshot.ownHead && (
         <Section title="会話">
           <Remembers on={me.remembers} />
           {me.answersBy && <p className="text-sm">{whoAnswers(me.answersBy)}</p>}
+        </Section>
+      )}
+      {snapshot.ownHead && offers && offers.length > 0 && (
+        <Section title="ことば">
+          <Offers offers={offers} />
         </Section>
       )}
       {mine.length > 0 && (
@@ -93,6 +105,82 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
   )
 }
 
+const FAILED = {
+  DISK: 'PCに保存できませんでした。空きを確かめてください',
+  OFFLINE: '途中で切れました。続きから受け取れます',
+  GONE: 'いまは受け取れません',
+}
+
+const mb = (bytes: number) => `${Math.round(bytes / 1e6)}MB`
+
+/** What finds the words. Without one of them, they are taken from a list. */
+export function Offers({ offers }: { offers: Offer[] }) {
+  const { busy, error, run } = useAction()
+  const used = offers.find((offer) => offer.inUse)
+  const coming = offers.find((offer) => offer.getting !== null)
+  return (
+    <Card>
+      <p className="text-sm">
+        {used ? `${used.name}が、このPCの中でことばを考えています。` : 'いまは、決まった言い方で話します。ことばを考えるモデルを入れると、自分の言い方で話します。'}
+        話したことは、モデルを作った会社にも届きません。
+      </p>
+      {offers.map((offer) => (
+        <div key={offer.id} className="space-y-1 border-t border-ink/12 pt-3">
+          <p className="font-medium">{offer.name}</p>
+          <p className="text-xs">
+            {mb(offer.bytes)}を受け取ります。使う間はメモリを約{offer.needsMb}MB使います。
+          </p>
+          <p className="text-xs">作った人: {offer.madeBy}</p>
+          <p className="text-xs">きまり: {offer.terms}</p>
+          <p className="text-xs break-all select-text">{offer.termsPage}</p>
+          {offer.getting !== null ? (
+            <div className="flex items-center gap-3">
+              <progress className="h-2 flex-1 accent-ink" aria-label={`${offer.name}を受け取っています`} max={offer.bytes} value={offer.getting} />
+              <span className="text-xs">{Math.floor((offer.getting / offer.bytes) * 100)}%</span>
+              <Button onClick={() => run(host.stopOffer)}>やめる</Button>
+            </div>
+          ) : offer.inUse ? (
+            <Button disabled={busy} onClick={() => run(host.removeOffer)}>
+              消して、決まった言い方に戻す
+            </Button>
+          ) : (
+            <Button disabled={busy || Boolean(coming)} onClick={() => run(() => host.getOffer(offer.id))}>
+              {used ? 'こちらに替える' : '受け取る'}
+            </Button>
+          )}
+          <Problem text={offer.failed && FAILED[offer.failed]} />
+        </div>
+      ))}
+      <Problem text={error} />
+    </Card>
+  )
+}
+
+/** Asked once, before anything is told to anyone. */
+export function MayShare({ name, done }: { name: string; done: () => void }) {
+  const { busy, error, run } = useAction()
+  const answer = async (on: boolean) => {
+    if (await run(() => host.setShares(on))) done()
+  }
+  return (
+    <Card>
+      <p className="font-medium">「日記のこと、友達に話してもいい？」</p>
+      <p className="text-sm">
+        {name}は、見たことや話したことを日記につけます。「いいよ」にすると、友達と、その子に話します。「ないしょ」と言ったことは話しません。日記でいつでも変えられます。
+      </p>
+      <div className="flex gap-2">
+        <Button disabled={busy} onClick={() => answer(true)}>
+          いいよ
+        </Button>
+        <Button disabled={busy} onClick={() => answer(false)}>
+          だめ
+        </Button>
+      </div>
+      <Problem text={error} />
+    </Card>
+  )
+}
+
 export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
   const { busy, error, run } = useAction()
   const [asked, setAsked] = useState(false)
@@ -102,6 +190,7 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 
   const text = {
     preparing: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
+    connecting: isOwner ? 'はでかけるところです' : 'がこちらに向かっています',
     active: isOwner ? (asked ? `は${visit.hostName}のところ` : 'はおでかけ中') : 'が来ています',
     returning: 'が帰り道です',
     closed: '',
@@ -147,7 +236,7 @@ export const Remembers = ({ on }: { on: boolean }) => (
   <Switch label="前に話したことを覚えていてもらう" hint="やめても、「前の話」は30日残り、いつでも消せます。" on={on} change={host.remember} />
 )
 
-function Switch({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
+export function Switch({ label, hint, on, change }: { label: string; hint: string; on: boolean; change: (on: boolean) => Promise<void> }) {
   const { busy, error, run } = useAction()
   return (
     <Card>
@@ -224,7 +313,7 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
       {leaves ? (
         <div className="space-y-2">
           <p className="text-sm">
-            もらったピンも、あげたピンも消えます。元に戻せません。相手に通知は行きません。
+            もらったピンも、あげたピンも、友達についての日記も消えます。元に戻せません。相手に通知は行きません。
           </p>
           <div className="flex gap-2">
             <Button disabled={busy} onClick={() => run(() => host.unfriend(friend.userId))}>

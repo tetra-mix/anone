@@ -2,14 +2,18 @@
 
 mod commands;
 mod credentials;
+mod diary;
+mod head;
 mod log;
 mod menu;
 mod newborn;
 mod stage;
 mod wardrobe;
 mod windows;
+mod words;
 
 use anone_core::{Api, Engine, View, types::Account};
+use anone_head::Head;
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -47,6 +51,9 @@ pub struct App {
 }
 
 struct Session {
+    mascot: Uuid,
+    /// None: the server thinks for the mascot, as in version 1.
+    head: Option<Head>,
     engine: Arc<Engine>,
     saved: bool,
 }
@@ -58,6 +65,8 @@ pub struct Snapshot {
     saved: bool,
     unreadable: bool,
     drawn_simply: bool,
+    /// Whatever the own mascot hears and says stays on this PC.
+    own_head: bool,
     newborn: Option<newborn::Newborn>,
     #[serde(flatten)]
     view: View,
@@ -68,12 +77,25 @@ impl App {
         self.session.lock().unwrap().as_ref().map(|s| s.engine.clone())
     }
 
+    /// The one that lives here.
+    pub fn mascot(&self) -> Option<Uuid> {
+        self.session.lock().unwrap().as_ref().map(|s| s.mascot)
+    }
+
+    /// Only if the own mascot thinks here. Gets its ID, too.
+    pub fn with_head<T>(&self, action: impl FnOnce(&Head, Uuid) -> T) -> Option<T> {
+        let session = self.session.lock().unwrap();
+        let session = session.as_ref()?;
+        session.head.as_ref().map(|head| action(head, session.mascot))
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let drawn_simply = self.drawn_simply.load(Ordering::Relaxed);
         match &*self.session.lock().unwrap() {
             Some(session) => Snapshot {
                 signed_in: true,
                 saved: session.saved,
+                own_head: session.head.is_some(),
                 drawn_simply,
                 view: session.engine.view().borrow().clone(),
                 ..Snapshot::default()
@@ -121,9 +143,18 @@ impl App {
 
     pub fn begin(&self, handle: &AppHandle, account: &Account, saved: bool) {
         let api = Api::new(&self.server, &account.token);
+        // To go back to version 1, for as long as servers can still think.
+        let has_own_head = !std::env::var("ANONE_BRAIN").is_ok_and(|brain| brain == "server");
+        let api = if has_own_head { api.with_own_head() } else { api };
         let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
-        *self.session.lock().unwrap() = Some(Session { engine, saved });
+        *self.session.lock().unwrap() =
+            Some(Session { mascot: account.mascot_id, head: None, engine: engine.clone(), saved });
+        if has_own_head {
+            // It looks for its memory by who has signed in.
+            let head = head::start(handle, engine);
+            self.session.lock().unwrap().as_mut().expect("it has just begun").head = Some(head);
+        }
 
         let handle = handle.clone();
         tauri::async_runtime::spawn(async move {
@@ -144,6 +175,7 @@ impl App {
         self.drafts.lock().unwrap().clear();
         menu::update(handle, &View::default());
         let _ = handle.emit("snapshot", self.snapshot());
+        diary::changed(handle);
     }
 
     async fn leave(&self) {
@@ -163,6 +195,13 @@ pub fn quit(handle: &AppHandle) {
 }
 
 fn main() {
+    // The process of the model, which the app starts for itself. It has no window.
+    #[cfg(feature = "llama")]
+    if let [_, flag, model] = &std::env::args_os().collect::<Vec<_>>()[..]
+        && flag == anone_voice::FLAG
+    {
+        anone_voice::serve(model.as_ref());
+    }
     let app = App {
         server: std::env::var("ANONE_SERVER_URL").unwrap_or_else(|_| SERVER.into()),
         profile: std::env::var("ANONE_PROFILE").unwrap_or_else(|_| "default".into()),
@@ -178,6 +217,8 @@ fn main() {
     tauri::Builder::default()
         .manage(app)
         .manage(stage::Shared::default())
+        .manage(diary::Memory::default())
+        .manage(words::Words::default())
         .invoke_handler(commands::handler())
         .setup(|app| {
             // No icon in the Dock: the mascot is the app.
@@ -193,6 +234,8 @@ fn main() {
             menu::create(&handle)?;
             stage::create(&handle)?;
             menu::check_roams(&handle);
+            diary::start(&handle);
+            words::start(&handle);
             tauri::async_runtime::spawn(async move { handle.state::<App>().open(&handle).await });
             Ok(())
         })

@@ -518,8 +518,8 @@ impl Stage {
     /// An answer to the person comes before what the mascots say to each other.
     fn words(&mut self, is_high: bool) -> Option<Words> {
         let rows = if is_high { LOW_ROWS } else { SPEECH_ROWS };
-        if let Some((place, text)) = self.speech.tick(&self.scene, &self.painter, rows, Instant::now()) {
-            return Some(Words { place, text: text.into(), to_person: true });
+        if let Some((place, text, to_person)) = self.speech.tick(&self.scene, &self.painter, rows, Instant::now()) {
+            return Some(Words { place, text: text.into(), to_person });
         }
         #[cfg(feature = "ambit")]
         if let Some((place, line)) = self.artist.line() {

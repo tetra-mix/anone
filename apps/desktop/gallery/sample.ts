@@ -1,5 +1,5 @@
 import type { Friend, Memory, State, Visit } from '@anone/contracts'
-import type { Newborn, Snapshot } from '../src/host.ts'
+import type { Diary, DiaryLine, Newborn, Snapshot, Offer } from '../src/host.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const MINUTE = 60_000
@@ -87,6 +87,7 @@ export const snapshot: Snapshot = {
   saved: true,
   unreadable: false,
   drawnSimply: false,
+  ownHead: true,
   newborn: null,
   online: true,
   rejected: false,
@@ -107,3 +108,44 @@ export const newborn: Newborn = { mascotId: me.mascotId, code: 'anone', look: nu
 /** While ミモ is here. */
 export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }
 export const given: Snapshot = { ...snapshot, state: { ...state, visits: [{ ...coming, pin: 'star' }] } }
+
+const line = (n: number, daysAgo: number, text: string, more: Partial<DiaryLine>): DiaryLine => ({
+  id: n,
+  at: now - daysAgo * 24 * 60 * MINUTE - n * MINUTE,
+  text,
+  fact: text,
+  place: 'home',
+  peer: null,
+  share: { state: 'shareable' },
+  told: [],
+  ...more,
+})
+
+export const diary: Diary = {
+  shares: true,
+  more: true,
+  lines: [
+    line(1, 0, 'レンが「海」の絵を描いてた。青かった。', { fact: 'レンが「海」の絵を描いていた', place: 'window', share: { state: 'held', leftMs: 8 * MINUTE } }),
+    line(2, 0, 'ミモは緑が好きって言ってた。', { place: 'away', peer: aki.mascotId, share: { state: 'never' } }),
+    line(3, 0, 'ミモのところで、ボールで遊んだ。', { place: 'away', peer: aki.mascotId, told: [aki.userId] }),
+    line(4, 1, 'レンは、夜ふかしをしたらしい。', { share: { state: 'blocked' } }),
+    line(5, 1, 'レンと、カレーの話をした。', { share: { state: 'blocked' }, told: [aki.userId] }),
+    line(6, 4, '昼寝をした。', {}),
+  ],
+}
+
+const offer = {
+  madeBy: 'どこかの会社',
+  page: 'https://example.com/model',
+  terms: 'MIT License',
+  termsPage: 'https://example.com/model/LICENSE',
+  needsMb: 900,
+  inUse: false,
+  getting: null,
+  failed: null,
+}
+
+export const offers: Offer[] = [
+  { ...offer, id: 'small', name: 'ちいさいモデル', bytes: 528_000_000, inUse: true },
+  { ...offer, id: 'large', name: 'おおきいモデル', bytes: 731_000_000, getting: 302_000_000 },
+]

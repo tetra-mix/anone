@@ -59,7 +59,7 @@ pub struct Actor {
     pub errand: Option<Errand>,
 }
 
-/// The latest answer to the person at this PC, if it came while the app ran.
+/// The latest that it has said: an answer to the person at this PC, if it came while the app ran, or something to the other one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Says {
     pub turn: Uuid,
@@ -68,6 +68,8 @@ pub struct Says {
     pub done: bool,
     /// Unix milliseconds.
     pub at: i64,
+    /// It is for the other mascot, and not for the person here.
+    pub aside: bool,
 }
 
 /// How the mascot got here, or that it is about to go. To be shown once. The same `id` again is the same cue.

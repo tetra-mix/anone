@@ -34,11 +34,24 @@ pub struct Api {
     base: Arc<str>,
     token: Arc<str>,
     revision: Arc<AtomicU64>,
+    is_head: bool,
 }
 
 impl Api {
     pub fn new(base: &str, token: &str) -> Self {
-        Self { http: client(), base: base.trim_end_matches('/').into(), token: token.into(), revision: Arc::default() }
+        Self {
+            http: client(),
+            base: base.trim_end_matches('/').into(),
+            token: token.into(),
+            revision: Arc::default(),
+            is_head: false,
+        }
+    }
+
+    /// The app thinks for the mascot itself. From its next connection on, the server does not do that any more, and with an app
+    /// that does not say so it begins again.
+    pub fn with_own_head(self) -> Self {
+        Self { is_head: true, ..self }
     }
 
     /// Whether a code could be used to start with. That does not use it.
@@ -109,6 +122,21 @@ impl Api {
         self.call(Method::PUT, &format!("/v1/mascots/{mascot}/visits/{visit}/pin"), json!({ "pin": pin })).await
     }
 
+    /// The own mascot wants to go and see a friend. Refused with `Unavailable`, it may not know why.
+    pub async fn set_out(&self, host: Uuid) -> Result<Visit, Error> {
+        self.call(Method::POST, "/v1/visits", json!({ "hostId": host })).await
+    }
+
+    pub(crate) async fn link(&self, mascot: Uuid, visit: Uuid, action: LinkAction, nonce: Uuid) -> Result<(), Error> {
+        let path = format!("/v1/mascots/{mascot}/visits/{visit}/actions");
+        let _: Visit = self.call(Method::POST, &path, json!({ "action": action, "nonce": nonce })).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn signal(&self, mascot: Uuid, visit: Uuid, signal: &Signal) -> Result<(), Error> {
+        self.call(Method::POST, &format!("/v1/mascots/{mascot}/visits/{visit}/signal"), signal).await
+    }
+
     /// Gives a guest something to say at home.
     pub async fn set_reply(&self, mascot: Uuid, visit: Uuid, note: &str) -> Result<Visit, Error> {
         self.call(Method::PUT, &format!("/v1/mascots/{mascot}/visits/{visit}/reply"), json!({ "note": note })).await
@@ -164,11 +192,19 @@ impl Api {
         format!("Bearer {}", self.token)
     }
 
+    /// What the server is told of who thinks for the mascot.
+    pub(crate) fn brain(&self) -> Option<(&'static str, &'static str)> {
+        self.is_head.then_some((BRAIN_HEADER, "local"))
+    }
+
     async fn call<T: DeserializeOwned>(&self, method: Method, path: &str, body: impl Serialize) -> Result<T, Error> {
         let mut request = self
             .http
             .request(method.clone(), format!("{}{path}", self.base))
             .header("authorization", self.authorization());
+        if let Some((name, value)) = self.brain() {
+            request = request.header(name, value);
+        }
         if method != Method::GET {
             request = request.json(&body);
         }

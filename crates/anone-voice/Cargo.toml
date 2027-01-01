@@ -1,0 +1,27 @@
+[package]
+name = "anone-voice"
+description = "How a mascot puts what it has to say: a small language model on this PC, and the checks that its words have to pass"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anone-mind = { path = "../anone-mind" }
+llama-cpp-2 = { version = "=0.1.161", default-features = false, optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror = "2"
+tokio = { workspace = true, features = ["fs", "io-util"] }
+
+[dev-dependencies]
+uuid.workspace = true
+
+[features]
+# The model itself. It takes CMake, a C++ compiler and libclang to build. Without it there are only set phrases.
+llama = ["dep:llama-cpp-2"]
+
+[[example]]
+name = "say"
+required-features = ["llama"]
