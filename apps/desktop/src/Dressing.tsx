@@ -99,7 +99,7 @@ export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
       <div className="sticky top-0 z-10 -mx-4 -mt-5 bg-paper py-2">
         <Tabs name="どこを選ぶか" all={tabs} now={tab} choose={setTab} />
       </div>
-      <h1 className="text-[30px] leading-snug font-bold tracking-[-0.01em]">{tabs.find((t) => t.id === tab)?.name}は？</h1>
+      {tab !== FIRST && <h1 className="text-[30px] leading-snug font-bold tracking-[-0.01em]">{tabs.find((t) => t.id === tab)?.name}は？</h1>}
 
       {colors.map(({ id, name, swatches }) => (
         <Swatches

@@ -45,7 +45,7 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
           )}
           {here && state && !direct && !(both && toAll) && <Once id={mascotId + (visit ?? state.me).loose}>{whoHears(visit ?? state.me)}</Once>}
           {here && state?.me.answersBy && !direct && !(both && toAll) && <Once id={`answers:${state.me.answersBy}`}>{whoAnswers(state.me.answersBy)}</Once>}
-          {here && state?.me.remembers && !direct && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」でやめられます</Once>}
+          {here && state?.me.remembers && !direct && !(both && toAll) && <Once id="remembers">会話は覚えます。「家」の設定でやめられます</Once>}
           {here && visit && direct && !(both && toAll) && <Once id={`direct:${visit.ownerId}`}>話したことは、{visit.ownerName}のPCに届きます</Once>}
           <p className="sr-only" aria-live="polite">
             {snapshot.turns[mascotId]?.findLast((turn) => turn.status !== 'pending')?.answer}
