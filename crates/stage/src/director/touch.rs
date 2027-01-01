@@ -1,6 +1,7 @@
 //! What the hand and the pointer do to a mascot, for as long as it goes on.
 
 use super::*;
+use std::f64::consts::TAU;
 
 /// How long it is taken by surprise when it is held, and the sign beside it is to be seen.
 const STARTLED: Duration = ms(600);
@@ -38,6 +39,61 @@ const OUT_OF_SIGHT: f64 = 340.0;
 /// How often one that has not noticed it yet may still do so.
 const STILL_THERE: Duration = Duration::from_secs(6);
 
+/// Where the eyes are, below the middle of a head, and how near to them the pointer has to go round.
+const EYES: f64 = 23.0;
+const AROUND_EYES: (f64, f64) = (38.0, 22.0);
+/// How far the pointer goes until it is clear which way, and a turn that is too sharp to tell left from right.
+const GOES: f64 = 3.0;
+const TURNS_BACK: f64 = 150.0;
+/// So many degrees in a row are no stroke any more, and so many make it dizzy. In this time most of them are forgotten.
+const WHIRLS: f64 = 400.0;
+const MAKES_DIZZY: f64 = 900.0;
+const FORGETS: f64 = 3.0;
+/// How long one look all around takes while it is dizzy, in seconds.
+const REELS: f64 = 0.9;
+
+/// How the pointer goes round.
+#[derive(Default)]
+pub(super) struct Whirl {
+    at: Option<(f64, f64)>,
+    way: Option<f64>,
+    /// In degrees, below 0 the other way round.
+    turned: f64,
+    /// Around what, about.
+    middle: (f64, f64),
+}
+
+impl Whirl {
+    /// Moves on to where the pointer is now.
+    fn follow(&mut self, at: Option<(f64, f64)>, passed: f64) {
+        let Some((x, y)) = at else { return *self = Self::default() };
+        self.turned *= (-passed / FORGETS).exp();
+        let part = 1.0 - (-passed / 0.5).exp();
+        let Some((last_x, last_y)) = self.at else {
+            (self.at, self.middle) = (at, (x, y));
+            return;
+        };
+        self.middle = (self.middle.0 + (x - self.middle.0) * part, self.middle.1 + (y - self.middle.1) * part);
+        let (right, down) = (x - last_x, y - last_y);
+        if right.hypot(down) < GOES {
+            return;
+        }
+        let way = down.atan2(right).to_degrees();
+        if let Some(before) = self.way.replace(way) {
+            let turn = (way - before + 540.0).rem_euclid(360.0) - 180.0;
+            self.turned = if turn.abs() > TURNS_BACK { 0.0 } else { self.turned + turn };
+        }
+        self.at = at;
+    }
+
+    /// How far it has gone round the eyes of that one.
+    fn around(&self, place: Place) -> f64 {
+        let (x, y) = head(place);
+        let is_there = (self.middle.0 - x).abs() <= AROUND_EYES.0 && (self.middle.1 - y - EYES).abs() <= AROUND_EYES.1;
+        if is_there { self.turned.abs() } else { 0.0 }
+    }
+}
+
 pub(super) struct Held {
     pub place: Place,
     since: Instant,
@@ -57,11 +113,14 @@ pub(super) struct Eyed {
     is_near: bool,
     /// When it may notice that it is still there.
     again: Option<Instant>,
-    until: Option<Instant>,
+    pub(super) until: Option<Instant>,
 }
 
 impl Director {
     pub fn touch(&mut self, place: Place, touch: Touch, now: Instant) {
+        if touch == Touch::Stroke && (self.whirl.around(place) >= WHIRLS || self.is_dizzy(place, now)) {
+            return;
+        }
         let was_offended = self.room.mind(place).is_some_and(|mind| mind.is_offended());
         let Some(Act::Feels(_, _, feeling)) = self.room.touch(place, touch) else { return };
         if touch == Touch::Grab {
@@ -159,9 +218,41 @@ impl Director {
                 member.body.is_grabbed(panic);
             }
         }
+        self.whirl.follow(self.pointer, self.passed.as_secs_f64());
         for place in BOTH {
+            self.reel(place, now);
             self.enjoy(place, now);
             self.eye(place, now);
+        }
+    }
+
+    pub(super) fn is_dizzy(&self, place: Place, now: Instant) -> bool {
+        let sign = self.member(place).and_then(|member| member.sign);
+        sign.is_some_and(|shown| shown.sign == Sign::Dizzy && now < shown.until)
+    }
+
+    /// Follows a pointer that goes round and round before its eyes, until it is dizzy.
+    fn reel(&mut self, place: Place, now: Instant) {
+        let turned = self.whirl.around(place);
+        let sees = !self.still
+            && self.held.is_none()
+            && !self.is_moving()
+            && !self.dozes(place)
+            && self.looks_through(place).is_none();
+        if turned < WHIRLS || !sees || self.is_dizzy(place, now) {
+            return;
+        }
+        let Some(member) = self.seat(place) else { return };
+        (member.petted, member.nods) = (None, None);
+        member.glances.clear();
+        member.eyed.until = Some(now + ms(600));
+        if turned >= MAKES_DIZZY {
+            member.eyed.until = None;
+            self.whirl = Whirl::default();
+            self.beats.retain(|(_, whose, _)| *whose != place);
+            self.sign(place, Sign::Dizzy, now, DIZZY);
+            self.glance(place, Toward::Person, now + DIZZY, GLIMPSE);
+            self.react(now + DIZZY + BREATHES - LANDS, place, Reaction::Relax);
         }
     }
 
@@ -170,7 +261,8 @@ impl Director {
         let held = self.held.as_ref().is_some_and(|held| held.place == place);
         let Some(mind) = self.room.mind(place) else { return };
         let (is_offended, is_fond) = (mind.is_offended(), mind.traits.touch_affinity >= FOND);
-        let goes_on = self.strokes == Some(place) && !held && !is_offended;
+        let is_whirled = self.whirl.around(place) >= WHIRLS || self.is_dizzy(place, now);
+        let goes_on = self.strokes == Some(place) && !held && !is_offended && !is_whirled;
         let Some(member) = self.seat(place) else { return };
         match &mut member.petted {
             None if goes_on => {
@@ -255,6 +347,10 @@ impl Director {
             });
         }
         let member = self.member(place)?;
+        if let Some(shown) = member.sign.filter(|shown| shown.sign == Sign::Dizzy && now < shown.until) {
+            let (down, right) = (TAU * (now - shown.from).as_secs_f64() / REELS).sin_cos();
+            return Some(((15.0 * right) as f32, (8.0 * down) as f32));
+        }
         let (x, y) = self.toward_pointer(place);
         if let Some(petted) = &member.petted {
             // Its head sinks into the hand.
@@ -377,6 +473,58 @@ mod tests {
 
         fn signs(&self) -> Option<Sign> {
             self.director.member(Own).unwrap().mark.map(|(sign, _)| sign)
+        }
+    }
+
+    /// The pointer goes round this point, so far from it and so often in a second. Says whether that makes the own one dizzy.
+    fn whirled(play: &mut Play, (x, y): (f64, f64), far: f64, often: f64, strokes: bool) -> bool {
+        let frame = std::mem::replace(&mut play.frame, ms(33));
+        let mut is_dizzy = false;
+        for count in 0..150 {
+            let (down, right) = (TAU * often * 0.033 * f64::from(count)).sin_cos();
+            play.director.set_pointer(Some((x + far * right, y + far * down)), strokes.then_some(Own));
+            if strokes && count % 30 == 0 {
+                play.director.touch(Own, Touch::Stroke, play.now());
+            }
+            play.step();
+            is_dizzy |= play.signs() == Some(Sign::Dizzy);
+        }
+        play.frame = frame;
+        is_dizzy
+    }
+
+    #[test]
+    fn a_pointer_that_goes_round_before_its_eyes_makes_it_dizzy() {
+        let (x, y) = head(Own);
+        for mascot in 1..20 {
+            for (far, often, strokes) in [(25.0, 1.5, true), (45.0, 2.5, false), (18.0, 3.5, true)] {
+                let mut play = Play::alone(mascot);
+                play.goes_on(500);
+                assert!(whirled(&mut play, (x, y + EYES), far, often, strokes), "{mascot} {far} {often}");
+                play.director.set_pointer(None, None);
+                play.goes_on(6000);
+                assert_eq!(play.signs().filter(|sign| *sign == Sign::Dizzy), None, "it is over");
+            }
+        }
+    }
+
+    #[test]
+    fn strokes_and_what_is_far_from_its_eyes_make_nobody_dizzy() {
+        let (x, y) = head(Own);
+        let calm = |around, far, often, strokes| {
+            let mut play = Play::alone(3);
+            play.goes_on(500);
+            !whirled(&mut play, around, far, often, strokes)
+        };
+        assert!(calm((x, y - 30.0), 22.0, 1.5, true), "on its hair it is stroked");
+        assert!(calm((x - 160.0, y), 40.0, 2.0, false), "beside it");
+        assert!(calm((x, y + EYES), 25.0, 0.4, false), "slowly");
+        let mut play = Play::alone(3);
+        for count in 0..200 {
+            let to = if count / 4 % 2 == 0 { count % 4 } else { 4 - count % 4 };
+            play.director.set_pointer(Some((x - 20.0 + 10.0 * f64::from(to), y + EYES)), None);
+            play.step();
+            assert_ne!(play.signs(), Some(Sign::Dizzy), "to and fro");
         }
     }
 

@@ -29,8 +29,3 @@ Ruri v3 70M
   Made by Nagoya University. Converted to GGUF by keisuke-miyako.
   https://huggingface.co/keisuke-miyako/ruri-v3-70m-gguf-q8_0
   Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
-
-CLIP ViT-B/32
-  Made by OpenAI. Converted to ONNX by Xenova.
-  https://huggingface.co/Xenova/clip-vit-base-patch32
-  MIT License, Copyright (c) 2021 OpenAI: https://github.com/openai/CLIP/blob/main/LICENSE

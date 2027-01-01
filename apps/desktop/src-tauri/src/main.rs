@@ -6,6 +6,8 @@ mod credentials;
 mod diary;
 mod gift;
 mod head;
+#[cfg(target_os = "macos")]
+mod keep;
 mod log;
 mod manner;
 mod menu;
@@ -17,6 +19,7 @@ mod stage;
 mod theater;
 #[cfg(all(target_os = "linux", debug_assertions))]
 mod try_eyes;
+mod update;
 mod wardrobe;
 mod watch;
 mod windows;
@@ -155,7 +158,16 @@ impl App {
 
     /// Goes on as whoever lives here already, or lets the person make their mascot.
     pub async fn open(&self, handle: &AppHandle) {
-        let known = credentials::load(&self.profile).await;
+        if self.newborn.lock().unwrap().is_none() && self.engine().is_none() {
+            newborn::resume(handle);
+        }
+        if newborn::has_left(handle) {
+            credentials::forget(&self.profile).await;
+        }
+        let known = match newborn::has_left(handle) {
+            true => Ok(None),
+            false => credentials::load(&self.profile).await,
+        };
         // Someone may have moved in while the system asked for permission.
         if self.engine().is_some() {
             return;
@@ -166,9 +178,6 @@ impl App {
             newborn::forget(handle).await;
             windows::close_setup(handle);
             return;
-        }
-        if self.newborn.lock().unwrap().is_none() {
-            newborn::resume(handle);
         }
         let newborn = self.newborn.lock().unwrap().clone().filter(newborn::Newborn::has_moved_in);
         if let Some(newborn) = newborn {
@@ -222,7 +231,9 @@ impl App {
         tauri::async_runtime::spawn(async move {
             loop {
                 let app = handle.state::<App>();
-                menu::update(&handle, &view.borrow_and_update());
+                // The menu waits for the main thread, which may want to see the engine as well. So do not hold on to it.
+                let now = view.borrow_and_update().clone();
+                menu::update(&handle, &now);
                 let _ = handle.emit("snapshot", app.snapshot(&handle));
                 if view.changed().await.is_err() {
                     return;
@@ -240,6 +251,11 @@ impl App {
         menu::update(handle, &View::default());
         let _ = handle.emit("snapshot", self.snapshot(handle));
         diary::changed(handle);
+    }
+
+    /// Another one may start for this profile before this one has ended.
+    pub fn let_another_in(&self) {
+        self.lock.lock().unwrap().take();
     }
 
     pub async fn leave(&self) {
@@ -287,12 +303,17 @@ fn main() {
         drawn_simply: AtomicBool::default(),
         lock: Mutex::default(),
     };
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(keep::plugin());
+    builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app)
         .manage(stage::Shared::default())
         .manage(diary::Memory::default())
         .manage(chatter::Chatter::default())
         .manage(words::Words::default())
+        .manage(update::Updates::default())
         .manage(watch::Watch::default())
         .invoke_handler(commands::handler())
         .setup(|app| {
@@ -312,6 +333,7 @@ fn main() {
             diary::start(&handle);
             words::start(&handle);
             watch::start(&handle);
+            update::start(&handle);
             tauri::async_runtime::spawn(async move { handle.state::<App>().open(&handle).await });
             Ok(())
         })

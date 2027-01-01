@@ -1,5 +1,5 @@
 import type { Friend, State, Visit } from '@anone/contracts'
-import type { Diary, DiaryLine, Gift, Newborn, Manner, Snapshot, Offer, Watching } from '../src/host.ts'
+import type { Diary, DiaryLine, Gift, Newborn, Manner, Snapshot, Update, Offer, Watching } from '../src/host.ts'
 import { FIRST } from '../src/setup/looks.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -93,6 +93,9 @@ export const snapshot: Snapshot = {
   },
 }
 
+export const update: Update = { version: '0.1.0', possible: true, next: null, getting: null }
+export const newer: Update = { ...update, next: '0.2.0' }
+
 export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', person: '', registered: false, friends: [], explained: false, sentTo: null }
 
 /** While ミモ is here. */
@@ -157,12 +160,10 @@ export const manners: Manner[] = [
 ]
 
 export const reader: Offer = { ...offer, id: 'reader', name: '意味のわかるモデル', bytes: 77_000_000, job: 'meanings' }
-export const pictures: Offer = { ...offer, id: 'pictures', name: '絵を見分けるモデル', bytes: 89_000_000, job: 'pictures' }
 
 export const watching: Watching = {
   possible: true,
   mayRead: true,
-  maySee: true,
   on: true,
   apps: [
     { id: 'jp.co.celsys.CLIPSTUDIOPAINT', name: 'CLIP STUDIO PAINT', allowed: true, typed: false },

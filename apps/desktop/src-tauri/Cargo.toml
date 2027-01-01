@@ -23,12 +23,20 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
+tauri-plugin-updater = "2"
 tokio.workspace = true
 uuid.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Only to try things out. See try_eyes.rs.
 x11rb = "0.13"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Only to keep windows until they are gone. See keep.rs.
+objc2 = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 # Draws the mascots with Ambit, which `pnpm ambit` gets. Without it they are simple drawings that do not move.

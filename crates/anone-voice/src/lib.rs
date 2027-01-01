@@ -29,7 +29,7 @@ pub use say::{Say, Scene, Spoken, Ways, rehearse, say, set_phrase};
 pub use serve::{Engine, serve_with};
 #[cfg(feature = "llama")]
 pub use serve::{serve, serve_reader};
-pub use shelf::{FetchError, OFFERS, Offer, PICTURES, READER, Shelf};
+pub use shelf::{FetchError, OFFERS, Offer, READER, Shelf};
 pub use tone::Manner;
 pub use wire::Ask;
 

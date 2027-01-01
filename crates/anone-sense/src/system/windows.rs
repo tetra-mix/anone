@@ -1,9 +1,7 @@
-//! Where windows are comes from the window manager. What they look like comes from there, too.
-//! What is in them comes from UI Automation.
+//! Where windows are comes from the window manager. What is in them comes from UI Automation.
 
 use crate::{
     eyes::{App, Clear, Eyes, Frame, Now, Refusal, WindowRef},
-    picture::Picture,
     tree::{Node, Role},
 };
 use std::{
@@ -14,12 +12,7 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, FILETIME, HWND, LPARAM, RECT},
         Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
-        Graphics::Gdi::{
-            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
-            DeleteObject, GdiFlush, SelectObject,
-        },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
-        Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
             RemoteDesktop::{
@@ -39,9 +32,8 @@ use windows::{
                 UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_ValuePatternId,
             },
             WindowsAndMessaging::{
-                EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect,
-                GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible,
-                PW_RENDERFULLCONTENT, WINDOW_EX_STYLE, WS_EX_TOOLWINDOW,
+                EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowTextW,
+                GetWindowThreadProcessId, IsIconic, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -99,55 +91,6 @@ impl Eyes for WindowsEyes {
             }
         };
         Ok(Box::new(root().map_err(|_| Refusal::Unreadable)?))
-    }
-
-    fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal> {
-        picture(handle(clear.window())).ok_or(Refusal::Unreadable)
-    }
-}
-
-/// Of this window alone, as the system puts it together, even if something lies over it.
-fn picture(window: HWND) -> Option<Picture> {
-    let mut area = RECT::default();
-    // SAFETY: it only asks.
-    unsafe {
-        GetWindowRect(window, &mut area).ok()?;
-        // It would have to be waited for.
-        if IsHungAppWindow(window).as_bool() {
-            return None;
-        }
-    }
-    let (width, height) = (area.right - area.left, area.bottom - area.top);
-    if width <= 0 || height <= 0 {
-        return None;
-    }
-    let mut info = BITMAPINFO::default();
-    info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-    info.bmiHeader.biWidth = width;
-    // From top to bottom.
-    info.bmiHeader.biHeight = -height;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB.0;
-    let mut bits = std::ptr::null_mut();
-    // SAFETY: the pixels are as many as the header says, they are only used before the bitmap goes, and all goes on every way out.
-    unsafe {
-        let canvas = CreateCompatibleDC(None);
-        let bitmap = CreateDIBSection(Some(canvas), &info, DIB_RGB_COLORS, &mut bits, None, 0);
-        let picture = bitmap.as_ref().ok().filter(|_| !bits.is_null()).and_then(|bitmap| {
-            let before = SelectObject(canvas, (*bitmap).into());
-            let is_there = PrintWindow(window, canvas, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
-            let _ = GdiFlush();
-            SelectObject(canvas, before);
-            let (width, height) = (width as usize, height as usize);
-            let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), width * height * 4);
-            is_there.then(|| Picture::new(width, height, width * 4, pixels, [2, 1, 0])).flatten()
-        });
-        if let Ok(bitmap) = bitmap {
-            let _ = DeleteObject(bitmap.into());
-        }
-        let _ = DeleteDC(canvas);
-        picture
     }
 }
 

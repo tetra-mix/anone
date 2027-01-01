@@ -47,6 +47,8 @@ const WATCH: f32 = 34.0;
 const AWAY: f32 = 40.0;
 /// Degrees to the side and up or down that Ambit can turn a mascot. It refuses to draw one that is turned further.
 const FARTHEST: (f32, f32) = (45.0, 15.0);
+/// To the window that it stands on, when it looks at that through its glass.
+const LOOKS_DOWN: (f32, f32) = (27.0, 13.0);
 
 /// How long a mascot goes on looking at the person after the last sign of them.
 const HEEDS: Duration = Duration::from_secs(20);
@@ -127,6 +129,15 @@ const DEEP: Duration = Duration::from_secs(3);
 const SPEAKS: [&str; 3] = ["LeanCloser", "PerkLittleHop", "CuriousTilt"];
 const LISTENS: [&str; 2] = ["MeetingListen", "SlowNod"];
 
+/// What it does when it begins to watch something, and when its thoughts wander off.
+const WATCHES: [&str; 6] =
+    ["CuriousTilt", "BlossieLookAround", "StudyFindTheMiddle", "TurnToProfile", "Squint", "RaiseABrow"];
+const DREAMS: [&str; 4] = ["DriftUp", "EyesClosed", "OneEyeAtATime", "Shimmy"];
+/// How one that is attached to the person looks at them.
+const GREETS: [&str; 2] = ["EyeSmile", "Wink"];
+/// What one shows the other when they hop for fun.
+const TRICKS: [&str; 3] = ["Pirouette", "Backflip", "BarrelRoll"];
+
 /// Shows what the mascots do, which the [`Room`] decides, and keeps the person first: nobody walks away from them, and an
 /// arrival is seen before anything else. It goes on when nothing of that is to be seen. Then only what is for the person
 /// waits for them.
@@ -168,6 +179,8 @@ pub struct Director {
     round: Option<Round>,
     rounds: usize,
     offers: Option<(Place, Thing, Instant)>,
+    /// The own mascot looks at a window on this side of it, 1 for the right, through its glass.
+    looks: Option<f32>,
     /// What is before each of them, and between them.
     things: [things::Held; SEATS],
     steps_out: Option<Instant>,
@@ -177,6 +190,7 @@ pub struct Director {
     went: (f64, f64),
     /// Where the pointer is in the window, and whom it strokes.
     pointer: Option<(f64, f64)>,
+    whirl: touch::Whirl,
     strokes: Option<Place>,
     /// It is about to reach for someone.
     near: bool,
@@ -239,6 +253,12 @@ struct Member {
     /// When it next does something with what it has, and how often it has.
     fidgets_at: Option<Instant>,
     fidgets: usize,
+    /// When it next does something for no reason.
+    quirk_at: Option<Instant>,
+    /// Which motion it is, the same whether someone sees it or not.
+    whims: Dice,
+    /// It has rested until now.
+    rested: bool,
 }
 
 /// The part and the color.
@@ -352,6 +372,9 @@ impl Director {
                     engaged: None,
                     fidgets_at: None,
                     fidgets: 0,
+                    quirk_at: None,
+                    whims: Dice::new(a.mascot_id, 11),
+                    rested: false,
                 });
                 changed = true;
             }
@@ -572,6 +595,12 @@ impl Director {
         self.beats.sort_by_key(|(at, ..)| *at);
     }
 
+    /// Any of them, by chance.
+    fn one_of(&mut self, place: Place, motions: &[&'static str]) -> &'static str {
+        let chance = self.seat(place).as_mut().map_or(0.0, |member| member.whims.up_to(motions.len() as f32));
+        motions[(chance as usize).min(motions.len() - 1)]
+    }
+
     /// A walk or a game ends here, with the hop that has begun.
     fn stop_moving(&mut self) {
         if let Some(trip) = &mut self.trip {
@@ -734,6 +763,9 @@ impl Director {
             self.busy_until = None;
             self.stop_moving();
             self.trip = None;
+            for member in [&mut self.own, &mut self.guest].into_iter().flatten() {
+                member.quirk_at = None;
+            }
         }
         if let Some(line) = self.line.take_if(|line| now >= line.until + BREATH) {
             self.has_answer = line.has_answer;
@@ -875,7 +907,8 @@ impl Director {
         if is_free {
             self.glance(Place::Own, Toward::Person, now, GLIMPSE);
             if !self.still {
-                self.beat(now + FOLLOWS, Place::Own, "EyeSmile");
+                let motion = self.one_of(Place::Own, &GREETS);
+                self.beat(now + FOLLOWS, Place::Own, motion);
             }
         }
     }
@@ -918,11 +951,23 @@ impl Director {
         self.last_beat = Some(now);
         if let Act::Begins(place, activity) = act {
             self.turns_to(place, activity, now);
+            let rests = activity == Activity::Rest;
+            let has_rested =
+                self.seat(place).as_mut().is_some_and(|member| std::mem::replace(&mut member.rested, rests));
+            if has_rested && !rests && !self.still {
+                self.beat(now + feels::STRETCHES, place, "Unfold");
+            }
         }
         match act {
             Act::Begins(_, Activity::Wander) => self.sets_off = Some((now, false)),
-            Act::Begins(place, Activity::Watch) if !self.still => self.beat(now + TURNS, place, "CuriousTilt"),
-            Act::Begins(place, Activity::Daydream) if !self.still => self.beat(now + TURNS, place, "DriftUp"),
+            Act::Begins(place, Activity::Watch) if !self.still => {
+                let motion = self.one_of(place, &WATCHES);
+                self.beat(now + TURNS, place, motion);
+            }
+            Act::Begins(place, Activity::Daydream) if !self.still => {
+                let motion = self.one_of(place, &DREAMS);
+                self.beat(now + TURNS, place, motion);
+            }
             // It is told by where it looks, or by its eyes. A touch is shown when it happens.
             Act::Begins(..) | Act::Feels(..) => {}
             Act::Mutters(place, about) => self.say(place, lines::mutter(about).into(), false, now),
@@ -944,6 +989,10 @@ impl Director {
             Act::Invites(place, game) => {
                 self.glance(place, Toward::Other, now, GLANCES);
                 self.gestures += 1;
+                if game == Game::Chase && !self.still {
+                    // It cannot wait.
+                    self.beat(now + TURNS, place, "BusyTwoLaneDash");
+                }
                 // At work the thing in its hands has to do.
                 if !self.hushed {
                     self.say(place, lines::invite(game, self.gestures).into(), true, now);
@@ -963,9 +1012,11 @@ impl Director {
                         let second = other(first);
                         self.beat(from, first, "LittleHop");
                         self.beat(from + ms(450), second, "LittleHop");
-                        self.beat(from + ms(1500), first, "EyeSmile");
-                        self.beat(from + ms(1800), second, "EyeSmile");
-                        self.busy_until = Some(from + ms(3300));
+                        let trick = self.one_of(first, &TRICKS);
+                        self.beat(from + ms(1500), first, trick);
+                        self.beat(from + ms(3200), first, "EyeSmile");
+                        self.beat(from + ms(3200), second, "EyeSmile");
+                        self.busy_until = Some(from + ms(4700));
                     }
                     Game::Chase => self.sets_off = Some((from, true)),
                     Game::With(thing) => self.begin_round(first, thing, from),
@@ -1052,6 +1103,9 @@ impl Director {
         if let Some(face) = self.face_of_touch(place) {
             return face;
         }
+        if let Some(side) = self.looks_through(place) {
+            return (LOOKS_DOWN.0 * side, LOOKS_DOWN.1);
+        }
         if mind.is_offended() && !is_heeded {
             return (-AWAY * inward(place), 6.0);
         }
@@ -1109,7 +1163,9 @@ impl Director {
 
     /// Shows a sign for a moment.
     fn sign(&mut self, place: Place, sign: Sign, from: Instant, time: Duration) {
-        if let Some(member) = self.seat(place) {
+        // One that is dizzy has no mind for anything else.
+        let is_dizzy = self.advanced.is_some_and(|now| self.is_dizzy(place, now)) && sign != Sign::Dizzy;
+        if let Some(member) = self.seat(place).as_mut().filter(|_| !is_dizzy) {
             member.sign = Some(Shown { sign, from, until: from + time });
         }
     }

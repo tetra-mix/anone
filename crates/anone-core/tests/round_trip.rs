@@ -172,4 +172,11 @@ async fn a_visit_and_home_again() {
     // Aki closes the app, and Popo goes home at once.
     aki.engine.stop().await;
     ren.sees("Popo", |pc, _| pc.actor(Place::Own).is_some()).await;
+
+    // Ren wants the server to forget her. Asked again, it does not know her, and Aki has no friend any more.
+    ren.engine.api().leave().await.unwrap();
+    assert!(matches!(ren.engine.api().leave().await, Err(Error::Refused(ErrorCode::Unauthorized))));
+    let aki = Pc::start("aki", &server, &account, &screens);
+    aki.sees("nobody", |_, view| view.state.as_ref().is_some_and(|state| state.friends.is_empty())).await;
+    aki.engine.stop().await;
 }

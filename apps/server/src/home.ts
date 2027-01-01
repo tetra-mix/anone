@@ -36,6 +36,8 @@ const INVITE_MS = DAY
 const MAX_INVITES_PER_DAY = 10
 const MAX_FRIENDS = 50
 const KEEP_TURNS_MS = 30 * DAY
+/** When it goes on with a departure that was cut off. */
+const LEAVES_AGAIN_MS = 30_000
 /** From when something could be told until it is no news any more. */
 const FORGETS_MS = 5 * DAY
 const MOST_TALES = 20
@@ -71,6 +73,9 @@ export interface Person {
   mascotName: string
   look: Look | null
 }
+
+/** Someone who is not here any more, as far as others still have to be told. */
+type Leaver = Pick<Person, 'userId' | 'mascotId'>
 
 interface Told {
   company: string
@@ -113,6 +118,7 @@ export class Home extends DurableObject<Env> {
 
   /** Whether this home may be moved into with this token, or was already. */
   async vacancy(token: string): Promise<'free' | 'begun' | 'mine' | 'taken'> {
+    if (this.leaver()) return 'taken'
     if (!this.me()) return 'free'
     if (this.ctx.storage.kv.get('token') !== (await digest(token))) return 'taken'
     return this.ctx.storage.kv.get('settled') ? 'mine' : 'begun'
@@ -143,6 +149,46 @@ export class Home extends DurableObject<Env> {
     const me = this.me()
     if (!me || this.ctx.storage.kv.get('token') !== (await digest(token))) return null
     return { me, revision: this.revision() }
+  }
+
+  /**
+   * The person wants to be gone from here. All that says something of them goes at once, and no token opens this home any more.
+   * What is left is whom to tell, until they know.
+   */
+  async leave() {
+    const me = this.me()
+    if (!me) return
+    const { kv } = this.ctx.storage
+    this.ctx.storage.transactionSync(() => {
+      for (const { userId, mascotId } of this.friends())
+        this.sql.exec('insert or replace into farewells values (?, ?, 0, 0)', userId, mascotId)
+      this.sql.exec('update farewells set due_at = 0')
+      for (const table of ['friends', 'invites', 'visits', 'memories', 'turns']) this.sql.exec(`delete from ${table}`)
+      for (const [key] of [...kv.list()]) if (key !== 'schema') kv.delete(key)
+      kv.put<Leaver>('leaver', { userId: me.userId, mascotId: me.mascotId })
+    })
+    for (const socket of this.ctx.getWebSockets()) socket.close(1000)
+    await this.ctx.storage.setAlarm(this.now() + LEAVES_AGAIN_MS)
+    // There can be many to tell, and the app does not wait that long.
+    this.ctx.waitUntil(this.depart())
+  }
+
+  /** Tells everyone, and then nothing is left. */
+  private async depart() {
+    const leaver = this.leaver()
+    if (!leaver) return
+    try {
+      await this.sayFarewells(leaver)
+      if (this.sql.exec('select 1 from farewells').toArray().length) return
+      if (await mascotOf(this.env, leaver.mascotId).leave(leaver.userId)) return await this.ctx.storage.deleteAll()
+    } catch {
+      // The alarm goes on with it.
+    }
+    await this.ctx.storage.setAlarm(this.now() + LEAVES_AGAIN_MS)
+  }
+
+  private leaver() {
+    return this.ctx.storage.kv.get<Leaver>('leaver')
   }
 
   /** Whether the app thinks for the mascot itself. Each time it connects, it says so. */
@@ -269,8 +315,8 @@ export class Home extends DurableObject<Env> {
     if (this.friendCount() >= MAX_FRIENDS) return fail('TOO_MANY')
     const peer = await homeOf(this.env, peerId).welcome(code, me)
     if (!peer) return fail('BAD_CODE')
-    if (this.addFriend(peer)) return ok(null)
-    // The last place was taken while the other home answered. Nobody is to have a friend who does not know them.
+    if (this.me() && this.addFriend(peer)) return ok(null)
+    // The last place was taken while the other home answered, or the person has left. Nobody is to have a friend who does not know them.
     await homeOf(this.env, peerId).forget(me.userId)
     return fail('TOO_MANY')
   }
@@ -308,7 +354,7 @@ export class Home extends DurableObject<Env> {
     if (!friend) return ok(null)
     this.sql.exec('insert or replace into farewells values (?, ?, 0, ?)', peerId, friend.mascotId, this.now())
     this.forget(peerId)
-    await this.sayFarewells()
+    await this.sayFarewells(this.me()!)
     return ok(null)
   }
 
@@ -321,8 +367,7 @@ export class Home extends DurableObject<Env> {
     this.changed()
   }
 
-  private async sayFarewells() {
-    const me = this.me()!
+  private async sayFarewells(me: Leaver) {
     const due = this.sql
       .exec<{ peer_id: string; mascot_id: string; tries: number }>('select * from farewells where due_at <= ?', this.now())
       .toArray()
@@ -662,12 +707,14 @@ export class Home extends DurableObject<Env> {
   // ---- Housekeeping ----
 
   override async alarm() {
+    if (this.leaver()) return this.depart()
+    const me = this.me()
     // It was discarded.
-    if (!this.me()) return
+    if (!me) return
     const now = this.now()
     this.sql.exec("delete from visits where state = 'closed' and updated_at <= ?", now - KEEP_CLOSED_MS)
     this.sql.exec('delete from turns where at <= ?', now - KEEP_TURNS_MS)
-    await this.sayFarewells()
+    await this.sayFarewells(me)
   }
 
   private async schedule() {

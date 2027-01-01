@@ -4,8 +4,7 @@
 use anone_head::Looked;
 use anone_mind::Kind;
 use anone_sense::{
-    App as Program, Eyes, Found, Judge, Observer, Permits, Reader, Refusal, Stage, Topics, WindowRef, Wits,
-    can_be_allowed, system,
+    App as Program, Eyes, Found, Observer, Permits, Reader, Refusal, Stage, Topics, WindowRef, can_be_allowed, system,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -79,8 +78,6 @@ pub struct Shown {
     possible: bool,
     /// The system lets it read what is in windows. macOS wants the person to allow that.
     may_read: bool,
-    /// The system lets it take pictures of windows. macOS wants the person to allow that, too.
-    may_see: bool,
     on: bool,
     apps: Vec<Allowed>,
 }
@@ -136,10 +133,6 @@ fn may_read() -> bool {
     system::may_read() || cfg!(all(target_os = "linux", debug_assertions))
 }
 
-fn may_see() -> bool {
-    system::may_see() || cfg!(all(target_os = "linux", debug_assertions))
-}
-
 fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot::Sender<Vec<Program>>>) {
     let watch = app.state::<Watch>();
     loop {
@@ -174,15 +167,9 @@ fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot
             over(app, how);
         }
         let Some(job) = job else { continue };
-        // They go again right after this look. The judge takes its room with it, and the process that reads ends a while later.
+        // They go again right after this look. The process that reads ends a while later.
         let mut reader = words::meanings(app).map(|(_, model)| Topics::new(model));
-        let mut judge = words::judge(app);
-        let wits = Wits {
-            reader: reader.as_mut().map(|reader| reader as &mut dyn Reader),
-            judge: judge.as_mut().map(|judge| judge as &mut dyn Judge),
-        };
-        let answer = job.run(eyes, wits);
-        drop(judge);
+        let answer = job.run(eyes, reader.as_mut().map(|reader| reader as &mut dyn Reader));
         // None: the person has stopped it meanwhile, and has been told so.
         let Some(result) = watch.lock().observer.take(answer) else { continue };
         if let Err(why) = &result {
@@ -395,7 +382,7 @@ pub async fn shown(app: &AppHandle) -> Shown {
     }
     let mut apps: Vec<_> = apps.into_values().collect();
     apps.sort_by(|a, b| b.allowed.cmp(&a.allowed).then_with(|| a.name.cmp(&b.name)));
-    Shown { possible, may_read: may_read(), may_see: may_see(), on: watch.permits.is_on(), apps }
+    Shown { possible, may_read: may_read(), on: watch.permits.is_on(), apps }
 }
 
 fn saved(app: &AppHandle) -> Option<Saved> {

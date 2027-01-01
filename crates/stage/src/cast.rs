@@ -226,6 +226,11 @@ impl Cast {
         Ok(true)
     }
 
+    /// Whether it could be drawn the last time.
+    pub fn has(&self, prop: &Prop) -> bool {
+        self.things.iter().any(|(number, held)| *number == number_of(prop) && held.is_some())
+    }
+
     /// Moves everyone on and draws them, the own mascot in front of the guest, and what they have before both.
     pub fn draw(
         &mut self,

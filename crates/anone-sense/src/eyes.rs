@@ -1,7 +1,7 @@
 //! What a system has to offer for looking at windows. It only says how things are. Whether that will do is decided in `job.rs`, in
 //! one place for all systems.
 
-use crate::{picture::Picture, tree::Node};
+use crate::tree::Node;
 use std::{fmt, time::Duration};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -101,9 +101,6 @@ pub trait Eyes: Send {
     fn wait(&mut self) {
         std::thread::sleep(Duration::from_millis(700));
     }
-
-    /// What can be seen of this window, and of no other. It goes nowhere but into memory. `Unreadable` if the system does not let it.
-    fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal>;
 }
 
 /// Why it did not look, or why nothing came of it.

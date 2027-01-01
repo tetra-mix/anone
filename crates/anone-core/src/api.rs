@@ -98,6 +98,11 @@ impl Api {
         if state.protocol == PROTOCOL { Ok(state) } else { Err(Error::Protocol) }
     }
 
+    /// The server forgets this person, their mascot and their friends, for good.
+    pub async fn leave(&self) -> Result<(), Error> {
+        self.call(Method::DELETE, "/v1/me", ()).await
+    }
+
     pub async fn create_invite(&self) -> Result<Invite, Error> {
         self.call(Method::POST, "/v1/invites", ()).await
     }

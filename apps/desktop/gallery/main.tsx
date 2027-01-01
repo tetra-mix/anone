@@ -1,6 +1,7 @@
 import './setup.ts'
 import { type ComponentProps, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { LeaveServer, Licenses, Newer, Outdated } from '../src/AboutView.tsx'
 import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryBook } from '../src/DiaryView.tsx'
 import { GiftBubble } from '../src/GiftView.tsx'
@@ -19,7 +20,7 @@ import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, gift, going, newborn, snapshot, state, offers, pictures, reader, visited, watching } from './sample.ts'
+import { aki, coming, diary, gift, going, newborn, snapshot, state, newer, offers, reader, update, visited, watching } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -195,7 +196,7 @@ function Gallery() {
           </Window>
           <Window title="画面の読み取り" height={900}>
             <Page>
-              <Watch name={state.me.mascotName} watching={watching} offers={[{ ...reader, inUse: true }, pictures]} />
+              <Watch name={state.me.mascotName} watching={watching} offers={[{ ...reader, inUse: true }]} />
             </Page>
           </Window>
           <Window title="話し方を選ぶ" height={560}>
@@ -210,7 +211,12 @@ function Gallery() {
             <Rejected />
           </Window>
           <Window title="アプリが古い" height={220}>
-            <Page title="アプリを更新してください">{null}</Page>
+            <Page title="アプリを更新してください">
+              <Outdated update={newer} />
+            </Page>
+          </Window>
+          <Window title="ライセンス" height={430}>
+            <Licenses close={() => {}} />
           </Window>
         </Grid>
         <Grid>
@@ -228,6 +234,15 @@ function Gallery() {
           </Part>
           <Part title="友達">
             <FriendCard friend={aki} state={{ ...state, visits: [] }} />
+          </Part>
+          <Part title="新しい版があるとき">
+            <Newer update={newer} />
+          </Part>
+          <Part title="新しい版を受け取る間">
+            <Newer update={{ ...newer, getting: 0.4 }} />
+          </Part>
+          <Part title="友達用の登録を消す">
+            <LeaveServer name={state.me.mascotName} />
           </Part>
           <Part title="誰にも来てほしくない日">
             <Rest until={state.serverTime + 3_600_000} />
@@ -283,7 +298,7 @@ const scene = (name: Scene) => (name === 'houses' ? { ...newborn, registered: tr
 function Home(props: Pick<ComponentProps<typeof House>, 'snapshot' | 'state' | 'start'>) {
   const [page, setPage] = useState<ComponentProps<typeof House>['page']>(null)
   const [isFirst, setFirst] = useState(true)
-  return <House {...props} page={page} setPage={setPage} invites={useInvite()} later={{ isFirst, close: () => setFirst(false) }} />
+  return <House {...props} page={page} setPage={setPage} invites={useInvite()} later={{ isFirst, close: () => setFirst(false) }} update={update} />
 }
 
 interface ChooseProps<T extends string> {
