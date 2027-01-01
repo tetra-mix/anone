@@ -1,7 +1,11 @@
 //! Eyes for X11, to try the app where it is developed. They say of the screen what nobody has asked the system: that
 //! it is not locked, and that no password is typed. So no release has them.
 
-use anone_sense::{App, Clear, Eyes, Frame, Now, Picture, Refusal, WindowRef};
+use anone_sense::{
+    App, Clear, Eyes, Frame, Now, Picture, Refusal, WindowRef,
+    fake::FakeNode,
+    tree::{Node, Role},
+};
 use x11rb::{
     connection::Connection,
     protocol::xproto::{AtomEnum, ConnectionExt, ImageFormat, MapState},
@@ -73,6 +77,13 @@ impl Eyes for X11 {
     fn title(&mut self, clear: Clear) -> Result<Option<String>, Refusal> {
         let title = self.property(clear.window().id as u32, "_NET_WM_NAME");
         Ok(title.map(|title| String::from_utf8_lossy(&title).into_owned()))
+    }
+
+    /// There is no one way to ask for it here, so what the window says is in the file that `ANONE_TEXT` names.
+    fn content(&mut self, _: Clear) -> Result<Box<dyn Node>, Refusal> {
+        let text = std::env::var("ANONE_TEXT").ok().and_then(|file| std::fs::read_to_string(file).ok());
+        let lines = text.iter().flat_map(|text| text.lines());
+        Ok(Box::new(FakeNode::group(lines.map(|line| FakeNode::new(Role::Text, line)).collect())))
     }
 
     fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal> {

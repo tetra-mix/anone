@@ -135,13 +135,13 @@ export interface Manner {
 export interface Watching {
   /** Not on every system. */
   possible: boolean
-  /** The system lets the app read titles. */
+  /** The system lets the app read what is in windows. */
   mayRead: boolean
   /** The system lets the app take pictures of windows. */
   maySee: boolean
   on: boolean
   /** Those that are allowed, and those that have a window open and could be. */
-  apps: { id: string; name: string; allowed: boolean }[]
+  apps: { id: string; name: string; allowed: boolean; /** It may also read what the person has typed there. */ typed: boolean }[]
 }
 
 export const host = {
@@ -164,6 +164,7 @@ export const host = {
   watching: () => invoke<Watching>('watching'),
   setWatching: (on: boolean) => invoke<void>('set_watching', { on }),
   allowApp: (id: string, name: string, allowed: boolean) => invoke<void>('allow_app', { id, name, allowed }),
+  allowTyped: (id: string, allowed: boolean) => invoke<void>('allow_typed', { id, allowed }),
   crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),
   forget: (id: number) => invoke<void>('forget', { id }),

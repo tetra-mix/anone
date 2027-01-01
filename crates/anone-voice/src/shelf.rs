@@ -93,7 +93,7 @@ pub const READER: Offer = Offer {
     terms: "Apache License 2.0",
     terms_page: "https://huggingface.co/cl-nagoya/ruri-v3-70m",
     bytes: 76_963_296,
-    needs_mb: 150,
+    needs_mb: 190,
     sha256: "3dc786fd87275ff9877408ee1d1958eac228e5251f01682a0e9a59663efef893",
     url: "https://huggingface.co/keisuke-miyako/ruri-v3-70m-gguf-q8_0/resolve/66a89b38ca2ff2baa4526b70c654d4dafd541c68/ruri-v3-70m-Q8_0.gguf",
 };

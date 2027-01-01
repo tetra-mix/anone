@@ -1,18 +1,21 @@
-//! Where windows are comes from the window server, which tells everyone. Their titles come from the accessibility tree, and what they look
-//! like from ScreenCaptureKit.
+//! Where windows are comes from the window server, which tells everyone. What is in them comes from the accessibility tree, and what
+//! they look like from ScreenCaptureKit.
 
 use crate::{
+    apps::is_browser,
     eyes::{App, Clear, Eyes, Frame, Now, Refusal, WindowRef},
     picture::Picture,
+    tree::{Node, Role},
 };
 use block2::RcBlock;
 use objc2::{AnyThread, runtime::AnyClass};
 use objc2_app_kit::NSRunningApplication;
 use objc2_application_services::{
-    AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions, AXUIElement, kAXTrustedCheckOptionPrompt,
+    AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType,
+    kAXTrustedCheckOptionPrompt,
 };
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect, ConcreteType,
+    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize, ConcreteType,
 };
 use objc2_core_graphics::{
     CGDataProvider, CGImage, CGPreflightScreenCaptureAccess, CGRectMakeWithDictionaryRepresentation,
@@ -31,9 +34,41 @@ const HIGHEST: f64 = 640.0;
 /// Smaller ones are of no use to anybody, and can often not even be seen.
 const SMALLEST: f64 = 40.0;
 
+const MOST_CHILDREN: isize = 300;
+
 type Info = CFDictionary<CFString, CFType>;
 
-pub struct MacEyes;
+#[derive(Default)]
+pub struct MacEyes {
+    awake: Option<Awake>,
+}
+
+/// An app that only has its contents ready for those who ask, and has been asked. It costs the app some effort, so it goes back to how
+/// it was when this goes.
+struct Awake {
+    process: u32,
+    how: &'static str,
+}
+
+impl Awake {
+    /// None if it is no such app, or if someone else, such as a real screen reader, has asked already.
+    fn new(window: &WindowRef) -> Option<Self> {
+        let app = application(window.process);
+        // What Electron has for this, and what Chrome has.
+        ["AXManualAccessibility", "AXEnhancedUserInterface"]
+            .into_iter()
+            .filter(|how| *how == "AXManualAccessibility" || is_browser(&window.app))
+            .filter(|how| !value(&app, how).is_some_and(|value| is_yes(&value)))
+            .find(|how| set(&app, how, true))
+            .map(|how| Self { process: window.process, how })
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        set(&application(self.process), self.how, false);
+    }
+}
 
 pub fn is_trusted(asks: bool) -> bool {
     if !asks {
@@ -49,20 +84,27 @@ pub fn is_trusted(asks: bool) -> bool {
 
 impl Eyes for MacEyes {
     fn windows(&mut self) -> Vec<WindowRef> {
-        let which = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
-        let Some(windows) = CGWindowListCopyWindowInfo(which, 0) else { return vec![] };
-        // SAFETY: this is what the documentation says is in the list.
-        let windows: CFRetained<CFArray<Info>> = unsafe { CFRetained::cast_unchecked(windows) };
-        windows.iter().filter_map(|window| window_ref(&window)).collect()
+        // Whoever asks for all of them is done with reading one.
+        self.awake = None;
+        windows()
     }
 
     fn now(&mut self) -> Now {
-        Now { front: self.windows().into_iter().next(), is_locked: is_locked(), types_secret: Some(types_secret()) }
+        Now { front: windows().into_iter().next(), is_locked: is_locked(), types_secret: Some(types_secret()) }
     }
 
     fn title(&mut self, clear: Clear) -> Result<Option<String>, Refusal> {
         let element = element(clear.window())?;
         Ok(text(&element, "AXTitle"))
+    }
+
+    fn content(&mut self, clear: Clear) -> Result<Box<dyn Node>, Refusal> {
+        let window = clear.window();
+        let element = element(window)?;
+        if self.awake.as_ref().is_none_or(|awake| awake.process != window.process) {
+            self.awake = Awake::new(window);
+        }
+        Ok(Box::new(Element { element, clip: window.frame }))
     }
 
     fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal> {
@@ -71,6 +113,14 @@ impl Eyes for MacEyes {
         }
         picture(clear.window()).ok_or(Refusal::Unreadable)
     }
+}
+
+fn windows() -> Vec<WindowRef> {
+    let which = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+    let Some(windows) = CGWindowListCopyWindowInfo(which, 0) else { return vec![] };
+    // SAFETY: this is what the documentation says is in the list.
+    let windows: CFRetained<CFArray<Info>> = unsafe { CFRetained::cast_unchecked(windows) };
+    windows.iter().filter_map(|window| window_ref(&window)).collect()
 }
 
 pub fn may_see() -> bool {
@@ -209,17 +259,20 @@ fn types_secret() -> bool {
 }
 
 /// The window in the tree that is this very one on the screen.
+fn application(process: u32) -> CFRetained<AXUIElement> {
+    // SAFETY: a process that is gone only makes the questions fail.
+    unsafe {
+        let app = AXUIElement::new_application(process as i32);
+        app.set_messaging_timeout(PATIENCE);
+        app
+    }
+}
+
 fn element(window: &WindowRef) -> Result<CFRetained<AXUIElement>, Refusal> {
     if !is_trusted(false) {
         return Err(Refusal::Unreadable);
     }
-    // SAFETY: a process that is gone only makes the questions fail.
-    let app = unsafe {
-        let app = AXUIElement::new_application(window.process as i32);
-        app.set_messaging_timeout(PATIENCE);
-        app
-    };
-    elements(&app, "AXWindows")
+    elements(&application(window.process), "AXWindows")
         .into_iter()
         .find(|element| number_of(element) == Some(window.id))
         .ok_or(Refusal::Unreadable)
@@ -248,6 +301,12 @@ fn value(element: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
     }
 }
 
+/// Whether it took it.
+fn set(element: &AXUIElement, name: &str, on: bool) -> bool {
+    // SAFETY: the value is of a type that an attribute may have, and whoever does not know it only says so.
+    unsafe { element.set_attribute_value(&CFString::from_str(name), CFBoolean::new(on)) == AXError::Success }
+}
+
 fn attribute<T: ConcreteType>(element: &AXUIElement, name: &str) -> Option<CFRetained<T>> {
     value(element, name)?.downcast().ok()
 }
@@ -257,13 +316,72 @@ fn text(element: &AXUIElement, name: &str) -> Option<String> {
 }
 
 fn elements(element: &AXUIElement, name: &str) -> Vec<CFRetained<AXUIElement>> {
-    attribute::<CFArray>(element, name)
-        .map(|values| {
-            // SAFETY: all that is in the list is some object.
-            let values: CFRetained<CFArray<CFType>> = unsafe { CFRetained::cast_unchecked(values) };
-            values.iter().filter_map(|value| value.downcast().ok()).collect()
-        })
-        .unwrap_or_default()
+    let mut values: *const CFArray = std::ptr::null();
+    // SAFETY: as above, and all that is in the list is some object.
+    let values: Option<CFRetained<CFArray<CFType>>> = unsafe {
+        let name = CFString::from_str(name);
+        let error = element.copy_attribute_values(&name, 0, MOST_CHILDREN, NonNull::from(&mut values));
+        let values = NonNull::new(values.cast_mut()).map(|values| CFRetained::from_raw(values));
+        values.filter(|_| error == AXError::Success).map(|values| CFRetained::cast_unchecked(values))
+    };
+    values.iter().flat_map(|values| values.iter()).filter_map(|value| value.downcast().ok()).collect()
+}
+
+fn frame(element: &AXUIElement) -> Option<Frame> {
+    let (mut origin, mut size) = (CGPoint::ZERO, CGSize::ZERO);
+    let (place, extent) = (attribute::<AXValue>(element, "AXPosition")?, attribute::<AXValue>(element, "AXSize")?);
+    // SAFETY: both are only filled in if they are of the type that is given.
+    let is_known = unsafe {
+        place.value(AXValueType::CGPoint, NonNull::from(&mut origin).cast())
+            && extent.value(AXValueType::CGSize, NonNull::from(&mut size).cast())
+    };
+    is_known.then_some(Frame { x: origin.x, y: origin.y, width: size.width, height: size.height })
+}
+
+struct Element {
+    element: CFRetained<AXUIElement>,
+    /// What can be seen of all that it is in.
+    clip: Frame,
+}
+
+impl Node for Element {
+    fn role(&self) -> Role {
+        // What does not say what it is could be anything.
+        let Some(role) = text(&self.element, "AXRole") else { return Role::Secret };
+        let kind = text(&self.element, "AXSubrole").unwrap_or_default();
+        match role.as_str() {
+            _ if role == "AXSecureTextField" || kind == "AXSecureTextField" => Role::Secret,
+            "AXTextField" | "AXTextArea" | "AXComboBox" | "AXSearchField" => Role::Field,
+            _ if kind == "AXSearchField" => Role::Field,
+            _ if kind == "AXTabButton" => {
+                Role::Tab { is_chosen: value(&self.element, "AXValue").is_some_and(|value| is_yes(&value)) }
+            }
+            "AXHeading" => Role::Heading,
+            "AXStaticText" => Role::Text,
+            _ => Role::Group,
+        }
+    }
+
+    fn is_hidden(&self) -> bool {
+        let is_off = value(&self.element, "AXHidden").is_some_and(|value| is_yes(&value));
+        is_off || frame(&self.element).is_none_or(|frame| frame.within(&self.clip).is_none())
+    }
+
+    fn text(&self) -> Option<String> {
+        // The title of a heading. What it says otherwise is in texts below it.
+        text(&self.element, "AXValue").or_else(|| text(&self.element, "AXTitle"))
+    }
+
+    fn children(&self) -> Vec<Box<dyn Node>> {
+        // What is scrolled out of these is still in the tree.
+        let clips = text(&self.element, "AXRole").is_some_and(|role| role == "AXScrollArea" || role == "AXWebArea");
+        let inner = frame(&self.element).filter(|_| clips).and_then(|frame| frame.within(&self.clip));
+        let clip = inner.unwrap_or(self.clip);
+        elements(&self.element, "AXChildren")
+            .into_iter()
+            .map(|element| Box::new(Self { element, clip }) as Box<dyn Node>)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -278,6 +396,15 @@ let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
 window.title = "青い海"
+func put(_ view: NSView, _ top: CGFloat) -> NSView {
+  view.frame = NSRect(x: 20, y: 360 - top, width: 300, height: 24)
+  window.contentView!.addSubview(view)
+  return view
+}
+_ = put(NSTextField(labelWithString: "見える字"), 10)
+_ = put(NSTextField(string: "打った字"), 50)
+_ = put(NSSecureTextField(string: "合言葉"), 90)
+put(NSTextField(labelWithString: "隠れた字"), 130).isHidden = true
 let red = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 200))
 red.wantsLayer = true
 red.layer!.backgroundColor = NSColor(srgbRed: 0.9, green: 0.24, blue: 0.16, alpha: 1).cgColor
@@ -296,6 +423,6 @@ app.run()
         assert!(Command::new("swiftc").arg(source).arg("-o").arg(&program).status().unwrap().success());
         assert!(is_trusted(false), "the system does not allow it");
         assert!(may_see(), "the system does not allow pictures");
-        check(MacEyes, Command::new(program));
+        check(MacEyes::default(), Command::new(program), &["見える字"]);
     }
 }

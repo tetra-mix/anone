@@ -17,7 +17,7 @@ import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, going, newborn, snapshot, state, offers, reader, visited, watching } from './sample.ts'
+import { aki, coming, diary, going, newborn, snapshot, state, offers, pictures, reader, visited, watching } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -150,9 +150,9 @@ function Gallery() {
               <Readers offers={[reader]} isBusy={false} />
             </Page>
           </Window>
-          <Window title="見てもいいアプリを選ぶ" height={700}>
+          <Window title="見てもいいアプリを選ぶ" height={900}>
             <Page>
-              <Watch name={state.me.mascotName} watching={watching} />
+              <Watch name={state.me.mascotName} watching={watching} offers={[{ ...reader, inUse: true }, pictures]} />
             </Page>
           </Window>
           <Window title="話し方を選ぶ" height={560}>

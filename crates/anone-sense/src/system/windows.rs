@@ -1,9 +1,10 @@
 //! Where windows are comes from the window manager. What they look like comes from there, too.
-//! Whether a password is being typed comes from UI Automation.
+//! What is in them comes from UI Automation.
 
 use crate::{
     eyes::{App, Clear, Eyes, Frame, Now, Refusal, WindowRef},
     picture::Picture,
+    tree::{Node, Role},
 };
 use std::{
     collections::HashMap,
@@ -31,7 +32,12 @@ use windows::{
             },
         },
         UI::{
-            Accessibility::{CUIAutomation8, IUIAutomation2},
+            Accessibility::{
+                CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationSelectionItemPattern,
+                IUIAutomationTreeWalker, IUIAutomationValuePattern, UIA_ComboBoxControlTypeId, UIA_EditControlTypeId,
+                UIA_SelectionItemPatternId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
+                UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_ValuePatternId,
+            },
             WindowsAndMessaging::{
                 EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect,
                 GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible,
@@ -39,11 +45,12 @@ use windows::{
             },
         },
     },
-    core::{BOOL, HSTRING, PWSTR, w},
+    core::{BOOL, HSTRING, Interface, PWSTR, w},
 };
 
 /// In milliseconds. An app that hangs is not waited for.
 const PATIENCE: u32 = 1_000;
+const MOST_CHILDREN: usize = 300;
 const MOST_KNOWN: usize = 200;
 
 #[derive(Default)]
@@ -80,6 +87,18 @@ impl Eyes for WindowsEyes {
         // SAFETY: it fills in no more than there is.
         let length = unsafe { GetWindowTextW(handle(clear.window()), &mut title) };
         Ok((length > 0).then(|| String::from_utf16_lossy(&title[..length as usize])))
+    }
+
+    fn content(&mut self, clear: Clear) -> Result<Box<dyn Node>, Refusal> {
+        let root = || {
+            let automation = automation()?;
+            // SAFETY: a window that is gone only makes it fail.
+            unsafe {
+                let element = automation.ElementFromHandle(handle(clear.window()))?;
+                windows::core::Result::Ok(Element { element, walker: automation.ControlViewWalker()? })
+            }
+        };
+        Ok(Box::new(root().map_err(|_| Refusal::Unreadable)?))
     }
 
     fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal> {
@@ -257,6 +276,77 @@ fn automation() -> windows::core::Result<IUIAutomation2> {
     }
 }
 
+struct Element {
+    element: IUIAutomationElement,
+    walker: IUIAutomationTreeWalker,
+}
+
+impl Element {
+    fn pattern<T: Interface>(&self, id: windows::Win32::UI::Accessibility::UIA_PATTERN_ID) -> Option<T> {
+        // SAFETY: an element without it only makes it fail.
+        unsafe { self.element.GetCurrentPatternAs(id) }.ok()
+    }
+
+    /// Something that one types into can also come as a document or a group.
+    fn takes_text(&self) -> bool {
+        let pattern: Option<IUIAutomationValuePattern> = self.pattern(UIA_ValuePatternId);
+        // SAFETY: it only asks.
+        pattern.is_some_and(|value| unsafe { value.CurrentIsReadOnly() }.map_or(true, |is| !is.as_bool()))
+    }
+}
+
+impl Node for Element {
+    #[allow(non_upper_case_globals, reason = "they are named by Windows")]
+    fn role(&self) -> Role {
+        // SAFETY: it only asks.
+        let (kind, is_password) = unsafe { (self.element.CurrentControlType(), self.element.CurrentIsPassword()) };
+        // What does not say what it is could be anything.
+        let (Ok(kind), Ok(is_password)) = (kind, is_password) else { return Role::Secret };
+        match kind {
+            _ if is_password.as_bool() => Role::Secret,
+            UIA_EditControlTypeId | UIA_ComboBoxControlTypeId | UIA_SpinnerControlTypeId | UIA_SliderControlTypeId => {
+                Role::Field
+            }
+            UIA_TabItemControlTypeId => {
+                let pattern: Option<IUIAutomationSelectionItemPattern> = self.pattern(UIA_SelectionItemPatternId);
+                // SAFETY: it only asks.
+                let is_chosen =
+                    pattern.is_some_and(|tab| unsafe { tab.CurrentIsSelected() }.is_ok_and(|is| is.as_bool()));
+                Role::Tab { is_chosen }
+            }
+            _ if self.takes_text() => Role::Field,
+            UIA_TextControlTypeId => Role::Text,
+            _ => Role::Group,
+        }
+    }
+
+    fn is_hidden(&self) -> bool {
+        // SAFETY: it only asks.
+        unsafe { self.element.CurrentIsOffscreen() }.map_or(true, |is| is.as_bool())
+    }
+
+    fn text(&self) -> Option<String> {
+        if self.role() == Role::Field {
+            // Its name is what stands next to it.
+            let pattern: Option<IUIAutomationValuePattern> = self.pattern(UIA_ValuePatternId);
+            // SAFETY: it only asks.
+            return unsafe { pattern?.CurrentValue() }.ok().map(|value| value.to_string());
+        }
+        // SAFETY: it only asks.
+        unsafe { self.element.CurrentName() }.ok().map(|name| name.to_string())
+    }
+
+    fn children(&self) -> Vec<Box<dyn Node>> {
+        // SAFETY: it only asks.
+        let first = unsafe { self.walker.GetFirstChildElement(&self.element) }.ok();
+        // SAFETY: as above.
+        std::iter::successors(first, |element| unsafe { self.walker.GetNextSiblingElement(element) }.ok())
+            .take(MOST_CHILDREN)
+            .map(|element| Box::new(Self { element, walker: self.walker.clone() }) as Box<dyn Node>)
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +358,15 @@ Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object Windows.Forms.Form
 $form.Text = '青い海'
 $form.Width = 500; $form.Height = 400; $form.TopMost = $true
+function Put($kind, $text, $top) {
+  $it = New-Object "Windows.Forms.$kind"
+  $it.Text = $text; $it.Top = $top; $it.Width = 300
+  $form.Controls.Add($it); $it
+}
+$null = Put Label '見える字' 10
+$null = Put TextBox '打った字' 40
+(Put TextBox '合言葉' 70).UseSystemPasswordChar = $true
+(Put Label '隠れた字' 100).Visible = $false
 $red = New-Object Windows.Forms.Panel
 $red.Dock = 'Bottom'; $red.Height = 180; $red.BackColor = [Drawing.Color]::FromArgb(230, 60, 40)
 $form.Controls.Add($red)
@@ -281,6 +380,6 @@ $form.Controls.Add($red)
         std::fs::write(&script, format!("\u{feff}{SCRIPT}")).unwrap();
         let mut command = Command::new("powershell");
         command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script);
-        check(WindowsEyes::default(), command);
+        check(WindowsEyes::default(), command, &["見える字"]);
     }
 }

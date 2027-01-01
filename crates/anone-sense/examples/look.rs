@@ -1,12 +1,27 @@
 //! Looks at a real window, to try it out on a PC: `cargo run -p anone-sense --example look`. It lists the apps with a window. With the
-//! id of one behind it, and with the file of the model for pictures behind that if it is to use them, it waits until that app is at the front, shows the two seconds, looks, and says what it has found. It writes
-//! nothing down.
+//! id of one behind it, and with the file of the model for pictures behind that if it is to use them, it waits until that app is at the
+//! front, shows the two seconds, looks, and says how much there was to read and what it has found. It writes nothing down.
 
-use anone_sense::{Clip, Judge, Observer, Permits, can_be_allowed, system};
+use anone_mind::model::Stop;
+use anone_sense::{About, Clip, Judge, Observer, Permits, Reader, Wits, can_be_allowed, system};
 use std::{
     thread::sleep,
     time::{Duration, Instant},
 };
+
+/// It only counts what there is to read.
+struct Counts;
+
+impl Reader for Counts {
+    fn ready(&mut self) -> bool {
+        true
+    }
+
+    fn read(&mut self, text: &str, _: &Stop) -> About {
+        println!("{} letters to read.", text.chars().count());
+        About::Nothing
+    }
+}
 
 fn main() {
     let Some(mut eyes) = system::eyes() else { return println!("It cannot look at windows on this system.") };
@@ -39,7 +54,7 @@ fn main() {
     }
     let front = eyes.windows().remove(0);
     let mut observer = Observer::new(permits);
-    observer.begin(&front, Instant::now(), 0).expect("it is allowed");
+    observer.begin(&front, Instant::now()).expect("it is allowed");
     observer.arrived(Instant::now());
     println!("About to look ...");
     let job = loop {
@@ -49,7 +64,8 @@ fn main() {
         }
     };
     let began = Instant::now();
-    let answer = job.run(&mut *eyes, clip.as_mut().map(|clip| clip as &mut dyn Judge));
+    let answer = job
+        .run(&mut *eyes, Wits { reader: Some(&mut Counts), judge: clip.as_mut().map(|clip| clip as &mut dyn Judge) });
     let took = began.elapsed();
     match observer.take(answer).expect("nothing has stopped it") {
         Ok(found) => match found.and_then(|found| found.event("あなた", 0)) {

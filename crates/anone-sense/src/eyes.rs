@@ -1,8 +1,8 @@
 //! What a system has to offer for looking at windows. It only says how things are. Whether that will do is decided in `job.rs`, in
 //! one place for all systems.
 
-use crate::picture::Picture;
-use std::fmt;
+use crate::{picture::Picture, tree::Node};
+use std::{fmt, time::Duration};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct App {
@@ -19,6 +19,17 @@ pub struct Frame {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+impl Frame {
+    /// What both have in common, if it is anything.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "elsewhere the system says what can be seen"))]
+    pub(crate) fn within(&self, other: &Self) -> Option<Self> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let width = (self.x + self.width).min(other.x + other.width) - x;
+        let height = (self.y + self.height).min(other.y + other.height) - y;
+        (width > 0.0 && height > 0.0).then_some(Self { x, y, width, height })
+    }
 }
 
 /// A window from the outside. Its title is as private as what is in it, so it is not here.
@@ -82,6 +93,14 @@ pub trait Eyes: Send {
 
     /// None when the system does not tell.
     fn title(&mut self, clear: Clear) -> Result<Option<String>, Refusal>;
+
+    /// What is in the window, as it is there for screen readers. Nothing is read before someone asks the node for it.
+    fn content(&mut self, clear: Clear) -> Result<Box<dyn Node>, Refusal>;
+
+    /// Some apps only begin to get that ready when they are asked for it the first time. This is how long they get for it.
+    fn wait(&mut self) {
+        std::thread::sleep(Duration::from_millis(700));
+    }
 
     /// What can be seen of this window, and of no other. It goes nowhere but into memory. `Unreadable` if the system does not let it.
     fn picture(&mut self, clear: Clear) -> Result<Picture, Refusal>;

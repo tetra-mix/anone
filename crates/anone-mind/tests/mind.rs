@@ -1,7 +1,7 @@
 //! What it remembers, wants and does.
 
 use anone_mind::{
-    sight::{Activity, Motif, Sight, Sureness},
+    sight::{Activity, Motif, Sight, Sureness, Topic},
     wire::{Envelope, Message},
     *,
 };
@@ -172,6 +172,25 @@ fn what_was_interrupted_is_taken_up_again_if_it_still_makes_sense() {
     assert_eq!(store.goals(NOW).unwrap().len(), 1);
     store.expire_goals(NOW + 60_000).unwrap();
     assert!(store.goals(NOW).unwrap().is_empty());
+}
+
+#[test]
+fn a_sight_says_what_a_text_was_about() {
+    let about = |activity, subject| Sight::new(activity, subject, Sureness::Read).about(Topic::Travel);
+    for (activity, fact) in [
+        (Activity::Unknown, "レンが旅行のことを見ていたみたいだった"),
+        (Activity::LooksUp, "レンが旅行のことを調べていたみたいだった"),
+        (Activity::Writes, "レンが旅行の文章を書いていたみたいだった"),
+        (Activity::Watches, "レンが旅行の動画を見ていたみたいだった"),
+        (Activity::Makes, "レンが旅行のなにかを作っていたみたいだった"),
+        // What one listens to is not what stands around it.
+        (Activity::Listens, "レンが音楽を聴いていた"),
+    ] {
+        assert_eq!(about(activity, None).event("レン", NOW).unwrap().fact, fact);
+    }
+    let named = about(Activity::Watches, Some("猫の一日"));
+    assert_eq!(named.sure, Sureness::Read, "the name says more, and may be told");
+    assert_eq!(about(Activity::Unknown, None).event("レン", NOW).unwrap().topics, ["画面", "旅行"]);
 }
 
 #[test]
