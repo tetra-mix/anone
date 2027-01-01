@@ -10,7 +10,7 @@ use std::sync::Arc;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use crate::{chatter, chatter::Quiet, diary, log, manner, stage, watch, words};
+use crate::{chatter, chatter::Quiet, diary, log, manner, outings, stage, watch, words};
 
 struct Here(AppHandle);
 
@@ -61,6 +61,10 @@ impl Home for Here {
 
     fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
         words::meanings(&self.0)
+    }
+
+    fn goes_by_itself(&self) -> bool {
+        outings::by_itself(&self.0)
     }
 
     fn can_observe(&self) -> bool {

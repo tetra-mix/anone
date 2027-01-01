@@ -23,7 +23,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, oneshot},
     task::{AbortHandle, spawn_blocking},
     time::{MissedTickBehavior, interval, sleep},
 };
@@ -74,6 +74,10 @@ pub trait Home: Send + Sync + 'static {
     /// The name of the model that can tell what a text means, and the model. See [`anone_mind::meaning`].
     fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
         None
+    }
+    /// Whether it visits friends when it feels like it. Otherwise it only goes where its person sends it.
+    fn goes_by_itself(&self) -> bool {
+        true
     }
     /// Whether there is a window that it may look at, and could get curious about.
     fn can_observe(&self) -> bool {
@@ -134,6 +138,7 @@ enum Input {
     Ran(ErrandDone),
     Busy(bool),
     Observed(Looked),
+    Go(Uuid, oneshot::Sender<Result<(), Refused>>),
     Spoke,
     Hushed,
 }
@@ -189,6 +194,13 @@ impl Head {
     /// It is over with the window that it had set out to.
     pub fn observed(&self, looked: Looked) {
         let _ = self.input.send(Input::Observed(looked));
+    }
+
+    /// Its person sends it to that friend, whatever it is doing. An error says why it stays.
+    pub fn go(&self, friend: Uuid) -> oneshot::Receiver<Result<(), Refused>> {
+        let (tell, told) = oneshot::channel();
+        let _ = self.input.send(Input::Go(friend, tell));
+        told
     }
 
     /// Its person has just got something to read from it that did not come from here.
@@ -508,6 +520,14 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                 Some(Input::Hushed) => drop(all.chats(|chat, store, now| chat.hushed(store, now))),
                 Some(Input::Feels(mood)) => wants.mood = Some(mood),
                 Some(Input::Busy(busy)) => wants.is_busy = busy,
+                Some(Input::Go(friend, tell)) => {
+                    let went = all.engine.set_out(friend).await.map(drop);
+                    if went.is_ok() && let Some(doing) = wants.doing.take() {
+                        end(&all, &mut wants, doing, End::Cancelled);
+                        all.home.errand(None);
+                    }
+                    let _ = tell.send(went);
+                }
                 Some(Input::Observed(looked)) => {
                     if let Some(doing) = wants.doing.take_if(|doing| doing.kind == GoalKind::Observe) {
                         match looked {
@@ -671,11 +691,17 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
     }) else {
         return;
     };
-    if let Some((id, goal)) = resume(&waiting, &candidates(&situation, &memories)) {
+    let goes = all.home.goes_by_itself();
+    let wishes = |situation: &Situation| {
+        let mut wishes = candidates(situation, &memories);
+        wishes.retain(|wish| goes || wish.kind != GoalKind::Visit);
+        wishes
+    };
+    if let Some((id, goal)) = resume(&waiting, &wishes(&situation)) {
         return set_out(all, wants, &state, *id, goal).await;
     }
     let situation = Situation { open: waiting.into_iter().map(|(_, goal)| goal).collect(), ..situation };
-    let options = candidates(&situation, &memories);
+    let options = wishes(&situation);
     let Some(wish) = choose(&options) else { return };
     if matches!(wish.kind, GoalKind::Rest | GoalKind::Idle) {
         // It makes up its mind about things while nothing else goes on.

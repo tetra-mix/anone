@@ -26,7 +26,7 @@ const FILE: &str = "manner";
 
 pub fn now(handle: &AppHandle) -> Manner {
     let read = || serde_json::from_slice(&std::fs::read(stage::config_file(handle, FILE)?).ok()?).ok();
-    let mine = handle.state::<App>().mascot();
+    let mine = handle.state::<App>().any_mascot();
     read().filter(|chosen: &Chosen| Some(chosen.mascot) == mine).map(|chosen| chosen.manner).unwrap_or_default()
 }
 
@@ -35,9 +35,9 @@ pub fn all(handle: &AppHandle) -> Vec<Shown> {
     Manner::ALL.into_iter().map(|id| Shown { id, sample: id.sample(), chosen: id == now }).collect()
 }
 
-/// From the next line on. False: nobody has signed in, or it could not be written down.
+/// From the next line on. False: nobody is here, or it could not be written down.
 pub fn choose(handle: &AppHandle, manner: Manner) -> bool {
-    let (Some(mascot), Some(file)) = (handle.state::<App>().mascot(), stage::config_file(handle, FILE)) else {
+    let (Some(mascot), Some(file)) = (handle.state::<App>().any_mascot(), stage::config_file(handle, FILE)) else {
         return false;
     };
     let written = stage::write_config(&file, &Chosen { mascot, manner });

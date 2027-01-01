@@ -92,7 +92,7 @@ async fn a_visit_and_home_again() {
             name: name.into(),
             mascot_name: mascot_name.into(),
             look: None,
-            code: code.into(),
+            code: Some(code.into()),
         }
     };
     let aki = new("アキ", "ミモ", &code);

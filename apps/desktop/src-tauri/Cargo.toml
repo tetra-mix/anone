@@ -22,6 +22,7 @@ serde.workspace = true
 # In the wardrobe things are in the order of the files.
 serde_json = { workspace = true, features = ["preserve_order"] }
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
+tauri-plugin-opener = "2"
 tokio.workspace = true
 uuid.workspace = true
 

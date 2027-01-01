@@ -77,6 +77,7 @@ export const snapshot: Snapshot = {
   drawnSimply: false,
   ownHead: true,
   relayOnly: false,
+  goesByItself: true,
   newborn: null,
   online: true,
   rejected: false,
@@ -92,7 +93,7 @@ export const snapshot: Snapshot = {
   },
 }
 
-export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', person: '' }
+export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', person: '', registered: false, friends: [], explained: false, sentTo: null }
 
 /** While ミモ is here. */
 export const visited: Snapshot = { ...snapshot, state: { ...state, visits: [coming] } }
@@ -132,14 +133,13 @@ export const diary: Diary = {
 
 const offer = {
   madeBy: 'どこかの会社',
-  page: 'https://example.com/model',
   terms: 'MIT License',
   termsPage: 'https://example.com/model/LICENSE',
-  needsMb: 900,
   job: 'words' as const,
   inUse: false,
   getting: null,
   failed: null,
+  waits: false,
 }
 
 export const offers: Offer[] = [
@@ -156,8 +156,8 @@ export const manners: Manner[] = [
   { id: 'kansai', sample: 'ボールで遊んだで。たのしいわ', chosen: false },
 ]
 
-export const reader: Offer = { ...offer, id: 'reader', name: '意味のわかるモデル', bytes: 77_000_000, needsMb: 150, job: 'meanings' }
-export const pictures: Offer = { ...offer, id: 'pictures', name: '絵を見分けるモデル', bytes: 89_000_000, needsMb: 220, job: 'pictures' }
+export const reader: Offer = { ...offer, id: 'reader', name: '意味のわかるモデル', bytes: 77_000_000, job: 'meanings' }
+export const pictures: Offer = { ...offer, id: 'pictures', name: '絵を見分けるモデル', bytes: 89_000_000, job: 'pictures' }
 
 export const watching: Watching = {
   possible: true,

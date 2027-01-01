@@ -1,4 +1,4 @@
-import type { Look, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
+import type { Friend, Look, ReceiveMode, State, Turn, VisitAction } from '@anone/contracts'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
@@ -18,6 +18,8 @@ export interface Snapshot {
   ownHead: boolean
   /** Friends do not learn the address of this PC. */
   relayOnly: boolean
+  /** The own mascot visits friends when it feels like it. */
+  goesByItself: boolean
   /** The mascot that is being made. */
   newborn: Newborn | null
   online: boolean
@@ -36,6 +38,14 @@ export interface Newborn {
   name: string
   /** What its person is called. Empty until they have said so. */
   person: string
+  /** The server knows it, and its name stays. */
+  registered: boolean
+  /** Those whom it has got to know before it moves in. */
+  friends: Friend[]
+  /** The person has read what friends are told. */
+  explained: boolean
+  /** The friend that it goes to see first. */
+  sentTo: string | null
 }
 
 /** What one of them does in one picture. Lengths are in the measure of the window. See crates/stage/src/theater.rs. */
@@ -135,16 +145,16 @@ export interface Offer {
   id: string
   name: string
   madeBy: string
-  page: string
   terms: string
   termsPage: string
   bytes: number
-  needsMb: number
   /** To find the words, to tell what a text means, or what is on a picture. */
   job: 'words' | 'meanings' | 'pictures'
   inUse: boolean
   /** The bytes that are here, while it is coming. */
   getting: number | null
+  /** It comes after another one. */
+  waits: boolean
   failed: 'DISK' | 'OFFLINE' | 'GONE' | null
 }
 
@@ -197,14 +207,18 @@ export const host = {
   readDiary: () => invoke<Diary | null>('read_diary'),
   offers: () => invoke<Offer[]>('offers'),
   getOffer: (id: string) => invoke<void>('get_offer', { id }),
+  openTerms: (id: string) => invoke<void>('open_terms', { id }),
   stopOffer: () => invoke<void>('stop_offer'),
   removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   manners: () => invoke<Manner[]>('manners'),
   setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
   setChattiness: (chattiness: Chattiness) => invoke<void>('set_chattiness', { chattiness }),
-  /** Nobody has said yet whether friends may be told. */
   isSharingExplained: () => invoke<boolean>('is_sharing_explained'),
   hasExplainedSharing: () => invoke<void>('has_explained_sharing'),
+  setGoesByItself: (on: boolean) => invoke<void>('set_goes_by_itself', { on }),
+  /** Sends the mascot to a friend. Before it has moved in, it goes right after that. */
+  visit: (friend: string) => invoke<void>('visit', { friend }),
+  askToRead: () => invoke<void>('ask_to_read'),
   setRelayOnly: (on: boolean) => invoke<void>('set_relay_only', { on }),
   watching: () => invoke<Watching>('watching'),
   setWatching: (on: boolean) => invoke<void>('set_watching', { on }),
@@ -232,7 +246,7 @@ export const host = {
   /** The place and the size of a picture, as four numbers, and then its pixels. */
   perform: (play: Play) => invoke<ArrayBuffer>('perform', { play }),
   moveIn: () => invoke<void>('move_in'),
-  /** Registers whoever has lived here alone, with the code of a friend. */
+  /** Makes friends with whoever gave the code. Whoever is not registered yet is so from then on. */
   join: (code: string) => invoke<void>('join', { code }),
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),

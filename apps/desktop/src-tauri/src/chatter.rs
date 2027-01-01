@@ -49,7 +49,7 @@ pub struct Chatter(Mutex<Option<Saved>>);
 const FILE: &str = "chatter";
 
 fn now(handle: &AppHandle) -> Option<Saved> {
-    let mascot = handle.state::<App>().mascot()?;
+    let mascot = handle.state::<App>().any_mascot()?;
     let chatter = handle.state::<Chatter>();
     let mut known = chatter.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(saved) = known.filter(|saved| saved.mascot == mascot) {

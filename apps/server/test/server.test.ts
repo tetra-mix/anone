@@ -1,7 +1,8 @@
 import type { Deeds, Invite, State, Visit } from '@anone/contracts'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, test, vi } from 'vitest'
-import { homeOf, mascotOf } from '../src/env.ts'
+import { MOST_PER_DAY } from '../src/door.ts'
+import { doorOf, homeOf, mascotOf } from '../src/env.ts'
 import type { Ties } from '../src/bond.ts'
 import { type Diary, newborn, nothing } from '../src/growth.ts'
 import { traitsOf } from '../src/traits.ts'
@@ -46,6 +47,29 @@ describe('joining', () => {
     const { me, friends } = await (await call('GET', '/v1/state', undefined, { authorization })).json<State>()
     expect([me.mascotId, me.mascotName, me.look, friends.length]).toEqual([ren.mascotId, 'ポポ', look, 1])
     expect((await aki.state()).friends).toHaveLength(1)
+  })
+
+  test('whoever has no code begins alone and can invite others, as long as not too many come', async () => {
+    const aki = { token: newToken(), mascotId: newId(), name: 'アキ', mascotName: 'ポポ', code: undefined }
+    expect((await join(aki)).status).toBe(201)
+    const headers = { authorization: `Bearer ${aki.token}` }
+    const { code } = await (await call('POST', '/v1/invites', undefined, headers)).json<Invite>()
+    await Person.join('レン', code)
+    const { friends } = await (await call('GET', '/v1/state', undefined, headers)).json<State>()
+    expect(friends.map(({ name }) => name)).toEqual(['レン'])
+
+    const tomorrow = Date.now() + 24 * 3_600_000
+    await runInDurableObject(doorOf(env), async (door) => {
+      door.now = () => tomorrow
+      for (let i = 0; i < MOST_PER_DAY; i++) expect(await door.comesIn()).toMatchObject({ ok: true })
+    })
+    expect((await join({ code: undefined })).status).toBe(429)
+    expect((await join(aki)).status, 'the same again is no one new').toBe(201)
+    await Person.join('ソラ')
+    await runInDurableObject(doorOf(env), (door) => {
+      door.now = () => tomorrow + 24 * 3_600_000
+    })
+    expect((await join({ code: undefined })).status).toBe(201)
   })
 
   test('goes on where it stopped', async () => {

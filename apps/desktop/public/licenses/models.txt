@@ -1,0 +1,26 @@
+The models that anone can install. None of them comes with the app: each is downloaded from the page below when the person asks for it.
+
+Gemma 3 270M
+  Made by Google. Converted to GGUF by ggml-org.
+  https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF
+  Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms
+
+LFM2.5 1.2B JP
+  Made by Liquid AI.
+  https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF
+  LFM Open License v1.0: https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF/blob/main/LICENSE
+
+sarashina2.2 0.5B
+  Made by SB Intuitions. Converted to GGUF by mmnga.
+  https://huggingface.co/mmnga/sarashina2.2-0.5b-instruct-v0.1-gguf
+  MIT License, Copyright (c) 2025 SB Intuitions: https://huggingface.co/sbintuitions/sarashina2.2-0.5b-instruct-v0.1/blob/main/LICENSE
+
+Ruri v3 70M
+  Made by Nagoya University. Converted to GGUF by keisuke-miyako.
+  https://huggingface.co/keisuke-miyako/ruri-v3-70m-gguf-q8_0
+  Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+CLIP ViT-B/32
+  Made by OpenAI. Converted to ONNX by Xenova.
+  https://huggingface.co/Xenova/clip-vit-base-patch32
+  MIT License, Copyright (c) 2021 OpenAI: https://github.com/openai/CLIP/blob/main/LICENSE

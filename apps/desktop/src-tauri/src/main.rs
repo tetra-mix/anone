@@ -11,6 +11,7 @@ mod manner;
 mod menu;
 mod network;
 mod newborn;
+mod outings;
 mod stage;
 #[cfg(feature = "ambit")]
 mod theater;
@@ -95,6 +96,8 @@ pub struct Snapshot {
     own_head: bool,
     /// Friends do not learn the address of this PC.
     relay_only: bool,
+    /// The own mascot visits friends when it feels like it.
+    goes_by_itself: bool,
     newborn: Option<newborn::Newborn>,
     #[serde(flatten)]
     view: View,
@@ -110,6 +113,11 @@ impl App {
         self.session.lock().unwrap().as_ref().map(|s| s.mascot)
     }
 
+    /// The one that lives here, or the one that is being made.
+    pub fn any_mascot(&self) -> Option<Uuid> {
+        self.mascot().or_else(|| self.newborn.lock().unwrap().as_ref().map(newborn::Newborn::mascot))
+    }
+
     /// Whether whoever lives here is not registered.
     pub fn is_alone_here(&self) -> bool {
         self.session.lock().unwrap().as_ref().is_some_and(|s| s.alone)
@@ -122,15 +130,17 @@ impl App {
         session.head.as_ref().map(|head| action(head, session.mascot))
     }
 
-    pub fn snapshot(&self) -> Snapshot {
+    pub fn snapshot(&self, handle: &AppHandle) -> Snapshot {
         let drawn_simply = self.drawn_simply.load(Ordering::Relaxed);
+        let (relay_only, goes_by_itself) = (network::relay_only(handle), outings::by_itself(handle));
         match &*self.session.lock().unwrap() {
             Some(session) => Snapshot {
                 signed_in: true,
                 saved: session.saved,
                 alone: session.alone,
                 own_head: session.head.is_some(),
-                relay_only: session.engine.api().uses_relay_only(),
+                relay_only,
+                goes_by_itself,
                 drawn_simply,
                 view: session.engine.view().borrow().clone(),
                 ..Snapshot::default()
@@ -138,7 +148,7 @@ impl App {
             None => {
                 let newborn = self.newborn.lock().unwrap().clone();
                 let unreadable = self.unreadable.load(Ordering::Relaxed);
-                Snapshot { newborn, unreadable, drawn_simply, ..Snapshot::default() }
+                Snapshot { newborn, unreadable, drawn_simply, relay_only, goes_by_itself, ..Snapshot::default() }
             }
         }
     }
@@ -162,10 +172,10 @@ impl App {
         }
         let newborn = self.newborn.lock().unwrap().clone().filter(newborn::Newborn::has_moved_in);
         if let Some(newborn) = newborn {
-            self.begin_alone(handle, &newborn);
+            newborn::begin(handle, &newborn).await;
             return;
         }
-        let _ = handle.emit("snapshot", self.snapshot());
+        let _ = handle.emit("snapshot", self.snapshot(handle));
         let _ = windows::open_home(handle);
     }
 
@@ -213,7 +223,7 @@ impl App {
             loop {
                 let app = handle.state::<App>();
                 menu::update(&handle, &view.borrow_and_update());
-                let _ = handle.emit("snapshot", app.snapshot());
+                let _ = handle.emit("snapshot", app.snapshot(&handle));
                 if view.changed().await.is_err() {
                     return;
                 }
@@ -228,7 +238,7 @@ impl App {
         newborn::forget(handle).await;
         self.drafts.lock().unwrap().clear();
         menu::update(handle, &View::default());
-        let _ = handle.emit("snapshot", self.snapshot());
+        let _ = handle.emit("snapshot", self.snapshot(handle));
         diary::changed(handle);
     }
 
