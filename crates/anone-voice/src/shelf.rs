@@ -188,15 +188,22 @@ impl Shelf {
             let mut to =
                 fs::OpenOptions::new().create(true).write(true).append(goes_on).truncate(!goes_on).open(&part).await?;
             progress(has);
-            while let Some(bytes) = answer.chunk().await? {
+            let end = loop {
+                let bytes = match answer.chunk().await {
+                    Ok(Some(bytes)) => bytes,
+                    Ok(None) => break Ok(()),
+                    Err(error) => break Err(error),
+                };
                 has += bytes.len() as u64;
                 if has > offer.bytes {
-                    break;
+                    break Ok(());
                 }
                 to.write_all(&bytes).await?;
                 progress(has);
-            }
+            };
+            // Also when the line broke: the last bytes may still be on their way to the disk, and the next time goes on after them.
             to.flush().await?;
+            end?;
             to.sync_all().await?;
         }
         if has < offer.bytes {
