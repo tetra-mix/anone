@@ -492,6 +492,7 @@ async fn leave_server(handle: AppHandle) -> Answer {
 /// What GNOME needs, so that the mascots can go everywhere there. None on all other desktops, and where it is at work.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 enum Extension {
     Missing,
     /// GNOME looks for new ones only when the person signs in.
