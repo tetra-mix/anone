@@ -45,7 +45,8 @@ impl Llama {
         let mut backend = LlamaBackend::init().ok()?;
         backend.void_logs();
         let backend: &'static LlamaBackend = Box::leak(Box::new(backend));
-        let params = LlamaModelParams::default().with_n_gpu_layers(0);
+        // It puts the weights in another order to be faster. With the file mapped, both of them would stay in memory.
+        let params = LlamaModelParams::default().with_n_gpu_layers(0).with_use_mmap(false);
         let model: &'static LlamaModel = Box::leak(Box::new(LlamaModel::load_from_file(backend, file, &params).ok()?));
         // The rest is for the mascots, and for whatever the person is doing.
         let threads = available_parallelism().map_or(2, |all| (all.get() / 2).clamp(1, 4)) as i32;
