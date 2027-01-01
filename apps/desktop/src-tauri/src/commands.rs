@@ -389,8 +389,11 @@ async fn unfriend(handle: AppHandle, app: State<'_, App>, friend: Uuid) -> Answe
 
 /// None when the app draws its mascots without Ambit.
 #[tauri::command]
-async fn wardrobe(handle: AppHandle) -> Option<Wardrobe> {
-    Wardrobe::read(&stage::catalog(&handle)).ok()
+async fn wardrobe(handle: AppHandle, app: State<'_, App>) -> Answer<Option<Wardrobe>> {
+    // A mascot whose head is at the server has no memory here, and comes by nothing. Before one lives here, it is the first day.
+    let has_memory = app.with_head(|_, _| ()).is_some() || app.engine().is_none();
+    let things = || diary::with(&handle, |store| store.things()).ok().flatten().unwrap_or_default();
+    Ok(Wardrobe::read(&stage::catalog(&handle), has_memory.then(things).as_ref()).ok())
 }
 
 /// Who is in the window of the home.

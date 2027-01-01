@@ -1,7 +1,7 @@
 //! What may be said on a line, and by whom. It has no clock and no network.
 
 use anone_mind::{
-    Released,
+    Released, Thing,
     wire::{BodyDeed, Envelope, Heard, LONGEST, Message, VERSION, Why},
 };
 use serde::Deserialize;
@@ -64,6 +64,10 @@ pub enum Tell {
     },
     Person(Heard),
     Body(BodyDeed),
+    /// The guest may take something to wear home.
+    Present,
+    /// It has taken this.
+    Took(&'static Thing),
     Leave(Why),
 }
 
@@ -198,6 +202,8 @@ impl Session {
             Tell::Turn { reply_to } => Message::Turn { reply_to },
             Tell::Person(Heard(text)) => Message::Person { text: Heard(text.trim().to_owned()) },
             Tell::Body(deed) => Message::Body { deed },
+            Tell::Present => Message::Present,
+            Tell::Took(thing) => Message::Took { thing: thing.id.into() },
             Tell::Leave(why) => Message::Leave { why },
         };
         if !may_send(self.call.side, &message) {
@@ -312,7 +318,8 @@ fn asks(tell: &Tell) -> Option<(Asked, Duration)> {
 
 fn may_send(side: Side, message: &Message) -> bool {
     match message {
-        Message::Turn { .. } | Message::Person { .. } | Message::Body { .. } => side == Side::Body,
+        Message::Turn { .. } | Message::Person { .. } | Message::Body { .. } | Message::Present => side == Side::Body,
+        Message::Took { .. } => side == Side::Head,
         Message::Hello { .. } => false,
         _ => true,
     }
@@ -323,6 +330,8 @@ fn fits(message: &Message) -> bool {
     match message {
         Message::Say { words, .. } => is_within(words.text(), LONGEST_SAY),
         Message::Person { text } => is_within(&text.0, LONGEST_PERSON),
+        // A newer app may have other things. Nobody here would know what that is.
+        Message::Took { thing } => Thing::gift(thing).is_some(),
         _ => true,
     }
 }

@@ -46,6 +46,10 @@ impl Home for Here {
         words::meanings(&self.0)
     }
 
+    fn is_seen(&self) -> bool {
+        stage::is_seen(&self.0)
+    }
+
     fn can_observe(&self) -> bool {
         watch::is_curious(&self.0)
     }

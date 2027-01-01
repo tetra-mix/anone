@@ -9,7 +9,7 @@ use anone_core::{
     types::{Deed, TurnStatus},
 };
 use anone_mind::{
-    Event, Feeling, Kind, Source, Who,
+    Event, Feeling, Kind, Source, Thing, Who,
     wire::{BodyDeed, Message, Why, Words},
 };
 use anone_peer::{ANSWER, Side, TURN, Tell};
@@ -187,8 +187,14 @@ async fn guest<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard
                 }
                 continue;
             }
+            Message::Present => {
+                take(all, &talk.with, visit).await;
+                continue;
+            }
             Message::Leave { .. } => return,
-            Message::Hello { .. } | Message::Ready | Message::Pass | Message::Unknown => continue,
+            Message::Took { .. } | Message::Hello { .. } | Message::Ready | Message::Pass | Message::Unknown => {
+                continue;
+            }
         };
         match all.line(&mut talk, to.as_deref(), visit).await {
             Some(line) => {
@@ -200,6 +206,27 @@ async fn guest<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard
             None => drop(all.engine.tell(visit, Tell::Pass).await),
         }
     }
+}
+
+/// It may take something to wear home, and does if it would like to have something.
+async fn take<H: Home>(all: &All<H>, with: &Partner, visit: Uuid) {
+    let got = all.home.memory(|store| {
+        let Some(thing) = store.wants_from_friend(unix_now())? else { return Ok(None) };
+        store.get_thing(thing, &given(Kind::Got, thing, with, visit))?;
+        Ok(Some(thing))
+    });
+    if let Some(thing) = got.flatten() {
+        all.home.changed();
+        // If that does not arrive, only the other one does not know of it.
+        let _ = all.engine.tell(visit, Tell::Took(thing)).await;
+    }
+}
+
+fn given(kind: Kind, thing: &Thing, with: &Partner, visit: Uuid) -> Event {
+    let how = if kind == Kind::Got { "もらった" } else { "あげた" };
+    let fact = format!("{}に{}を{how}", with.mascot_name, thing.name);
+    let event = event(kind, fact, Feeling::Glad, with, visit);
+    Event { topics: event.topics.iter().cloned().chain([thing.name.into()]).collect(), ..event }
 }
 
 fn remember<H: Home>(all: &All<H>, talk: &mut Talk, said: &Words, visit: Uuid) {
@@ -221,10 +248,13 @@ async fn host<H: Home>(all: &All<H>, meeting: Meeting, with: Partner, mut heard:
     let visit = meeting.together.visit;
     let mut talk = Talk::new(with);
     wait(all, &mut heard, visit, if is_new { all.pace.settles } else { all.pace.pauses }, &mut talk).await;
-    for _ in 0..MOST_TALKS {
+    for talked in 0..MOST_TALKS {
         talk.begin_again();
         if !talks(all, visit, &mut talk, &mut heard).await {
             return;
+        }
+        if is_new && talked == 0 {
+            talk.may_take = all.engine.tell(visit, Tell::Present).await.is_ok();
         }
         wait(all, &mut heard, visit, all.pace.pauses, &mut talk).await;
     }
@@ -237,8 +267,15 @@ async fn wait<H: Home>(all: &All<H>, heard: &mut Receiver<Heard>, visit: Uuid, l
     let until = Instant::now() + long;
     while let Ok(next) = timeout(until.saturating_duration_since(Instant::now()), next(heard, visit)).await {
         let Some((id, message)) = next else { return };
-        if let Message::Say { words, reply_to } = message {
-            shows(all, talk, id, &words, reply_to, visit).await;
+        match message {
+            Message::Say { words, reply_to } => drop(shows(all, talk, id, &words, reply_to, visit).await),
+            // Once, and only what it was asked to.
+            Message::Took { thing } if std::mem::take(&mut talk.may_take) => {
+                if let Some(thing) = Thing::gift(&thing) {
+                    all.remember(&given(Kind::Gave, thing, &talk.with, visit), None);
+                }
+            }
+            _ => {}
         }
         give_up_on(all).await;
     }
