@@ -25,8 +25,8 @@ const LOOK_ROUND: Duration = Duration::from_secs(3);
 /// Without a sign of life for this long, the line is dead. There is one every second.
 const SILENCE: Duration = Duration::from_secs(4);
 const SIGN: Duration = Duration::from_secs(1);
-/// So that the last words still get there before this side hangs up.
-const LAST_WORDS: Duration = Duration::from_millis(300);
+/// How long to wait for the last words to get there before this side hangs up.
+const LAST_WORDS: Duration = Duration::from_secs(1);
 
 /// A server that helps to find the other one.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -180,6 +180,13 @@ fn only_relays(sdp: &str) -> String {
     lines.map(|line| line + "\r\n").collect()
 }
 
+/// Until the other PC has said that it has everything.
+async fn arrived(channel: &dyn DataChannel) {
+    while channel.outstanding_bytes().await.is_ok_and(|bytes| bytes > 0) {
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
 /// Moves texts between the channel and a [`Link`] until one of the two ends.
 async fn carry(
     pc: Arc<dyn PeerConnection>,
@@ -225,7 +232,7 @@ async fn carry(
                 text = ours.heard.recv() => match text {
                     Some(text) => channel.send_text(&text).await.ok()?,
                     None => {
-                        sleep(LAST_WORDS).await;
+                        let _ = timeout(LAST_WORDS, arrived(&*channel)).await;
                         return None;
                     }
                 },

@@ -98,10 +98,17 @@ impl Engine {
         self.tell(words.to().visit, Tell::Say { words, reply_to }).await
     }
 
-    /// The own mascot comes home, or the guest has to go. It goes on until the server knows.
+    /// The own mascot comes home, or the guest has to go. It goes on until the server knows, even when nobody waits for this
+    /// any more: the line is gone before that, and with it goes whoever was talking.
     pub async fn end_visit(&self, visit: Uuid, why: Why) {
-        let _ = self.tell(visit, Tell::Leave(why)).await;
-        let _ = self.input.send(Input::EndVisit(visit)).await;
+        let input = self.input.clone();
+        let end = tokio::spawn(async move {
+            let (reply, answer) = oneshot::channel();
+            let _ = input.send(Input::Tell(visit, Tell::Leave(why), reply)).await;
+            let _ = answer.await;
+            let _ = input.send(Input::EndVisit(visit)).await;
+        });
+        let _ = end.await;
     }
 
     /// Ends a friendship. The line to that person is cut first, whether the server answers or not.

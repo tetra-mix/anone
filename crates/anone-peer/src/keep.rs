@@ -89,14 +89,18 @@ pub async fn keep(link: Link, call: Call, mut asks: mpsc::Receiver<Ask>, news: m
                     Ok((id, text)) => said.send(text).await.map(|()| id).map_err(|_| Untold::NoLine),
                     Err(why) => Err(why),
                 };
-                let is_dead = sent == Err(Untold::NoLine);
-                let _ = reply.send(sent);
-                if is_dead {
+                if sent == Err(Untold::NoLine) {
+                    let _ = reply.send(sent);
                     return Over::Lost;
                 }
                 if let Some(why) = goodbye {
+                    // Whoever asked tells the server next, and the other PC hangs up when it hears from there. So this is first.
+                    drop(said);
+                    while heard.recv().await.is_some() {}
+                    let _ = reply.send(sent);
                     return Over::Left(why);
                 }
+                let _ = reply.send(sent);
             }
         }
     }
