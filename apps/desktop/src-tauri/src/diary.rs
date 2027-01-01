@@ -13,7 +13,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
-use crate::{App, log, stage};
+use crate::{App, head, log, stage};
 
 const TICK: Duration = Duration::from_secs(60);
 const LONGEST: usize = 60;
@@ -100,11 +100,11 @@ pub fn start(handle: &AppHandle) {
     thread::spawn(move || {
         let mut last = Instant::now();
         loop {
-            thread::sleep(TICK);
+            thread::sleep(TICK / head::haste());
             // On some systems the time that the PC sleeps counts, too.
             let ms = last.elapsed().min(TICK * 2).as_millis() as i64;
             last = Instant::now();
-            if let Ok(Some(_)) = with(&handle, |store| store.pass(ms)) {
+            if let Ok(Some(_)) = with(&handle, |store| store.pass(ms * i64::from(head::haste()))) {
                 changed(&handle);
             }
         }

@@ -38,8 +38,19 @@ impl Home for Here {
     }
 }
 
+/// How many times as fast its days go by. To try things out, so a release does not have it.
+pub fn haste() -> u32 {
+    let asked = std::env::var("ANONE_PACE").ok().filter(|_| cfg!(debug_assertions));
+    asked.and_then(|pace| pace.parse().ok()).unwrap_or(1).clamp(1, 100)
+}
+
+fn pace() -> Pace {
+    let pace = Pace::default();
+    Pace { thinks: pace.thinks / haste(), pauses: pace.pauses / haste(), ..pace }
+}
+
 /// Call it within the runtime.
 pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Head {
     stage::set_errand(app, None);
-    Head::start(engine, Here(app.clone()), words::voice(app), Pace::default())
+    Head::start(engine, Here(app.clone()), words::voice(app), pace())
 }
