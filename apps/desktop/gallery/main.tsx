@@ -7,6 +7,7 @@ import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
 import { FriendCard, House, Invites, MayShare, Rejected, RelayOnly, Remembers, Rest, Told, Offers, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
+import { Manners } from '../src/Manners.tsx'
 import type { Scene } from '../src/setup/director.ts'
 import { Setup } from '../src/setup/SetupView.tsx'
 import { Button, Card, Field, Name, Page, Problem } from '../src/ui.tsx'
@@ -139,6 +140,11 @@ function Gallery() {
           <Window title="見てもいいアプリを選ぶ" height={700}>
             <Page>
               <Watch name={state.me.mascotName} watching={watching} />
+            </Page>
+          </Window>
+          <Window title="話し方を選ぶ" height={560}>
+            <Page>
+              <Manners name={state.me.mascotName} />
             </Page>
           </Window>
           <Window title="はじめての日に聞く" height={200}>

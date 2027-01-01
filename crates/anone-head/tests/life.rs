@@ -3,6 +3,7 @@
 use anone_core::{Api, Engine, Place, Says, Scene, Stage, types::*};
 use anone_head::{Head, Home, Looked, Pace};
 use anone_mind::{Error, Event, Feeling, GoalKind, HOLD_MS, Kind, Source, Store, Who, model::NoModel};
+use anone_voice::Manner;
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -54,6 +55,10 @@ impl Home for Pc {
 
     fn hour(&self) -> u8 {
         14
+    }
+
+    fn manner(&self) -> Manner {
+        Manner::Kansai
     }
 
     fn changed(&self) {}

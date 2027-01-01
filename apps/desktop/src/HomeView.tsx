@@ -2,6 +2,7 @@ import type { Friend, ReceiveMode, State, Visit } from '@anone/contracts'
 import { useEffect, useState } from 'react'
 import { Dressing } from './Dressing.tsx'
 import { type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, useHost } from './host.ts'
+import { Manners } from './Manners.tsx'
 import { Button, Card, Field, Guests, Heading, Link, Name, Page, Problem, Row, Rows, Tabs, Toggle, whoAnswers } from './ui.tsx'
 import { WatchView } from './WatchView.tsx'
 
@@ -94,6 +95,11 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
             <Section title="会話">
               <Remembers on={me.remembers!} />
               {me.answersBy && <p className="px-1 text-[13px] text-sub">{whoAnswers(me.answersBy)}</p>}
+            </Section>
+          )}
+          {snapshot.ownHead && (
+            <Section title="話し方">
+              <Manners name={me.mascotName} />
             </Section>
           )}
           {hasOffers && (

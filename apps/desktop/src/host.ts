@@ -123,6 +123,14 @@ export interface Offer {
   failed: 'DISK' | 'OFFLINE' | 'GONE' | null
 }
 
+/** A way for the own mascot to talk. See manner.rs. */
+export interface Manner {
+  id: 'gentle' | 'lively' | 'shy' | 'easygoing' | 'blunt' | 'kansai'
+  /** The same thing in all of them. */
+  sample: string
+  chosen: boolean
+}
+
 /** Which windows the own mascot may look at. See watch.rs. */
 export interface Watching {
   /** Not on every system. */
@@ -144,6 +152,8 @@ export const host = {
   offers: () => invoke<Offer[]>('offers'),
   getOffer: (id: string) => invoke<void>('get_offer', { id }),
   stopOffer: () => invoke<void>('stop_offer'),
+  manners: () => invoke<Manner[]>('manners'),
+  setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
   removeOffer: () => invoke<void>('remove_offer'),
   /** Nobody has said yet whether friends may be told. */
   asksToShare: () => invoke<boolean>('asks_to_share'),

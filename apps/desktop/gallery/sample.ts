@@ -1,5 +1,5 @@
 import type { Friend, State, Visit } from '@anone/contracts'
-import type { Diary, DiaryLine, Newborn, Snapshot, Offer, Watching } from '../src/host.ts'
+import type { Diary, DiaryLine, Newborn, Manner, Snapshot, Offer, Watching } from '../src/host.ts'
 import { FIRST } from '../src/setup/looks.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -136,6 +136,15 @@ const offer = {
 export const offers: Offer[] = [
   { ...offer, id: 'small', name: 'ちいさいモデル', bytes: 528_000_000, inUse: true },
   { ...offer, id: 'large', name: 'おおきいモデル', bytes: 731_000_000, getting: 302_000_000 },
+]
+
+export const manners: Manner[] = [
+  { id: 'gentle', sample: 'ボールで遊んだよ。たのしい', chosen: false },
+  { id: 'lively', sample: 'ボールで遊んだよ！たのしい！', chosen: false },
+  { id: 'shy', sample: 'ボールで遊んだ。たのしい', chosen: false },
+  { id: 'easygoing', sample: 'ボールで遊んだよお。たのしいなあ', chosen: true },
+  { id: 'blunt', sample: 'ボールで遊んだぞ。たのしいぞ', chosen: false },
+  { id: 'kansai', sample: 'ボールで遊んだで。たのしいわ', chosen: false },
 ]
 
 export const watching: Watching = {

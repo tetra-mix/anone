@@ -5,6 +5,7 @@ mod credentials;
 mod diary;
 mod head;
 mod log;
+mod manner;
 mod menu;
 mod network;
 mod newborn;
