@@ -73,18 +73,14 @@ export function Dressing({ wardrobe, me, done }: { wardrobe: Wardrobe; me: State
   )
 }
 
-const FIRST = 'first'
-
 interface ChoicesProps {
   wardrobe: Wardrobe
   look: Look
   setLook: (look: Look) => void
-  /** What there is to choose from before all of the parts. */
-  first?: { name: string; content: React.ReactNode }
 }
 
-export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
-  const tabs = [...(first ? [{ id: FIRST, name: first.name }] : []), ...wardrobe.slots, { id: FACE, name: '顔' }, ...wardrobe.wear.slots.filter((s) => s.assets.length > 0)]
+function Choices({ wardrobe, look, setLook }: ChoicesProps) {
+  const tabs = [...wardrobe.slots, { id: FACE, name: '顔' }, ...wardrobe.wear.slots.filter((s) => s.assets.length > 0)]
   const [tab, setTab] = useState(tabs[0]!.id)
   const slot = wardrobe.slots.find((s) => s.id === tab)
   const colors = wardrobe.colors.filter((color) => (color.slot ?? FACE) === tab)
@@ -99,7 +95,7 @@ export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
       <div className="sticky top-0 z-10 -mx-4 -mt-5 bg-paper py-2">
         <Tabs name="どこを選ぶか" all={tabs} now={tab} choose={setTab} />
       </div>
-      {tab !== FIRST && <h1 className="text-[30px] leading-snug font-bold tracking-[-0.01em]">{tabs.find((t) => t.id === tab)?.name}は？</h1>}
+      <h1 className="text-[30px] leading-snug font-bold tracking-[-0.01em]">{tabs.find((t) => t.id === tab)?.name}は？</h1>
 
       {colors.map(({ id, name, swatches }) => (
         <Swatches
@@ -123,7 +119,6 @@ export function Choices({ wardrobe, look, setLook, first }: ChoicesProps) {
       )}
 
       <div className="grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-2.5">
-        {tab === FIRST && first?.content}
         {slot && !slot.required && (
           <Choice name="なし" chosen={!look.parts[slot.id]} choose={() => setLook({ ...look, parts: { ...look.parts, [slot.id]: null } })} />
         )}
@@ -187,19 +182,26 @@ const Swatches = ({ name, swatches, chosen, choose }: SwatchesProps) => (
 interface ChoiceProps {
   name: string
   picture?: string
+  color?: string
   chosen: boolean
   choose: () => void
 }
 
-export const Choice = ({ name, picture, chosen, choose }: ChoiceProps) => (
+export const Choice = ({ name, picture, color, chosen, choose }: ChoiceProps) => (
   <button
     type="button"
     aria-pressed={chosen}
     aria-label={name}
     title={name}
-    className={`flex items-center justify-center rounded-[18px] bg-field p-1.5 text-[15px] font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-94 aria-pressed:bg-own motion-reduce:transition-none ${picture ? 'min-h-25' : 'min-h-15'}`}
+    className={`flex items-center justify-center rounded-[18px] bg-field p-1.5 text-[15px] font-semibold transition duration-200 hover:-translate-y-0.5 active:scale-94 aria-pressed:bg-own motion-reduce:transition-none ${picture || color ? 'min-h-25' : 'min-h-15'}`}
     onClick={choose}
   >
-    {picture ? <img src={picture} alt="" width={84} height={84} loading="lazy" /> : name}
+    {picture ? (
+      <img src={picture} alt="" width={84} height={84} loading="lazy" className="rounded-xl" />
+    ) : color ? (
+      <span className="size-15 rounded-full inset-ring inset-ring-ink/15" style={{ background: color }} />
+    ) : (
+      name
+    )}
   </button>
 )

@@ -51,6 +51,11 @@ impl Climb {
         Self { drops: Some((Instant::now(), false)), ..Self::default() }
     }
 
+    /// They are in the air, and fall.
+    pub fn coming_down() -> Self {
+        Self { drops: Some((Instant::now(), true)), ..Self::default() }
+    }
+
     pub fn is_flying(&self) -> bool {
         self.air.is_some() || self.drops.is_some()
     }
