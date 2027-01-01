@@ -42,10 +42,10 @@ const Scene = ({ title, text, flip, children }: { title: string; text: React.Rea
 )
 
 /** It stands on its shadow, which stays behind when it hops. */
-const Mascot = ({ name, className = '', delay = 0 }: { name: string; className?: string; delay?: number }) => (
+const Mascot = ({ name, className = '', delay = 0, lazy }: { name: string; className?: string; delay?: number; lazy?: boolean }) => (
   <span className={`relative block ${className}`}>
     <span className="absolute inset-x-[18%] top-[82%] h-[10%] rounded-[50%] bg-[radial-gradient(closest-side,rgb(40_60_80/0.4),transparent)]" />
-    <img src={file(`mascots/${name}.webp`)} alt="" width={480} height={480} className="hops relative h-auto w-full" style={{ animationDelay: `${delay}s` }} />
+    <img src={file(`mascots/${name}.webp`)} alt="" width={480} height={480} loading={lazy ? 'lazy' : undefined} className="hops relative h-auto w-full" style={{ animationDelay: `${delay}s` }} />
   </span>
 )
 
@@ -140,21 +140,27 @@ function Film() {
   )
 }
 
-const PARTS = ['hair-short', 'hair-buns', 'hair-wolf', 'hair-curly', 'eyes-sparkle', 'eyes-sleepy', 'mouth-cat', 'cheeks-round', 'round-glasses', 'beret', 'cat-ears', 'scarf']
+const KINDS = [
+  'beret', 'afro', 'cat', 'cap', 'twin', 'sunny', 'scarf', 'flower',
+  'star', 'beanie', 'phones', 'sprout', 'ponytail', 'straw', 'curls', 'crown',
+]
 
 const Making = () => (
-  <Scene
-    title="どんな子と暮らしますか？"
-    text={<p>髪型や目、ほお、めがねを選んで、あなただけの子を作ります。名前をつけたら、デスクトップで暮らしはじめます。帽子や小物は、暮らすうちに増えていきます。</p>}
-  >
-    <ul aria-hidden className="grid grid-cols-4 gap-2.5">
-      {PARTS.map((part, i) => (
-        <li key={part} className={`rounded-[18px] p-1.5 ${i === 1 ? 'bg-own' : 'bg-panel'}`}>
-          <img src={file(`parts/${part}.png`)} alt="" loading="lazy" className="w-full" />
+  <section className="py-14 sm:py-20">
+    <Wide>
+      <div className="mx-auto max-w-2xl space-y-4 text-center">
+        <Title>どんな子と暮らしますか？</Title>
+        <p className="text-sub text-balance">髪型や目、ほお、めがねを選んで、あなただけの子を作ります。名前をつけたら、デスクトップで暮らしはじめます。帽子や小物は、暮らすうちに増えていきます。</p>
+      </div>
+    </Wide>
+    <ul aria-hidden className="mx-auto mt-10 grid max-w-6xl grid-cols-4 gap-x-2 gap-y-5 px-4 sm:gap-x-5 sm:gap-y-8 sm:px-8 lg:grid-cols-8">
+      {KINDS.map((kind, i) => (
+        <li key={kind}>
+          <Mascot lazy name={`kind-${kind}`} delay={(i * 1.7) % 6} />
         </li>
       ))}
     </ul>
-  </Scene>
+  </section>
 )
 
 const Watching = () => (
