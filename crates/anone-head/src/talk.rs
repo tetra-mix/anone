@@ -459,8 +459,14 @@ fn knows_about(store: &Store, words: &str, meaning: Option<&Meaning>) -> Result<
 }
 
 /// What it knows that has to do with what its person says. `meaning`: that of the words. It would rather know nothing than tell
-/// something else.
-pub fn for_owner(store: &Store, words: &str, meaning: Option<&Meaning>, now: i64) -> Result<Vec<Atom>, Error> {
+/// something else. `names`: of its friends and their people.
+pub fn for_owner(
+    store: &Store,
+    words: &str,
+    names: &[String],
+    meaning: Option<&Meaning>,
+    now: i64,
+) -> Result<Vec<Atom>, Error> {
     let asks_for_day = ["なにして", "何して", "どうだった", "きょう", "今日", "なにがあった", "何があった"];
     let asks_for_day = asks_for_day.iter().any(|ask| words.contains(ask));
     let things = things_in(words);
@@ -484,6 +490,22 @@ pub fn for_owner(store: &Store, words: &str, meaning: Option<&Meaning>, now: i64
         let is_taste = |entry: &Entry| entry.event.topics.first().is_some_and(|t| kinds().any(|kind| kind == t));
         let today = store.entries()?.into_iter().filter(|entry| now - entry.event.at < DAY_MS && !is_taste(entry));
         ids.extend(today.take(1).map(|entry| entry.id));
+    }
+    let names: Vec<&String> = names.iter().filter(|name| !name.is_empty() && words.contains(name.as_str())).collect();
+    if !names.is_empty() {
+        // They want to know of that one, and either what they like or something else.
+        let likes = words.contains("好き");
+        let is_it = |entry: &Entry| {
+            let Event { fact, topics, .. } = &entry.event;
+            names.iter().any(|name| fact.contains(name.as_str()))
+                && fact.contains("好き") == likes
+                && kind.is_none_or(|kind| topics.first().is_some_and(|topic| topic == kind))
+        };
+        let fits: Vec<EventId> = store.entries()?.iter().filter(|entry| is_it(entry)).map(|entry| entry.id).collect();
+        ids.retain(|id| fits.contains(id));
+        if ids.is_empty() && likes {
+            ids = fits;
+        }
     }
     store.atoms(Listener::Owner, &ids)
 }
@@ -561,7 +583,8 @@ mod tests {
         let event = told_by_owner("レン", "ねこが好きなんだ", None, NOW).unwrap();
         assert_eq!(event.fact, "レンが、ねこが好きだと言っていた");
         store.remember(&event, &event.fact, None).unwrap();
-        let knows = |words| for_owner(&store, words, None, NOW).unwrap().first().map(|atom| atom.text().to_string());
+        let knows =
+            |words| for_owner(&store, words, &[], None, NOW).unwrap().first().map(|atom| atom.text().to_string());
         assert_eq!(knows("レンの好きな動物は？").as_deref(), Some("レンが、ねこが好きだと言っていた"));
         assert!(knows("好きな色は？").unwrap().starts_with("好きな色は"));
         assert_eq!(knows("宿題おわった？"), None);
@@ -617,7 +640,7 @@ mod tests {
         read(&mut store, &place(1.0, 0.0));
         let meant = place(1.0, 0.05);
 
-        let knows = |words, meaning| for_owner(&store, words, meaning, NOW).unwrap();
+        let knows = |words, meaning| for_owner(&store, words, &[], meaning, NOW).unwrap();
         assert_eq!(knows("二輪車のけが、なおった？", Some(&meant))[0].text(), bike.fact);
         assert!(knows("二輪車のけが、なおった？", None).is_empty());
         assert!(knows("いま何時？", Some(&place(-1.0, 0.1))).is_empty());
@@ -647,7 +670,34 @@ mod tests {
         }
         read(&mut store, &place(1.0, 0.0));
         let meant = place(1.0, 0.0);
-        let atoms = for_owner(&store, "モコって水は平気？", Some(&meant), NOW).unwrap();
+        let atoms = for_owner(&store, "モコって水は平気？", &[], Some(&meant), NOW).unwrap();
         assert!(!atoms.is_empty() && atoms.iter().all(|atom| atom.text().starts_with("モコ")), "{atoms:?}");
+    }
+
+    #[test]
+    fn what_it_is_asked_of_a_friend_is_not_about_someone_else() {
+        let mut store = store();
+        let event = |who, fact: &str, kind: &str| Event {
+            who,
+            fact: fact.into(),
+            topics: vec![kind.into(), "ボール".into()],
+            ..told_by_owner("レン", "海が好き", None, NOW).unwrap()
+        };
+        let popo = Who::Mascot(POPO);
+        let onigiri = "ポポが、好きな食べものはおにぎりだと言っていた";
+        for event in [event(popo, onigiri, "好きな食べもの"), event(Who::Myself, "ポポとボールで遊んだ", "遊んだ")]
+        {
+            store.remember(&event, &event.fact, None).unwrap();
+        }
+        let names = ["ポポ".to_string(), "ハル".to_string()];
+        let knows = |words| {
+            let atoms = for_owner(&store, words, &names, None, NOW).unwrap();
+            atoms.iter().map(|atom| atom.text().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(knows("ポポってなにが好きなの？"), [onigiri]);
+        assert_eq!(knows("ポポは今日なにしてた？"), ["ポポとボールで遊んだ"]);
+        assert!(knows("ポポの好きな色は？").is_empty());
+        assert!(knows("ハルさんは元気？").is_empty());
+        assert!(knows("好きな色は？")[0].starts_with("好きな色は"));
     }
 }

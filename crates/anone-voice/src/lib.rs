@@ -13,6 +13,7 @@ mod llama;
 mod pieces;
 #[cfg(feature = "llama")]
 mod reader;
+mod reply;
 mod samples;
 mod say;
 mod serve;
@@ -23,7 +24,8 @@ mod wire;
 pub use chat::{Hello, Open, Question, open};
 pub use check::Fault;
 pub use helper::{Helper, Line, Rank, Timing};
-pub use say::{Answer, Say, Scene, Spoken, Ways, answer, rehearse, say, set_phrase};
+pub use reply::{Answer, Before, Grounds, listen, reply};
+pub use say::{Say, Scene, Spoken, Ways, rehearse, say, set_phrase};
 pub use serve::{Engine, serve_with};
 #[cfg(feature = "llama")]
 pub use serve::{serve, serve_reader};

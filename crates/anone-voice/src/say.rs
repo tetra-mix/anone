@@ -76,12 +76,6 @@ impl Spoken {
     }
 }
 
-/// What it says to its own person at home. It does not leave this PC and is nothing to remember, so there is no way to send it.
-pub struct Answer {
-    pub text: String,
-    pub is_set: bool,
-}
-
 pub fn say(what: &Say, scene: &Scene, model: &mut dyn Model, ways: &Ways, stop: &Stop) -> Spoken {
     let atoms = if let Say::Tell(atom) = what { vec![(*atom).clone()] } else { vec![] };
     let set = set_phrase(what, scene);
@@ -107,36 +101,8 @@ pub fn rehearse(manner: Manner, model: &mut dyn Model, stop: &Stop) {
     }
 }
 
-/// To what its person says to it at home. `knows` is what has come to its mind, the best first.
-pub fn answer(
-    words: &str,
-    knows: &[Atom],
-    feeling: Feeling,
-    scene: &Scene,
-    model: &mut dyn Model,
-    ways: &Ways,
-    stop: &Stop,
-) -> Answer {
-    let what = if !is_question(words) {
-        Say::React { words, feeling }
-    } else if asks_how_it_is(words) {
-        return Answer { text: scene.manner.is_well(feeling).into(), is_set: true };
-    } else {
-        // Small models always know something. So whether it does is decided here.
-        knows.first().map_or(Say::DontKnow, Say::Tell)
-    };
-    let Spoken { text, is_set, .. } = say(&what, scene, model, ways, stop);
-    Answer { text, is_set }
-}
-
-fn is_question(words: &str) -> bool {
-    let words = words.trim_end_matches(['。', '！', '!', ' ', '　']);
-    const ASKS: &[&str] = &["なに", "何", "だれ", "誰", "いつ", "どこ", "どれ", "どう", "なんで", "教えて", "おしえて"];
-    words.ends_with(['？', '?', 'か']) || ASKS.iter().any(|ask| words.contains(ask))
-}
-
 /// How it is right now it does know.
-fn asks_how_it_is(words: &str) -> bool {
+pub(crate) fn asks_how_it_is(words: &str) -> bool {
     ["元気", "げんき", "調子", "気分", "きぶん"].iter().any(|word| words.contains(word))
 }
 
@@ -330,7 +296,7 @@ fn short(text: &str, most: usize) -> String {
     clean(if is_all { text } else { &text[..end] })
 }
 
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     let text = text.trim().trim_matches(['「', '」', '"', '『', '』']).trim();
     text.trim_end_matches('。').into()
 }

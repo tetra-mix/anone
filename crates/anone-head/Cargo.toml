@@ -16,3 +16,11 @@ uuid.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[features]
+# For the example, which runs real models.
+llama = ["anone-voice/llama"]
+
+[[example]]
+name = "talks"
+required-features = ["llama"]

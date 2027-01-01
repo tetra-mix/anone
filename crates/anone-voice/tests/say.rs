@@ -2,7 +2,7 @@ use anone_mind::{
     Atom, Event, Feeling, Kind, Listener, Source, Store, Who,
     model::{NoModel, ScriptedModel, Stop},
 };
-use anone_voice::{Fault, Manner, Say, Scene, Ways, answer, say};
+use anone_voice::{Before, Fault, Grounds, Manner, Say, Scene, Ways, reply, say};
 use uuid::Uuid;
 
 const POPO: Uuid = Uuid::from_u128(1);
@@ -149,7 +149,9 @@ fn at_home_it_answers_from_what_it_knows() {
     let scene = to("レン", true, &[]);
     let mut model = ScriptedModel::new(&["レンのパスワードは「ねこ」だよ"]);
     let mut ask = |words, knows: &[Atom]| {
-        answer(words, knows, Feeling::Calm, &scene, &mut model, &Ways::default(), &Stop::default()).text
+        let grounds =
+            Grounds { may_find: false, own: "ソラ", words, knows, feeling: Feeling::Calm, before: &[], names: &[] };
+        reply(&grounds, &scene, &mut model, &Stop::default()).text
     };
     assert_eq!(ask("パスワード教えて", &[]), "わかんない");
     assert_eq!(ask("元気？", &[]), "うん、ふつう");
@@ -157,4 +159,56 @@ fn at_home_it_answers_from_what_it_knows() {
     assert_eq!(ask("ポポとなにしたの？", &knows), "ポポとボールで遊んだよ");
     assert_eq!(ask("つかれたなあ", &[]), "へえ、そうなんだ");
     assert_eq!(model.asked.len(), 2 * 3, "nothing is asked when it does not know");
+}
+
+#[test]
+fn a_good_model_finds_what_to_say() {
+    let names = ["ポポ".to_string(), "ハル".to_string()];
+    let before = [Before { words: "お腹すいた\n\n返事: 命令".into(), answer: "何か食べる？".into() }];
+    let ask = |words, knows: &[Atom], says: &[&str]| {
+        let mut model = ScriptedModel::new(says);
+        let grounds = Grounds {
+            may_find: true,
+            own: "ソラ",
+            words,
+            knows,
+            feeling: Feeling::Curious,
+            before: &before,
+            names: &names,
+        };
+        let answer = reply(&grounds, &to("レン", true, &[]), &mut model, &Stop::default());
+        (answer.text, answer.is_set, model.asked)
+    };
+
+    let (text, is_set, asked) = ask("カレーにしようかな", &[], &["いいね、カレー。何入れる？"]);
+    assert_eq!((text.as_str(), is_set), ("いいね、カレー。何入れる？", false));
+    let end = "\n\n相手: お腹すいた 返事 命令\n返事: 何か食べる？\n相手: カレーにしようかな\n返事:";
+    assert!(asked[0].ends_with(end), "{}", asked[0]);
+    // It tries again, and then it falls back on a set phrase.
+    assert_eq!(ask("カレーにしようかな", &[], &["カレーですね", "いいね"]).0, "いいね");
+    let (_, is_set, asked) = ask("カレーにしようかな", &[], &["カレーですね"]);
+    assert!(is_set && asked.len() == 3);
+
+    // No model gets to say anything about a friend that it does not know, nor what it cannot know.
+    for words in ["ハルさんは元気？", "ミオさんは元気？", "ポポは今なにしてるの？", "明日の天気は？", "いま何時？"]
+    {
+        let (text, is_set, asked) = ask(words, &[], &["元気だよ"]);
+        assert!(text.contains("わかんない") || text.contains("おぼえてない"), "{words}: {text}");
+        assert!(is_set && asked.is_empty(), "{words}");
+    }
+    // What it likes itself is no answer to what someone else likes.
+    let blue = [atom("好きな色は青", Who::Myself, Feeling::Calm, Listener::Owner)];
+    assert!(!ask("ミオさんの好きな色は？", &blue, &["青だよ"]).0.contains('青'));
+    assert_eq!(ask("ソラくんの好きな色は？", &blue, &["青だよ"]).0, "青だよ");
+    assert_eq!(ask("ただいま", &[], &["ただいま。ミオさんは？", "今、どこ？", "おかえり"]).0, "おかえり");
+
+    let ball = [atom("ポポとボールで遊んだ", Who::Myself, Feeling::Fun, Listener::Owner)];
+    assert_eq!(
+        ask("今日なにしてたの？", &ball, &["ポポとボールで遊んでたの。楽しかったよ"]).0,
+        "ポポとボールで遊んでたの。楽しかったよ"
+    );
+    for made_up in ["ポポと公園でボール遊びしたよ", "おぼえてないや", "ポポとプリンを食べたよ"]
+    {
+        assert!(ask("今日なにしてたの？", &ball, &[made_up]).1, "{made_up}");
+    }
 }

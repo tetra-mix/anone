@@ -16,7 +16,7 @@ use anone_mind::{
     wire::Heard,
 };
 use anone_peer::{Side, Tell};
-use anone_voice::{Manner, Open, Scene, Ways, answer, open, say, set_phrase};
+use anone_voice::{Before, Grounds, Manner, Open, Scene, Ways, open, reply, say, set_phrase};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -42,6 +42,9 @@ const UNDERSTANDS: Duration = Duration::from_millis(600);
 const TALKS: Duration = Duration::from_secs(2);
 /// From the end of a visit until it has come in and looked round.
 const GETS_HOME_MS: i64 = 20_000;
+/// After a while it is another talk.
+const IN_MIND_MS: i64 = HOUR_MS / 4;
+const MOST_IN_MIND: usize = 4;
 const LONGEST_CUE: usize = 200;
 /// What it reads of its memory before it answers, and in a quiet moment.
 const MOST_READS: usize = 8;
@@ -74,6 +77,10 @@ pub trait Home: Send + Sync + 'static {
     /// The name of the model that can tell what a text means, and the model. See [`anone_mind::meaning`].
     fn reader(&self) -> Option<(&'static str, Box<dyn Model>)> {
         None
+    }
+    /// Whether its model is good enough to find what to say to its person. See [`anone_voice::Offer::replies`].
+    fn finds_replies(&self) -> bool {
+        false
     }
     /// Whether it visits friends when it feels like it. Otherwise it only goes where its person sends it.
     fn goes_by_itself(&self) -> bool {
@@ -167,6 +174,7 @@ impl Head {
             reads: Default::default(),
             asked: Mutex::default(),
             chat: Mutex::default(),
+            before: Mutex::default(),
             began: unix_now(),
         });
         let task = tokio::spawn(run(all, inputs)).abort_handle();
@@ -229,6 +237,8 @@ pub(crate) struct All<H> {
     /// What the person here has asked a guest, whose head is elsewhere. By what the line calls it.
     pub asked: Mutex<HashMap<Uuid, Turn>>,
     chat: Mutex<Chat>,
+    /// What it has just talked about with its person, and when. Only for as long as the app runs.
+    before: Mutex<Vec<(i64, Before)>>,
     began: i64,
 }
 
@@ -360,16 +370,26 @@ impl<H: Home> All<H> {
         }
         let asked = self.chats(|chat, store, now| chat.heard(store, &text, now)).flatten();
         let meaning = self.meaning(&text).await;
-        let knows = self.home.memory(|store| for_owner(store, &text, meaning.as_ref(), now)).unwrap_or_default();
+        let names: Vec<String> =
+            state.friends.iter().flat_map(|friend| [friend.mascot_name.clone(), friend.name.clone()]).collect();
+        let knows =
+            self.home.memory(|store| for_owner(store, &text, &names, meaning.as_ref(), now)).unwrap_or_default();
         let mut model = (self.voice)();
-        let (words, manner) = (text.clone(), self.home.manner());
+        let (words, manner, may_find) = (text.clone(), self.home.manner(), self.home.finds_replies());
+        let (before, own) = (self.before(now), state.me.mascot_name.clone());
         let said = spawn_blocking(move || {
             let scene = Scene { to: &owner, is_owner: true, manner, last: &[], seed: now as u32 };
-            answer(&words, &knows, feeling_of(&words), &scene, &mut *model, &Ways::default(), &Stop::default()).text
+            let feeling = feeling_of(&words);
+            let grounds =
+                Grounds { may_find, own: &own, words: &words, knows: &knows, feeling, before: &before, names: &names };
+            reply(&grounds, &scene, &mut *model, &Stop::default()).text
         });
         match said.await {
             Ok(answer) => (turn.answer, turn.status) = (answer, TurnStatus::Done),
             Err(_) => turn.status = TurnStatus::Failed,
+        }
+        if turn.status == TurnStatus::Done {
+            self.keeps_in_mind(Before { words: text.clone(), answer: turn.answer.clone() });
         }
         let reads = (self.pace.reads)(&turn.answer).as_millis() as i64 * i64::from(self.pace.haste);
         self.engine.show_turn(turn).await;
@@ -377,6 +397,20 @@ impl<H: Home> All<H> {
         if let Some(event) = told_by_owner(&state.me.name, &text, asked, now).filter(|_| !is_sensitive(&text)) {
             self.remember(&event, Some(&text));
         }
+    }
+
+    /// What they have just talked about, unless that was a while ago.
+    fn before(&self, now: i64) -> Vec<Before> {
+        let mut before = self.before.lock().unwrap();
+        before.retain(|(at, _)| now - at < IN_MIND_MS);
+        before.iter().map(|(_, one)| one.clone()).collect()
+    }
+
+    fn keeps_in_mind(&self, one: Before) {
+        let mut before = self.before.lock().unwrap();
+        before.push((unix_now(), one));
+        let too_many = before.len().saturating_sub(MOST_IN_MIND);
+        before.drain(..too_many);
     }
 
     fn chats<T>(&self, action: impl FnOnce(&mut Chat, &mut Store, i64) -> Result<T, Error>) -> Option<T> {
@@ -410,6 +444,7 @@ impl<H: Home> All<H> {
             seed: unix_now() as u32,
         };
         let text = open(&line.open, &scene);
+        self.keeps_in_mind(Before { words: String::new(), answer: text.clone() });
         self.home.show(mascot, Says { turn: Uuid::new_v4(), text, done: true, at: unix_now(), aside: false });
     }
 

@@ -135,6 +135,22 @@ impl Manner {
         }
     }
 
+    /// To what one says every day, and what has only one right answer. None: it is something else.
+    pub(crate) fn greets_back(self, words: &str) -> Option<&'static str> {
+        let words = words.trim_end_matches(['。', '！', '!', '〜', 'ー', ' ', '　']);
+        let which = ["ただいま", "おはよう", "おやすみ", "いってきます"].iter().position(|one| words.ends_with(one))?;
+        Some(
+            match self {
+                Self::Gentle => ["おかえり", "おはよう", "おやすみ。また明日ね", "いってらっしゃい"],
+                Self::Lively => ["おかえり！", "おはよう！", "おやすみ！また明日ね！", "いってらっしゃい！"],
+                Self::Shy => ["…おかえり", "…おはよ", "…おやすみ", "…いってらっしゃい"],
+                Self::Easygoing => ["おかえりい", "おはよお", "おやすみい。また明日ねえ", "いってらっしゃあい"],
+                Self::Blunt => ["おう、おかえり", "おう、おはよう", "おやすみ。またな", "気をつけてな"],
+                Self::Kansai => ["おかえり", "おはようさん", "おやすみ。また明日な", "いってらっしゃい"],
+            }[which],
+        )
+    }
+
     pub(crate) fn greets_owner(self) -> &'static [&'static str] {
         match self {
             Self::Gentle => &["やっほー", "ねえねえ", "あ、いた"],

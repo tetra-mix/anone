@@ -1,5 +1,15 @@
 The models that anone can install. None of them comes with the app: each is downloaded from the page below when the person asks for it.
 
+sarashina2.2 1B
+  Made by SB Intuitions. Converted to GGUF by mmnga.
+  https://huggingface.co/mmnga/sarashina2.2-1b-instruct-v0.1-gguf
+  MIT License, Copyright (c) 2025 SB Intuitions: https://huggingface.co/sbintuitions/sarashina2.2-1b-instruct-v0.1/blob/main/LICENSE
+
+sarashina2.2 3B
+  Made by SB Intuitions. Converted to GGUF by mmnga.
+  https://huggingface.co/mmnga/sarashina2.2-3b-instruct-v0.1-gguf
+  MIT License, Copyright (c) 2025 SB Intuitions: https://huggingface.co/sbintuitions/sarashina2.2-3b-instruct-v0.1/blob/main/LICENSE
+
 Gemma 3 270M
   Made by Google. Converted to GGUF by ggml-org.
   https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF

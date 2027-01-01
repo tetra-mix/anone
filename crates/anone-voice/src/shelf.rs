@@ -25,10 +25,34 @@ pub struct Offer {
     pub sha256: &'static str,
     /// Of one fixed version, which nobody can change.
     pub url: &'static str,
+    /// It is good enough to find what to say to its person, and not only the words for it. See [`crate::reply`].
+    pub replies: bool,
 }
 
 /// The first is the one to suggest.
 pub const OFFERS: &[Offer] = &[
+    Offer {
+        id: "sarashina2.2-1b-instruct-q4_k_m",
+        name: "sarashina2.2 1B",
+        made_by: "SB Intuitions",
+        terms: "MIT License",
+        terms_page: "https://huggingface.co/sbintuitions/sarashina2.2-1b-instruct-v0.1/blob/main/LICENSE",
+        bytes: 931_179_392,
+        sha256: "750b883784931cb65c8cf4ce105e78629a906e10ba6dc6eccc5c96999221d0c2",
+        url: "https://huggingface.co/mmnga/sarashina2.2-1b-instruct-v0.1-gguf/resolve/cd8b02dcc14f38a5101171f304ab269d514fafd4/sarashina2.2-1b-instruct-v0.1-Q4_K_M.gguf",
+        replies: true,
+    },
+    Offer {
+        id: "sarashina2.2-3b-instruct-q4_k_m",
+        name: "sarashina2.2 3B",
+        made_by: "SB Intuitions",
+        terms: "MIT License",
+        terms_page: "https://huggingface.co/sbintuitions/sarashina2.2-3b-instruct-v0.1/blob/main/LICENSE",
+        bytes: 2_066_390_112,
+        sha256: "d96f4d98eb528df26e8bc09ab81a1d165be4fce67616739e65980bed9038f0f2",
+        url: "https://huggingface.co/mmnga/sarashina2.2-3b-instruct-v0.1-gguf/resolve/31d771319b04032f33e0d9d860f3984ea4812154/sarashina2.2-3b-instruct-v0.1-Q4_K_M.gguf",
+        replies: true,
+    },
     Offer {
         id: "gemma-3-270m-it-q8_0",
         name: "Gemma 3 270M",
@@ -38,6 +62,7 @@ pub const OFFERS: &[Offer] = &[
         bytes: 291_545_600,
         sha256: "0ef57d2c838458a1952664260dcba38e5bdda37494f3af732f06e4add24068e3",
         url: "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF/resolve/e7647be17ae1108f2f605ed061ca0608b171afff/gemma-3-270m-it-Q8_0.gguf",
+        replies: false,
     },
     Offer {
         id: "lfm2.5-1.2b-jp-202606-q4_k_m",
@@ -48,6 +73,7 @@ pub const OFFERS: &[Offer] = &[
         bytes: 730_894_624,
         sha256: "23d4d4060cb06463563f6e8644bbbc7d1cb0bfe4cf21d5edf3ccc6f515fd44bb",
         url: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-GGUF/resolve/448ba3f7d408c2f5c32cec8038612f7c1ed9f054/LFM2.5-1.2B-JP-202606-Q4_K_M.gguf",
+        replies: false,
     },
     Offer {
         id: "sarashina2.2-0.5b-instruct-q4_k_m",
@@ -58,6 +84,7 @@ pub const OFFERS: &[Offer] = &[
         bytes: 528_204_672,
         sha256: "bb03044eff8f15f6517c568312ee4b6b84945e3bd177e81beb4e2d4baa83cdff",
         url: "https://huggingface.co/mmnga/sarashina2.2-0.5b-instruct-v0.1-gguf/resolve/5c71186a7a57b8c0325dec70ba2f295303effcd8/sarashina2.2-0.5b-instruct-v0.1-Q4_K_M.gguf",
+        replies: false,
     },
 ];
 
@@ -71,6 +98,7 @@ pub const PICTURES: Offer = Offer {
     bytes: 89_117_001,
     sha256: "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299",
     url: "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_quantized.onnx",
+    replies: false,
 };
 
 /// Not for words, but to tell what a text means, so that a mascot also remembers what is said in other words. How sure it has to be
@@ -84,6 +112,7 @@ pub const READER: Offer = Offer {
     bytes: 76_963_296,
     sha256: "3dc786fd87275ff9877408ee1d1958eac228e5251f01682a0e9a59663efef893",
     url: "https://huggingface.co/keisuke-miyako/ruri-v3-70m-gguf-q8_0/resolve/66a89b38ca2ff2baa4526b70c654d4dafd541c68/ruri-v3-70m-Q8_0.gguf",
+    replies: false,
 };
 
 #[derive(Debug, thiserror::Error)]
