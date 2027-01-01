@@ -158,7 +158,7 @@ fn whole(text: &str) -> String {
         return text;
     }
     let short: String = text.chars().take(MOST).collect();
-    let end = short.char_indices().filter(|(_, c)| "。！？…".contains(*c)).next_back();
+    let end = short.char_indices().rfind(|(_, c)| "。！？…".contains(*c));
     end.map_or(String::new(), |(at, c)| clean(&short[..at + c.len_utf8()]))
 }
 
