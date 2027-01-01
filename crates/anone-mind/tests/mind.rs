@@ -189,3 +189,15 @@ fn an_older_app_reads_a_newer_message() {
         "id":"00000000-0000-0000-0000-000000000002","message":{"type":"sings","song":"la"}}"#;
     assert_eq!(serde_json::from_str::<Envelope>(text).unwrap().message, Message::Unknown);
 }
+
+#[test]
+fn looks_only_where_it_may() {
+    let mut store = Store::in_memory().unwrap();
+    assert!(!store.looks().unwrap() && store.permits().unwrap().is_empty());
+    store.set_looks(true).unwrap();
+    for (app, on) in [("b", true), ("a", true), ("a", true), ("b", false)] {
+        store.set_permit(app, on).unwrap();
+    }
+    assert!(store.looks().unwrap());
+    assert_eq!(store.permits().unwrap(), ["a"]);
+}
