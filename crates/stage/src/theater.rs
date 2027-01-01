@@ -2,6 +2,7 @@
 //! How their bodies give way to it is as on the desktop. Everything belongs to the main thread.
 
 use crate::{
+    artist::SIDE,
     body::{Body, Face, Pose},
     cast::{expression, expressions},
 };
@@ -10,8 +11,7 @@ use anone_core::types::{CHARACTER, Look};
 use serde::Deserialize;
 use std::{collections::HashMap, path::Path, time::Duration};
 
-/// The square of a mascot on the desktop, which the numbers of [`Body`] are for, and how far down in it the feet are.
-const SIDE: f64 = 166.0;
+/// How far down the feet are in the square of a mascot on the desktop, which the numbers of [`Body`] are for.
 const DOWN: f64 = 135.0 / SIDE;
 /// How long a motion may wait for the one before it to end.
 const WAITS: Duration = Duration::from_secs(2);

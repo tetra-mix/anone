@@ -179,7 +179,6 @@ fn types_secret() -> bool {
     unsafe { IsSecureEventInputEnabled() != 0 }
 }
 
-/// The window in the tree that is this very one on the screen.
 fn application(process: u32) -> CFRetained<AXUIElement> {
     // SAFETY: a process that is gone only makes the questions fail.
     unsafe {
@@ -189,6 +188,7 @@ fn application(process: u32) -> CFRetained<AXUIElement> {
     }
 }
 
+/// The window in the tree that is this very one on the screen.
 fn element(window: &WindowRef) -> Result<CFRetained<AXUIElement>, Refusal> {
     if !is_trusted(false) {
         return Err(Refusal::Unreadable);

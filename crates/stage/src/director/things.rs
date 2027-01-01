@@ -111,7 +111,7 @@ impl Round {
 
     /// Who meets the ball for that time, from 0.
     fn whose(&self, hit: u32) -> Place {
-        if self.is_alone || hit.is_multiple_of(2) { self.first } else { other(self.first) }
+        if self.is_alone || hit.is_multiple_of(2) { self.first } else { self.first.other() }
     }
 
     /// Who leaps for the ball now. Each time is told once.
@@ -210,13 +210,13 @@ impl Director {
         self.rounds += 1;
         let hits = RALLIES[self.rounds % RALLIES.len()];
         let round = Round { thing, first, is_alone: false, from, hits, leapt: 0 };
-        let (over, second) = (from + round.lasts(), other(first));
+        let (over, second) = (from + round.lasts(), first.other());
         match thing {
             Thing::Ball => {
                 // One laughs, and the other one looks after it.
                 let last = round.whose(hits - 1);
                 self.beat(from + FLIES * hits + DROPS, last, "EyeSmile");
-                self.beat(from + FLIES * hits + DROPS + FOLLOWS, other(last), "SquishAndStretch");
+                self.beat(from + FLIES * hits + DROPS + FOLLOWS, last.other(), "SquishAndStretch");
             }
             Thing::Magnifier => {
                 self.beat(from, first, "ThinkingInspecting");
@@ -300,7 +300,9 @@ impl Director {
             // The glass stays with whoever has brought it.
             Some((first, Thing::Magnifier)) => (seat == first as usize).then_some(Thing::Magnifier),
             Some((_, thing)) => (seat == SHARED).then_some(thing),
-            None => BOTH.into_iter().find(|place| *place as usize == seat).and_then(|place| self.own_thing(place)),
+            None => {
+                Place::BOTH.into_iter().find(|place| *place as usize == seat).and_then(|place| self.own_thing(place))
+            }
         }
     }
 
@@ -309,7 +311,7 @@ impl Director {
         if let (Thing::Ball, Some(round)) = (thing, &self.round) {
             return round.ball(now).0;
         }
-        let Some(place) = BOTH.into_iter().find(|place| *place as usize == seat) else {
+        let Some(place) = Place::BOTH.into_iter().find(|place| *place as usize == seat) else {
             return if thing == Thing::Ball { LIES } else { BETWEEN };
         };
         if thing == Thing::Ball {
@@ -365,7 +367,7 @@ impl Director {
 
     /// Turns a page, types, or looks closer, now and then.
     fn fidget(&mut self, now: Instant) {
-        for place in BOTH {
+        for place in Place::BOTH {
             let own = self.own_thing(place).filter(|_| self.common().is_none() && self.regards(place).is_none());
             let thing = self.looks_through(place).map(|_| Thing::Magnifier).or(own);
             let still = self.still;
@@ -461,7 +463,7 @@ impl Director {
 
     /// Which way the computer in a seat is turned: to whoever uses it.
     fn turned(&self, seat: usize) -> f32 {
-        match BOTH.into_iter().find(|place| *place as usize == seat) {
+        match Place::BOTH.into_iter().find(|place| *place as usize == seat) {
             Some(place) => -TURNED * inward(place),
             None => self.common().map_or(0.0, |(first, _)| -TURNED_BETWEEN * inward(first)),
         }
@@ -519,7 +521,7 @@ mod tests {
             assert!(prop.roll.abs() <= 45.0);
             last = prop.at;
             turned.push(play.yaw(Own));
-            for place in BOTH {
+            for place in Place::BOTH {
                 let (yaw, pitch) = play.director.face(place);
                 assert!(yaw.abs() <= FARTHEST.0 && pitch.abs() <= FARTHEST.1);
             }
@@ -552,7 +554,7 @@ mod tests {
         let mut play = find(|m| Play::pair(m, None), |play| plays(play, Thing::Magnifier));
         let first = play.director.round.as_ref().unwrap().first;
         let plays = play.goes_on(2500);
-        assert!(plays.contains(&(other(first), "DoubleTake")), "{plays:?}");
+        assert!(plays.contains(&(first.other(), "DoubleTake")), "{plays:?}");
         assert_eq!(play.director.props(play.now())[0].seat, first as usize);
         assert_eq!(play.yaw(first), TALK * inward(first));
     }

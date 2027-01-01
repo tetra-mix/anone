@@ -118,7 +118,11 @@ fn remember_once<H: Home>(all: &All<H>, event: &Event) -> bool {
 
 fn has_happened<H: Home>(all: &All<H>, what: BodyDeed, with: &Partner, visit: Uuid) {
     let event = happened(what, with, visit);
-    if what == BodyDeed::MadeUp { drop(remember_once(all, &event)) } else { all.remember(&event, None) }
+    if what != BodyDeed::MadeUp {
+        all.remember(&event, None);
+    } else {
+        remember_once(all, &event);
+    }
 }
 
 fn arrival(meeting: &Meeting, with: &Partner) -> Event {

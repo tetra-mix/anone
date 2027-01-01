@@ -34,7 +34,7 @@ const UNSEEN: Duration = Duration::from_secs(1);
 const LOST: Duration = Duration::from_secs(10);
 
 /// The square a mascot is drawn in, in logical pixels of the window.
-const SIDE: f64 = 166.0;
+pub(crate) const SIDE: f64 = 166.0;
 const TOP: f64 = 96.0;
 fn left(place: Place) -> f64 {
     match place {
@@ -150,7 +150,7 @@ impl Artist {
         !self.has_given_up() && self.picture.as_ref().is_some_and(|picture| picture.has_glass)
     }
 
-    /// Whether nobody wants anything of the own mascot, and it is alone.
+    /// Whether nobody wants anything of the own mascot, nor of a guest.
     pub fn may_play(&self) -> bool {
         !self.has_given_up() && self.director.may_play()
     }

@@ -202,15 +202,6 @@ enum Talk {
     },
 }
 
-pub(crate) fn other(place: Place) -> Place {
-    match place {
-        Place::Own => Place::Guest,
-        Place::Guest => Place::Own,
-    }
-}
-
-const BOTH: [Place; 2] = [Place::Own, Place::Guest];
-
 impl Room {
     fn seat(&mut self, place: Place) -> &mut Option<(Uuid, Mind)> {
         match place {
@@ -233,7 +224,7 @@ impl Room {
 
     /// The one who has the place to itself.
     fn alone(&self) -> Option<Place> {
-        BOTH.into_iter().find(|place| self.mind(*place).is_some() && self.mind(other(*place)).is_none())
+        Place::BOTH.into_iter().find(|place| self.mind(*place).is_some() && self.mind(place.other()).is_none())
     }
 
     fn is_shared(&self) -> bool {
@@ -257,7 +248,7 @@ impl Room {
         self.shares = None;
         (self.quiet, self.silent) = (0, 0);
         self.unplayed = steps(HOUR);
-        for place in BOTH {
+        for place in Place::BOTH {
             let shared = self.is_shared();
             if let Some(mind) = self.mind_mut(place) {
                 let is_over = match mind.activity() {
@@ -400,7 +391,7 @@ impl Room {
 
     /// The person says something to everyone here. Each of them may answer or not.
     pub fn hear(&mut self, heard: Heard) {
-        let mut waiting: Vec<_> = BOTH.into_iter().filter(|place| self.mind(*place).is_some()).collect();
+        let mut waiting: Vec<_> = Place::BOTH.into_iter().filter(|place| self.mind(*place).is_some()).collect();
         let eager = |room: &Self, place: &Place| {
             let company = room.mind(*place).map_or(0.0, |mind| mind.drives.company);
             company + if heard.named == Some(*place) { 100.0 } else { 0.0 }
@@ -415,7 +406,7 @@ impl Room {
         if self.talk.is_none() {
             self.shares = None;
         }
-        for place in BOTH {
+        for place in Place::BOTH {
             if let Some(mind) = self.mind_mut(place).filter(|mind| mind.activity() == Activity::Wander) {
                 mind.begin(Activity::Watch);
             }
@@ -469,7 +460,7 @@ impl Room {
     fn end_moves(&mut self, around: Around, acts: &mut Vec<Act>) -> bool {
         let mut has_begun = false;
         if let Some((first, topic)) = self.plays.take() {
-            for place in BOTH {
+            for place in Place::BOTH {
                 if let Some(mind) = self.mind_mut(place) {
                     mind.has_played();
                 }
@@ -505,7 +496,7 @@ impl Room {
         match self.talk.take() {
             None => {}
             Some(Talk::Mascots { subject, said, speaker, reply }) => {
-                let listener = other(speaker);
+                let listener = speaker.other();
                 // It may have turned to the person since.
                 let quarrel = matches!(subject, Subject::Topic(Topic::Quarrel { .. }));
                 let reply = if quarrel { Reply::Speaks } else { reply };
@@ -518,14 +509,14 @@ impl Room {
                     let answered = said > 1 || reply != Reply::Nothing;
                     if quarrel {
                         self.cross = true;
-                        for place in BOTH {
+                        for place in Place::BOTH {
                             self.mind_mut(place).into_iter().for_each(|mind| mind.begin(Activity::Watch));
                         }
                         self.both_lived(Deed::Quarrel);
                     } else if said > 1 {
                         self.both_lived(Deed::Chat);
                     }
-                    for place in BOTH {
+                    for place in Place::BOTH {
                         if let Some(mind) = self.mind_mut(place).filter(|_| answered || place == speaker) {
                             mind.has_talked(answered);
                         }
@@ -559,7 +550,7 @@ impl Room {
     }
 
     fn both_lived(&mut self, deed: Deed) {
-        for place in BOTH {
+        for place in Place::BOTH {
             self.leaves_trace(place, deed);
         }
     }
@@ -593,7 +584,7 @@ impl Room {
     /// Begins to talk about what has happened, or what the other one has there, or nothing much.
     fn chat(&mut self, speaker: Place, topic: Option<Topic>, acts: &mut Vec<Act>) {
         let count = self.talks;
-        let subject = match (topic, self.mind(other(speaker)).map(Mind::activity)) {
+        let subject = match (topic, self.mind(speaker.other()).map(Mind::activity)) {
             (Some(topic), _) => Subject::Topic(topic),
             // Not each time, or they would talk of nothing else.
             (None, Some(Activity::With(thing))) if self.asks_about != Some(thing) => {
@@ -612,14 +603,14 @@ impl Room {
     fn say(&mut self, speaker: Place, subject: Subject, said: usize, acts: &mut Vec<Act>) {
         acts.push(Act::Says(speaker, subject, said));
         let eager = if matches!(subject, Subject::Topic(Topic::Played { .. })) { JUST_PLAYED } else { 0.0 };
-        let reply = match self.mind_mut(other(speaker)) {
+        let reply = match self.mind_mut(speaker.other()) {
             // Whoever has answered once stays with it to the end.
             Some(_) if said > 0 => Reply::Speaks,
             Some(mind) => mind.hears(eager),
             None => Reply::Nothing,
         };
         if reply == Reply::Nods {
-            acts.push(Act::Nods(other(speaker)));
+            acts.push(Act::Nods(speaker.other()));
         }
         self.talk = Some(Talk::Mascots { subject, said: said + 1, speaker, reply });
     }
@@ -639,7 +630,7 @@ impl Room {
         self.silent = if self.talk.is_some() { 0 } else { self.silent.saturating_add(1) };
         self.unplayed = self.unplayed.saturating_add(1);
         self.muttered = self.muttered.map(|steps| steps.saturating_add(1));
-        for place in BOTH {
+        for place in Place::BOTH {
             if let Some(mind) = self.mind_mut(place) {
                 mind.live(shared);
             }
@@ -651,13 +642,13 @@ impl Room {
             self.moods =
                 [&self.own, &self.guest].into_iter().flatten().map(|(id, mind)| (*id, mind.drives.into())).collect();
         }
-        for place in BOTH {
+        for place in Place::BOTH {
             // The one that the person talks to, and those who talk or play, have something to do already.
             if around.heeded == Some(place) || around.is_moving || self.is_engaged(place) {
                 continue;
             }
             let free = shared && !self.cross && self.talk.is_none() && !around.is_loud && around.heeded.is_none();
-            let awake = |room: &Self| room.mind(other(place)).is_some_and(|mind| mind.activity() != Activity::Rest);
+            let awake = |room: &Self| room.mind(place.other()).is_some_and(|mind| mind.activity() != Activity::Rest);
             let chances = Chances {
                 // A guest that nobody is home for stays by the cushion.
                 together: if shared { !self.cross } else { place == Place::Guest && !around.is_away },
@@ -713,7 +704,7 @@ impl Room {
             return false;
         };
         let (mascot, activity) = (*mascot, mind.activity());
-        let meets = errand.with.is_some() && self.seat(other(place)).as_ref().map(|(other, _)| *other) == errand.with;
+        let meets = errand.with.is_some() && self.seat(place.other()).as_ref().map(|(other, _)| *other) == errand.with;
         let begins = match errand.kind {
             _ if activity == Activity::Wander => return false,
             ErrandKind::Rest if chances.together && self.is_fresh(place) => return false,
@@ -783,8 +774,8 @@ impl Room {
         acts.push(Act::Invites(first, game));
         self.quiet = steps(QUIET);
         self.unplayed = 0;
-        if !self.mind_mut(other(first)).is_some_and(Mind::joins) {
-            acts.push(Act::Declines(other(first)));
+        if !self.mind_mut(first.other()).is_some_and(Mind::joins) {
+            acts.push(Act::Declines(first.other()));
             if let Some(mind) = self.mind_mut(first) {
                 mind.has_talked(false);
             }

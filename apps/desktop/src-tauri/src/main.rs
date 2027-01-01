@@ -290,8 +290,7 @@ pub fn quit(handle: &AppHandle) {
 fn main() {
     // The process of the model, which the app starts for itself. It has no window.
     #[cfg(feature = "llama")]
-    if let [_, flag, model] = &std::env::args_os().collect::<Vec<_>>()[..]
-    {
+    if let [_, flag, model] = &std::env::args_os().collect::<Vec<_>>()[..] {
         if flag == anone_voice::FLAG {
             anone_voice::serve(model.as_ref());
         }

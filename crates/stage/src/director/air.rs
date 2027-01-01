@@ -87,7 +87,7 @@ impl Director {
         self.goes_home = false;
         self.beats.clear();
         self.air = Air { flies: Some((flies, now)), ..Air::default() };
-        for place in BOTH {
+        for place in Place::BOTH {
             let Some(member) = self.seat(place) else { continue };
             if flies != Flies::Drops {
                 (member.petted, member.nods, member.sign) = (None, None, None);
@@ -103,7 +103,7 @@ impl Director {
     pub fn lands(&mut self, speed: f64, was_fall: bool, now: Instant) {
         self.air = Air::default();
         self.last_beat = Some(now);
-        for place in BOTH {
+        for place in Place::BOTH {
             let Some(member) = self.seat(place) else { continue };
             member.body.lands(speed);
             if was_fall {

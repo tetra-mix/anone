@@ -27,6 +27,18 @@ pub enum Place {
     Guest,
 }
 
+impl Place {
+    pub const BOTH: [Self; 2] = [Self::Own, Self::Guest];
+
+    /// That of the other mascot.
+    pub fn other(self) -> Self {
+        match self {
+            Self::Own => Self::Guest,
+            Self::Guest => Self::Own,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Actor {
