@@ -5,7 +5,7 @@ use anone_core::{
     Actor, Place, Says, Scene,
     types::{Deed, Errand},
 };
-use anone_stage::{Event, Frame, Heard, Heed, Look as LookAt, Options, Roams, Stage, Target, Wishes};
+use anone_stage::{Event, Frame, Heard, Heed, Look as LookAt, Options, Roams, Stage, Target, Wishes, Without};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -117,6 +117,11 @@ pub fn put_away(app: &AppHandle, away: bool) {
 /// Whether a magnifier says from now on that it looks at a window.
 pub fn set_lens_tells(app: &AppHandle, tells: bool) {
     app.state::<Shared>().wishes.lock().unwrap().lens_tells = tells;
+}
+
+/// What the own mascot has come by to play with.
+pub fn set_without(app: &AppHandle, without: Without) {
+    app.state::<Shared>().wishes.lock().unwrap().without = without;
 }
 
 /// The own mascot is to go to a window and to show that it is about to look at it. None ends that.

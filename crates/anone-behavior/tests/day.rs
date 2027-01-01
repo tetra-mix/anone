@@ -555,7 +555,7 @@ fn it_does_more_of_what_it_is_taken_with() {
         };
         (1..=MANY).map(count).sum()
     };
-    for what in [Pastime::Book, Pastime::Computer, Pastime::Magnifier, Pastime::Walk, Pastime::Watch] {
+    for what in [Pastime::Ball, Pastime::Book, Pastime::Computer, Pastime::Magnifier, Pastime::Walk, Pastime::Watch] {
         let (before, after) = (times(what, &[]), times(what, &[what]));
         println!("{what:?}: {before} and {after}");
         assert!(before > 0 && after * 10 > before * 13, "{what:?}: {before} and {after}");
@@ -563,17 +563,18 @@ fn it_does_more_of_what_it_is_taken_with() {
 }
 
 #[test]
-fn nobody_plays_with_a_lens_that_means_something() {
+fn nobody_plays_with_what_is_not_there() {
     for mut day in (1..=MANY).flat_map(|mascot| [Day::alone(mascot), Day::pair(mascot)]) {
-        day.around.lens_tells = true;
+        day.around.without = Without { book: true, magnifier: true };
         day.until(seconds(4 * 3600));
-        let lens = |act: &Act| {
+        let missing = |act: &Act| {
             matches!(
                 act,
-                Act::Begins(_, Activity::With(Thing::Magnifier)) | Act::Plays(_, Game::With(Thing::Magnifier))
+                Act::Begins(_, Activity::With(Thing::Book | Thing::Magnifier))
+                    | Act::Plays(_, Game::With(Thing::Book | Thing::Magnifier))
             )
         };
-        assert_eq!(day.count(lens), 0);
+        assert_eq!(day.count(missing), 0);
     }
 }
 

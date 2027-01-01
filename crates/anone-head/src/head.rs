@@ -4,7 +4,7 @@ use crate::{
 };
 use anone_core::{
     Engine, Error as Refused, Meeting, Says,
-    types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, State, Turn, TurnStatus},
+    types::{Deed, Errand, ErrandDone, ErrandEnd, ErrandKind, Mood, Pastime, State, Turn, TurnStatus},
 };
 use anone_mind::{
     Draft, End, Error, Event, EventId, Feeling, Goal, GoalKind, Kind, Meaning, Peer, Refusal, Released, Situation,
@@ -397,7 +397,12 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                         if is_own { all.answers(mascot, text).await } else { all.asks_guest(mascot, text).await }
                     });
                 }
-                Some(Input::Deed(mascot, deed)) => visits.lived(&all, mascot, deed).await,
+                Some(Input::Deed(mascot, deed)) => {
+                    if all.state().is_some_and(|state| state.me.mascot_id == mascot) {
+                        lives(&all, deed);
+                    }
+                    visits.lived(&all, mascot, deed).await;
+                }
                 Some(Input::Feels(mood)) => wants.mood = Some(mood),
                 Some(Input::Busy(busy)) => wants.is_busy = busy,
                 Some(Input::Observed(looked)) => {
@@ -478,6 +483,18 @@ fn greet_friends<H: Home>(all: &All<H>, state: &State, now: i64) {
     }
 }
 
+/// It earns something with what it does, and when it is at its computer it is in the shop. See things.rs of anone-mind. What its person
+/// does with it earns nothing.
+fn lives<H: Home>(all: &All<H>, deed: Deed) {
+    let now = unix_now();
+    match deed {
+        Deed::Fun(Pastime::Computer) => drop(all.home.memory(|store| store.browses(now))),
+        Deed::Fun(Pastime::Watch) => {}
+        Deed::Fun(_) | Deed::Chat => drop(all.home.memory(|store| store.earns(1, now))),
+        _ => {}
+    }
+}
+
 fn end<H: Home>(all: &All<H>, wants: &mut Wants, doing: Doing, how: End) {
     let now = unix_now();
     all.home.memory(|store| store.end_goal(doing.goal, how, now));
@@ -508,7 +525,7 @@ async fn think<H: Home>(all: &All<H>, wants: &mut Wants) {
     if wants.doing.is_some() || is_out {
         return;
     }
-    if all.home.memory(|store| store.takes_to(now)) == Some(true) {
+    if all.home.memory(|store| store.unpacks(now)).flatten().is_some() {
         all.home.changed();
     }
     let Some(memories) = all.home.memory(|store| store.entries()) else { return };
