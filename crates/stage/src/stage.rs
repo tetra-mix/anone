@@ -228,8 +228,7 @@ impl Stage {
         })
     }
 
-    /// The window, to put something beside it or to open a menu. A menu runs a loop of its own, so do not hold on to the
-    /// stage meanwhile.
+    /// The window, to see where it is.
     pub fn window(&self) -> Window {
         self.window.clone()
     }
