@@ -51,11 +51,13 @@ async function leaks(store, secrets) {
   return found
 }
 
-async function run({ test, vars, secrets = [] }, port) {
+async function run({ test, vars, secrets = [] }, port, inspectorPort) {
   const store = await mkdtemp(join(tmpdir(), 'anone-e2e-'))
   const url = `http://127.0.0.1:${port}`
   const given = [`SIGNUP_CODE:${code}`, ...vars].flatMap((value) => ['--var', value])
-  const args = ['dev', '--ip', '127.0.0.1', '--port', String(port), '--persist-to', store, ...given]
+  // Left to itself, wrangler looks for a free port for the inspector, and two that start together can find the same one.
+  const at = ['--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspectorPort)]
+  const args = ['dev', ...at, '--persist-to', store, ...given]
   const server = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...args], {
     cwd: join(root, 'apps/server'),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -88,6 +90,6 @@ async function run({ test, vars, secrets = [] }, port) {
   }
 }
 
-const ports = await freePorts(runs.length)
-const results = await Promise.all(runs.map((one, i) => run(one, ports[i])))
+const ports = await freePorts(2 * runs.length)
+const results = await Promise.all(runs.map((one, i) => run(one, ports[2 * i], ports[2 * i + 1])))
 process.exit(results.every(Boolean) ? 0 : 1)
