@@ -2,7 +2,7 @@
 //! lets the screenshot command of the system make a picture of the screen.
 
 use anone_core::{Actor, Cushion, Place, Scene};
-use anone_stage::{Event, Frame, Options, Stage, Target, Wishes};
+use anone_stage::{Event, Frame, Options, Size, Stage, Target, Wishes};
 use enigo::{
     Button, Coordinate,
     Direction::{Press, Release},
@@ -148,7 +148,9 @@ fn main() {
     let catalog = ambit::DEV_CATALOG.into();
     #[cfg(not(feature = "ambit"))]
     let catalog = Default::default();
-    let mut stage = Stage::new(Options { catalog, position: None }, move |event| tell.send(event).unwrap()).unwrap();
+    let size = std::env::args().nth(2).map_or(Size::default(), |size| Size::from(size.parse::<f64>().unwrap()));
+    let mut stage =
+        Stage::new(Options { catalog, position: None, size }, move |event| tell.send(event).unwrap()).unwrap();
     let scene = Rc::new(RefCell::new(scene()));
     let start = stage.window().frame();
     println!("the window is at {start:?} on {:?}", stage.window().areas());
@@ -170,7 +172,8 @@ fn main() {
             _ => return,
         }
         if Instant::now() >= tick {
-            tick = Instant::now() + stage.tick(&scene.borrow(), Wishes::default()).unwrap_or(Duration::from_secs(1));
+            tick = Instant::now()
+                + stage.tick(&scene.borrow(), Wishes { size, ..Wishes::default() }).unwrap_or(Duration::from_secs(1));
         }
         stage.moved();
         clicks.extend(told.try_iter().filter(|event| *event != Event::Changed));

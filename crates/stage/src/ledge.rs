@@ -40,6 +40,8 @@ pub struct Desk<'a> {
     pub areas: &'a [Frame],
     /// How much of a [`Frame`] a logical pixel is.
     pub units: f64,
+    /// How large the mascots are. They can leap as high whatever that is, as windows are no lower for small ones.
+    pub size: f64,
     /// Where each mascot stands, from the left of its window in logical pixels.
     pub feet: &'a [f64],
 }
@@ -111,7 +113,7 @@ impl Desk<'_> {
             .ledges
             .iter()
             .filter(|ledge| which(ledge))
-            .filter(|ledge| ((y - self.y_on(ledge)) / units).max(0.0) <= LEAPS.1)
+            .filter(|ledge| ((y - self.y_on(ledge)) / units).max(0.0) <= LEAPS.1 / self.size)
             .filter(|ledge| (y - self.y_on(ledge)) / units >= WORTH_IT)
             .filter_map(|ledge| {
                 // Not at the very end of it.
@@ -134,7 +136,7 @@ impl Desk<'_> {
             let (left, right) = self.span(ledge);
             let (left, right) = (left + SAFE * units, right - SAFE * units);
             let to = (left <= right).then(|| x.clamp(left, right))?;
-            let is_near = (-LEAPS.1..=LEAPS.1).contains(&up) && (to - x).abs() / units <= LEAPS.0;
+            let is_near = (up.abs() <= LEAPS.1 / self.size) && (to - x).abs() / units <= LEAPS.0;
             (is_near && self.holds(ledge, to)).then_some((*ledge, to))
         });
         ways.min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
@@ -222,7 +224,7 @@ mod tests {
     }
 
     fn desk<'a>(ledges: &'a [Ledge], units: f64) -> Desk<'a> {
-        Desk { ledges, areas: std::slice::from_ref(&SCREEN), units, feet: &[247.0] }
+        Desk { ledges, areas: std::slice::from_ref(&SCREEN), units, size: 1.0, feet: &[247.0] }
     }
 
     #[test]
@@ -260,6 +262,18 @@ mod tests {
         assert!(desk.holds(&to, x));
         assert_eq!(desk.invites((1300.0, floor)), None, "too far, and too high");
         assert_eq!(desk.span(&to), (300.0 + SAFE - 247.0, 700.0 - SAFE - 247.0));
+    }
+
+    #[test]
+    fn a_small_one_leaps_as_high_as_a_large_one() {
+        let ledges = [ledge(1, 300.0, 200.0, 1000.0, 300.0)];
+        for size in [0.6, 1.0, 1.6] {
+            let desk = Desk { size, ..desk(&ledges, size) };
+            let floor = 900.0 - SIZE.1 * size;
+            let (to, x) = desk.invites((800.0 - 247.0 * size, floor)).unwrap();
+            assert!(desk.holds(&to, x));
+            assert_eq!(desk.y_on(&to) + FEET * size, 200.0);
+        }
     }
 
     #[test]

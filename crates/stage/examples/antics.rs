@@ -2,7 +2,7 @@
 //! `antics [--two] [name]...`, or `antics --look <window>` to have it look at a window. Without names they do all that fits. What there is to climb on, and where the pointer is, is up to whoever looks.
 
 use anone_core::{Actor, Place, Scene};
-use anone_stage::{Frame, Look, Options, Stage, Wishes};
+use anone_stage::{Frame, Look, Options, Size, Stage, Wishes};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -51,7 +51,7 @@ fn main() {
     let catalog = ambit::DEV_CATALOG.into();
     #[cfg(not(feature = "ambit"))]
     let catalog = Default::default();
-    let mut stage = Stage::new(Options { catalog, position: None }, |_| {}).unwrap();
+    let mut stage = Stage::new(Options { catalog, position: None, size: Size::default() }, |_| {}).unwrap();
     let mut names: VecDeque<String> = std::env::args().skip(1).collect();
     let has_guest = names.front().is_some_and(|name| name == "--two");
     if has_guest {

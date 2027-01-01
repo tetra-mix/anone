@@ -1,6 +1,7 @@
 use anone_core::{Actor, Engine, Error, types::*};
 use anone_head::Chattiness;
 use anone_mind::{EventId, Store};
+use anone_stage::Size;
 use anone_voice::Manner;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke};
@@ -64,6 +65,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         cross_out,
         correct,
         forget,
+        mascot_size,
+        set_mascot_size,
         fit_bubble,
         gift,
         answer_gift,
@@ -277,6 +280,17 @@ async fn correct(handle: AppHandle, id: i64, fact: String) -> Answer {
 #[tauri::command]
 async fn forget(handle: AppHandle, id: i64) -> Answer {
     write(&handle, |store| store.forget(EventId(id)))
+}
+
+/// How large the mascots are on the desktop, where 1 is as they were at first.
+#[tauri::command]
+fn mascot_size(handle: AppHandle) -> Size {
+    stage::size(&handle)
+}
+
+#[tauri::command]
+fn set_mascot_size(handle: AppHandle, size: Size) {
+    stage::set_size(&handle, size);
 }
 
 #[tauri::command]

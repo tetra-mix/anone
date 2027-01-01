@@ -1,4 +1,7 @@
-use crate::overlay::{Bubble, Painter};
+use crate::{
+    overlay::{Bubble, Painter},
+    size::Size,
+};
 use anone_core::{Place, Says, Scene};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -20,6 +23,8 @@ pub struct Speech {
     turn: Option<Uuid>,
     text: String,
     bubbles: Vec<Bubble>,
+    /// What they were made for.
+    size: Size,
     /// The bubble that is shown, and since when.
     at: usize,
     since: Option<Instant>,
@@ -38,9 +43,10 @@ impl Speech {
         if self.read {
             return None;
         }
-        if self.bubbles.is_empty() || self.text != *text {
+        if self.bubbles.is_empty() || self.text != *text || self.size != painter.size {
             let before = self.bubbles.iter().take(self.at).map(letters).sum();
             self.text.clone_from(text);
+            self.size = painter.size;
             self.bubbles = painter.bubbles(text);
             // It goes on with the letter that was the first one.
             let ends = self.bubbles.iter().scan(0, |end, bubble| {

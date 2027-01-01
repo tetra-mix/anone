@@ -158,6 +158,9 @@ function Gallery() {
           <Window title="友達" height={650} width={900}>
             <House snapshot={snapshot} state={{ ...state, visits: [] }} start="friends" />
           </Window>
+          <Window title="設定" height={650} width={900}>
+            <House snapshot={snapshot} state={{ ...state, visits: [] }} start="settings" />
+          </Window>
           <Window title="まだ友達がいない" height={650} width={900}>
             <House snapshot={{ ...snapshot, alone: true }} state={{ ...state, visits: [], friends: [] }} start="friends" />
           </Window>
