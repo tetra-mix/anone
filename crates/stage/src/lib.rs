@@ -51,6 +51,8 @@ pub use stage::{Heed, Look, Moment, Options, Stage, Wishes};
 pub use theater::{Act, Picture, Theater};
 pub use trip::Roams;
 pub use window::Window;
+#[cfg(target_os = "linux")]
+pub use window::desktop;
 
 /// What the mascots take up in logical pixels. The upper part is for what they say.
 const SIZE: (f64, f64) = (330.0, 280.0);

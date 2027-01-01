@@ -19,17 +19,20 @@ export function useOnce(mascotId: string | undefined) {
 interface LaterProps {
   state: State
   offers: Offer[] | null
+  /** See ExtensionView.tsx. */
+  lacksExtension: boolean
   close: () => void
   settings: () => void
   friends: () => void
 }
 
 /** What was passed over on the first day, each with the place where it can still be done. */
-export function Later({ state, offers, close, settings, friends }: LaterProps) {
+export function Later({ state, offers, lacksExtension, close, settings, friends }: LaterProps) {
   const [watching, setWatching] = useState<Watching | null>(null)
   useEffect(() => void host.watching().then(setWatching, () => {}), [])
   const words = offers?.filter((offer) => offer.job === 'words') ?? []
   const left = [
+    lacksExtension ? { title: 'GNOMEの拡張機能', hint: 'ほかの窓に乗れるようになります', does: '入れる', go: settings } : null,
     words.length > 0 && !words.some((offer) => offer.inUse || offer.getting !== null || offer.waits)
       ? { title: '言語モデル', hint: '会話に合わせて返事ができるようになります', does: 'インストール', go: settings }
       : null,

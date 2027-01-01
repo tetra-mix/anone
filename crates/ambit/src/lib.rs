@@ -131,6 +131,20 @@ impl Surface {
         check(unsafe { ffi::anr_surface_window(window, width, height, &mut raw) })?;
         Ok(Self { raw, size: (width, height) })
     }
+
+    /// # Safety
+    /// `surface` must be a wl_surface of the wl_display `display`, and both must live longer than this.
+    #[cfg(target_os = "linux")]
+    pub unsafe fn wayland(
+        display: *mut std::ffi::c_void,
+        surface: *mut std::ffi::c_void,
+        width: i32,
+        height: i32,
+    ) -> Result<Self> {
+        let mut raw = ptr::null_mut();
+        check(unsafe { ffi::anr_surface_wayland(display, surface, width, height, &mut raw) })?;
+        Ok(Self { raw, size: (width, height) })
+    }
 }
 
 impl Drop for Surface {

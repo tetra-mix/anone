@@ -37,6 +37,10 @@
         "applicationFolderPosition": { "x": 480, "y": 190 }
       }
     },
+    "linux": {
+      "deb": { "recommends": ["libgtk-layer-shell0"] },
+      "rpm": { "recommends": ["gtk-layer-shell"] }
+    },
     "windows": {
       "wix": { "language": "ja-JP" },
       "nsis": { "languages": ["Japanese"], "installerIcon": "icons/icon.ico" }

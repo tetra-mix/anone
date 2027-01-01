@@ -93,6 +93,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         join,
         sign_out,
         leave_server,
+        extension,
+        install_extension,
         open_privacy,
         update_state,
         look_for_update,
@@ -485,6 +487,36 @@ async fn sign_out(handle: AppHandle, app: State<'_, App>) -> Answer {
 #[tauri::command]
 async fn leave_server(handle: AppHandle) -> Answer {
     newborn::leave_server(&handle).await.map_err(code)
+}
+
+/// What GNOME needs, so that the mascots can go everywhere there. None on all other desktops, and where it is at work.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Extension {
+    Missing,
+    /// GNOME looks for new ones only when the person signs in.
+    Waits,
+}
+
+#[tauri::command]
+fn extension() -> Option<Extension> {
+    #[cfg(target_os = "linux")]
+    {
+        use anone_stage::desktop::{is_installed, wants_extension};
+        wants_extension().then(|| if is_installed() { Extension::Waits } else { Extension::Missing })
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+#[tauri::command]
+fn install_extension() -> Answer<Option<Extension>> {
+    #[cfg(target_os = "linux")]
+    anone_stage::desktop::install().map_err(|error| {
+        eprintln!("the extension could not be put into GNOME: {error}");
+        "INTERNAL".to_string()
+    })?;
+    Ok(extension())
 }
 
 #[tauri::command]
