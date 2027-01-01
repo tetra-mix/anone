@@ -186,37 +186,6 @@ body {
   box-shadow: inset -1px -1px var(--rule);
   @apply font-diary;
 }
-/* One has to be able to draw on it, so its words cannot be selected. */
-.paper {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.has-pen .paper,
-.has-pen .sentence {
-  cursor: none;
-}
-/* The mark of the pen runs along the lines, as it is drawn. */
-.sentence {
-  --mark: --alpha(var(--color-guest) / 62%);
-  border-radius: 3px;
-  padding-block: 4px;
-  background-image: linear-gradient(transparent 16%, var(--mark) 16% 86%, transparent 86%);
-  background-repeat: no-repeat;
-  background-size: 0% 100%;
-  transition:
-    background-size 260ms ease-out,
-    background-color 150ms;
-  cursor: pointer;
-}
-.sentence-marked {
-  background-size: 100% 100%;
-}
-@media (prefers-reduced-motion: reduce) {
-  .sentence {
-    transition: none;
-  }
-}
 /* It lies between the pages, so only its end is seen. */
 .bookmark {
   position: absolute;

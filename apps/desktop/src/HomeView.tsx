@@ -509,7 +509,7 @@ export function Tells({ name, done }: { name: string; done: () => void }) {
     <Card>
       <p className="text-lg font-bold">日記のことを、友達に話します</p>
       <p className="text-sm text-sub">
-        {name}は、日記に書いたことを、10分たってから、友達とその子に話します。話してほしくないことは、日記でマーカーを引いてください。
+        {name}は、日記に書いたことを、10分たってから、友達とその子に話します。話してほしくないことは、日記の文を押して「話さない」を選んでください。
       </p>
       <Button primary disabled={busy} onClick={async () => (await run(host.hasExplainedSharing)) && done()}>
         わかった
