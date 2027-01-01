@@ -34,6 +34,9 @@ export const Text = ({ size, children }: { size: number; children: React.ReactNo
   </p>
 )
 
+/** It keeps its place while there is nothing to say, so that what is below does not jump. */
+export const Note = ({ children }: { children: React.ReactNode }) => <p className="mt-1 min-h-5 text-sm text-sub">{children}</p>
+
 export const Tag = ({ children }: { children: React.ReactNode }) => (
   <span className="rounded-xl bg-paper px-3 py-0.5 text-sm font-semibold ring ring-line">
     <Name>{children}</Name>

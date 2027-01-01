@@ -5,7 +5,7 @@ import { type Offer, type Snapshot, type Wardrobe, FAILED, host, mb, useAction, 
 import { Problem, Tabs } from '../ui.tsx'
 import { Director, type Scene } from './director.ts'
 import { FIRST, partsOf, surprise } from './looks.ts'
-import { Big, Foot, Heading, Middle, Soft, Strong, Tag, Text, Up } from './pieces.tsx'
+import { Big, Foot, Heading, Middle, Note, Soft, Strong, Tag, Text, Up } from './pieces.tsx'
 import { CAPTIONS } from './play.ts'
 import { Theater } from './Theater.tsx'
 import './setup.css'
@@ -115,6 +115,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
             <div key={part} className="absolute top-31 left-106 w-108">
               <Up>
                 <Heading size={36}>{parts[part].ask}</Heading>
+                {parts[part].note && <Note>{parts[part].note(look)}</Note>}
               </Up>
               <div className="setup-tiles mt-5 grid grid-cols-4 gap-2.5">
                 {parts[part].choices.map((choice) => (

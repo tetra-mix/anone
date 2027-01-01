@@ -9,7 +9,6 @@ const POPO: Uuid = Uuid::from_u128(1);
 
 fn atom(fact: &str, who: Who, feeling: Feeling, listener: Listener) -> Atom {
     let mut store = Store::in_memory().unwrap();
-    store.set_shares(true).unwrap();
     let event = Event {
         at: 0,
         kind: Kind::Seen,

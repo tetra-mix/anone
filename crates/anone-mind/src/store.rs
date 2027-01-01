@@ -54,6 +54,17 @@ const SHAPES: &[&str] = &["
     "create table permits (app text primary key) without rowid;",
     // What each fact means, as far as the model on this PC has read it.
     "create table meanings (event integer primary key references events(id) on delete cascade, model text not null, place blob not null);",
+    // What it has come to wear since the first day, see things.rs. `news`: 2 until its person has been told, 1 until they have
+    // looked at it in the wardrobe, and then 0. It keeps that, also when it does not remember how it came by it.
+    "create table things (
+        id text primary key, at integer not null, event integer references events(id) on delete set null, news integer not null
+    ) without rowid;",
+    // Friends used to be told only once the person had switched that on. For whoever had not, all that is there is crossed out.
+    "update diary set share = 'blocked', left_ms = 0 where share <> 'private'
+        and not exists (select 1 from settings where name = 'shares' and value = 1)
+        and event not in (select id from events where source = 'heard');
+    update settings set name = 'explained' where name = 'shares' and value = 1;
+    delete from settings where name = 'shares';",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -398,12 +409,15 @@ impl Store {
         Ok(())
     }
 
-    /// Lets go of what is long past.
+    /// Lets go of what is long past, but not of how it came by what it wears.
     pub fn tidy(&mut self, now: i64) -> Result<(), Error> {
         let tx = self.sql.transaction()?;
         let old: Vec<i64> = tx
             .prepare(
-                "select id from events where at < ? or id not in (select id from events order by at desc limit ?)",
+                "with recursive kept(id) as (
+                    select event from things where event is not null union select origin from event_from join kept on event = kept.id
+                ) select id from events where (at < ? or id not in (select id from events order by at desc limit ?))
+                    and id not in (select id from kept)",
             )?
             .query_map(params![now - KEEP_MS, MOST_EVENTS], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -457,4 +471,42 @@ fn forget(tx: &Transaction, id: EventId) -> Result<(), Error> {
     tx.execute("delete from receipts where event = ?", [id.0])?;
     tx.execute("delete from events where id = ?", [id.0])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{event::Source, policy::Share};
+
+    #[test]
+    fn whoever_wanted_nothing_told_finds_it_all_marked() {
+        for (was, [own, heard, private], is_explained) in [
+            (Some(0), ["blocked", "held", "private"], false),
+            (None, ["blocked", "held", "private"], false),
+            (Some(1), ["held", "held", "private"], true),
+        ] {
+            let sql = Connection::open_in_memory().unwrap();
+            for shape in &SHAPES[..3] {
+                sql.execute_batch(shape).unwrap();
+            }
+            sql.pragma_update(None, "user_version", 3).unwrap();
+            for (id, source, share) in [(1, "did", "held"), (2, "heard", "held"), (3, "did", "private")] {
+                let event = "insert into events values (?, 1, 'played', ?, 'myself', 'x', '', 'glad', null, null)";
+                sql.execute(event, params![id, source]).unwrap();
+                sql.execute("insert into diary values (?, 'x', ?, 5, 1)", params![id, share]).unwrap();
+            }
+            if let Some(was) = was {
+                sql.execute("insert into settings values ('shares', ?)", [was]).unwrap();
+            }
+            let mut store = Store::with(sql).unwrap();
+            for (id, share) in [(1, own), (2, heard), (3, private)] {
+                assert_eq!(store.entry(EventId(id)).unwrap().unwrap().share.store().0, share, "{was:?} {id}");
+            }
+            assert_eq!(store.is_explained().unwrap(), is_explained);
+            // What comes from now on is told, and there is nothing else to switch on.
+            let next = Event { source: Source::Did, ..store.entries().unwrap().remove(0).event };
+            let id = store.remember(&next, "", None).unwrap();
+            assert!(matches!(store.entry(id).unwrap().unwrap().share, Share::Held { .. }));
+        }
+    }
 }

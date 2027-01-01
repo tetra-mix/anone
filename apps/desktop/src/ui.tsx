@@ -70,7 +70,12 @@ export const Toggle = ({ on, ...props }: Omit<ComponentProps<'button'>, 'childre
   </button>
 )
 
-export const Tabs = <T extends string>({ name, all, now, choose }: { name: string; all: { id: T; name: string }[]; now: T; choose: (id: T) => void }) => (
+/** There is something new behind it. */
+export const Dot = () => (
+  <span role="img" aria-label="新しいものがあります" className="ml-1.5 inline-block size-2 rounded-full bg-cross align-middle" />
+)
+
+export const Tabs = <T extends string>({ name, all, now, choose }: { name: string; all: { id: T; name: string; isNew?: boolean }[]; now: T; choose: (id: T) => void }) => (
   <div role="tablist" aria-label={name} className="flex flex-wrap justify-center gap-1">
     {all.map((tab) => (
       <button
@@ -82,6 +87,7 @@ export const Tabs = <T extends string>({ name, all, now, choose }: { name: strin
         onClick={() => choose(tab.id)}
       >
         {tab.name}
+        {tab.isNew && <Dot />}
       </button>
     ))}
   </div>
@@ -99,6 +105,7 @@ export const Guests = () => (
   <ul className="list-disc space-y-1.5 pl-5 text-sm text-sub">
     <li>友達の子は、突然遊びに来ます</li>
     <li>ここで見聞きしたことを、家で話す子もいます</li>
+    <li>あなたの子も、日記のことを友達とその子に話します。話してほしくないことは、日記で「友達に話さない」を選べます</li>
     <li>PCどうしを直接つなぐので、友達にIPアドレスが伝わることがあります</li>
   </ul>
 )

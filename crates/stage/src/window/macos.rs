@@ -407,6 +407,17 @@ mod picture {
             Duration::try_from_secs_f64(seconds).ok()
         }
 
+        /// Whether the front window of another app fills the screen that this one is on, as a film or slides do. Where the
+        /// system gives such a window a space of its own, this one is not there, and not seen either.
+        pub fn is_filled(&self) -> bool {
+            let Some(screen) = self.0.panel.screen().map(|screen| from_top(screen.frame())) else { return false };
+            let middle = (screen.x + screen.width / 2.0, screen.y + screen.height / 2.0);
+            self.others()
+                .iter()
+                .find(|ledge| ledge.frame.has(middle))
+                .is_some_and(|ledge| ledge.frame.contains(&screen))
+        }
+
         pub fn reduced_motion(&self) -> bool {
             NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
         }

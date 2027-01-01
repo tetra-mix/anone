@@ -141,7 +141,7 @@ fn every(chattiness: Chattiness, gladly: u8) -> i64 {
         Chattiness::Quiet => 45.0,
     };
     let gladly = f32::from(gladly.min(100)) / 100.0;
-    let much = if gladly > 0.5 { 1.0 - 0.5 * (gladly - 0.5) } else { 1.0 + 0.8 * (0.5 - gladly) };
+    let much = if gladly > 0.5 { 1.0 - 0.3 * (gladly - 0.5) } else { 1.0 + 0.5 * (0.5 - gladly) };
     (minutes * much * MINUTE_MS as f32) as i64
 }
 
@@ -555,4 +555,173 @@ pub fn asks_for_quiet(words: &str) -> Option<Asked> {
         ["煩い", "煩いよ", "煩いな", "煩いなあ", "ちょっと煩い", "ちょっと煩いよ", "黙って"].contains(&plain.as_str());
     (ends(&be_quiet) || is_loud)
         .then(|| if plain.contains("今日") || plain.contains("きょう") { Asked::QuietToday } else { Asked::Quiet })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{tastes_of, told_by_owner};
+    use anone_voice::{Manner, Scene, open};
+
+    const START: i64 = 20_000 * DAY_MS + 9 * HOUR_MS;
+    const ME: Uuid = Uuid::from_u128(7);
+    const FREE: Person = Person {
+        idle: Some(Duration::from_secs(20)),
+        is_busy: false,
+        is_quiet: false,
+        sees: true,
+        is_writing: false,
+        sleeps: false,
+    };
+
+    struct Day {
+        chat: Chat,
+        store: Store,
+        now: i64,
+        chattiness: Chattiness,
+    }
+
+    impl Day {
+        fn new(chattiness: Chattiness) -> Self {
+            let mut store = Store::in_memory().unwrap();
+            for event in tastes_of(ME, START) {
+                store.remember_open(&event, &event.fact).unwrap();
+            }
+            Self { chat: Chat::default(), store, now: START, chattiness }
+        }
+
+        /// All that it says in that time, by which name and when.
+        fn goes_by(&mut self, minutes: i64, person: Person) -> Vec<(i64, Line)> {
+            let mut said = Vec::new();
+            for _ in 0..minutes * 12 {
+                self.now += 5000;
+                let hour = (self.now % DAY_MS / HOUR_MS) as u8;
+                let line = self.chat.next(&mut self.store, ME, person, self.chattiness, (self.now, hour)).unwrap();
+                said.extend(line.map(|line| (self.now, line)));
+            }
+            said
+        }
+
+        fn sleeps(&mut self, hours: i64) {
+            self.now += hours * HOUR_MS;
+        }
+    }
+
+    #[test]
+    fn it_keeps_still_while_they_have_no_moment() {
+        let all = [
+            Person { is_quiet: true, ..FREE },
+            Person { is_busy: true, ..FREE },
+            Person { sees: false, ..FREE },
+            Person { is_writing: true, ..FREE },
+            Person { sleeps: true, ..FREE },
+            Person { idle: Some(Duration::from_secs(1)), ..FREE },
+            Person { idle: Some(Duration::from_secs(400)), ..FREE },
+        ];
+        for person in all {
+            let mut day = Day::new(Chattiness::Chatty);
+            assert!(day.goes_by(5 * 60, person).is_empty(), "{person:?}");
+            assert!(!day.goes_by(60, FREE).is_empty());
+        }
+    }
+
+    #[test]
+    fn who_talks_more_talks_more_and_nobody_talks_all_the_time() {
+        let said = [Chattiness::Chatty, Chattiness::Usual, Chattiness::Quiet].map(|chattiness| {
+            let said = Day::new(chattiness).goes_by(10 * 60, FREE);
+            assert!(said.windows(2).all(|pair| pair[1].0 - pair[0].0 >= LEAST_MS));
+            said.len()
+        });
+        assert!(said[0] > said[1] && said[1] > said[2] && said[2] >= 8, "{said:?}");
+        for (more, less) in [(Chattiness::Chatty, Chattiness::Usual), (Chattiness::Usual, Chattiness::Quiet)] {
+            assert!(every(more, 0) < every(less, 100), "what it is like stays what it is");
+        }
+    }
+
+    #[test]
+    fn it_says_hello_once_a_day_and_welcomes_them_back() {
+        let hello = |said: &[(i64, Line)]| match said.first().map(|(_, line)| &line.open) {
+            Some(Open::Hello(hello)) => Some(*hello),
+            _ => None,
+        };
+        let mut day = Day::new(Chattiness::Usual);
+        assert_eq!(hello(&day.goes_by(60, FREE)), None, "it has just moved in");
+        day.sleeps(1);
+        assert_eq!(hello(&day.goes_by(60, FREE)), Some(Hello::Back));
+        day.sleeps(21);
+        // They begin to work right away.
+        assert!(day.goes_by(30, Person { is_busy: true, ..FREE }).is_empty());
+        assert_eq!(hello(&day.goes_by(60, FREE)), Some(Hello::Morning));
+        day.sleeps(1);
+        assert_eq!(hello(&day.goes_by(60, FREE)), Some(Hello::Back));
+        // The same after the app has started again.
+        day.chat = Chat::default();
+        assert_eq!(hello(&day.goes_by(60, FREE)), None);
+    }
+
+    #[test]
+    fn it_does_not_say_the_same_again_soon() {
+        let scene = Scene { to: "レン", is_owner: true, manner: Manner::default(), last: &[], seed: 0 };
+        let mut day = Day::new(Chattiness::Chatty);
+        let mut seen = HashSet::new();
+        for _ in 0..3 {
+            for (_, line) in day.goes_by(8 * 60, FREE) {
+                if !matches!(line.sort, Sort::Hello | Sort::Notice | Sort::Question) {
+                    let text = open(&line.open, &scene);
+                    assert!(seen.insert(text.clone()), "{text}");
+                }
+            }
+            day.sleeps(16);
+        }
+        assert!(seen.len() > 30);
+    }
+
+    #[test]
+    fn an_answer_makes_it_gladder_and_it_remembers() {
+        let mut day = Day::new(Chattiness::Usual);
+        let asked = loop {
+            let said = day.goes_by(1, FREE);
+            if let Some((_, Line { open: Open::Favorite(kind), .. })) = said.last() {
+                break *kind;
+            }
+        };
+        let before = day.store.talks_gladly().unwrap();
+        let heard = day.chat.heard(&mut day.store, "すいかわり", day.now).unwrap();
+        assert_eq!(heard, Some(asked));
+        assert_eq!(day.store.talks_gladly().unwrap(), (before + 10).min(100));
+        let event = told_by_owner("レン", "すいかわり", heard, day.now).unwrap();
+        day.store.remember(&event, &event.fact, None).unwrap();
+        for _ in 0..8 {
+            let said = day.goes_by(8 * 60, FREE);
+            assert!(!said.iter().any(|(_, line)| matches!(line.open, Open::Favorite(kind) if kind == asked)));
+            day.sleeps(16);
+        }
+        assert_eq!(day.chat.heard(&mut day.store, "ねえ", day.now + HOUR_MS).unwrap(), None, "that was long ago");
+    }
+
+    #[test]
+    fn who_is_ignored_talks_less_but_still_talks() {
+        let mut day = Day::new(Chattiness::Quiet);
+        for _ in 0..20 {
+            day.goes_by(8 * 60, FREE);
+            day.sleeps(16);
+        }
+        assert_eq!(day.store.talks_gladly().unwrap(), 0);
+        assert!(day.goes_by(8 * 60, FREE).len() >= 4);
+    }
+
+    #[test]
+    fn it_understands_when_it_is_to_be_quiet() {
+        for words in
+            ["静かにして", "しずかにしてね。", "ちょっと静かにしてて", "うるさい！", "だまって", "今は話しかけないで"]
+        {
+            assert_eq!(asks_for_quiet(words), Some(Asked::Quiet), "{words}");
+        }
+        assert_eq!(asks_for_quiet("今日は静かにして"), Some(Asked::QuietToday));
+        assert_eq!(asks_for_quiet("もう話していいよ"), Some(Asked::Talk));
+        for words in ["隣がうるさい", "静かな所が好き", "部屋が静かになった", "黙っていたんだ", "おはよう", ""]
+        {
+            assert_eq!(asks_for_quiet(words), None, "{words}");
+        }
+    }
 }

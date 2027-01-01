@@ -1,5 +1,5 @@
 import type { Friend, State, Visit } from '@anone/contracts'
-import type { Diary, DiaryLine, Newborn, Manner, Snapshot, Offer, Watching } from '../src/host.ts'
+import type { Diary, DiaryLine, Gift, Newborn, Manner, Snapshot, Offer, Watching } from '../src/host.ts'
 import { FIRST } from '../src/setup/looks.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -112,7 +112,6 @@ const withMimo = { place: 'away', peer: aki.mascotId } as const
 
 /** In the words of diary.rs. */
 export const diary: Diary = {
-  shares: true,
   lines: [
     line(1, 4, 10, '好きな色は青。'),
     line(2, 4, 10, 'ミモと友達になった。うれしかった。', { peer: aki.mascotId }),
@@ -172,3 +171,5 @@ export const watching: Watching = {
     { id: 'com.microsoft.Word', name: 'Microsoft Word', allowed: false, typed: false },
   ],
 }
+
+export const gift: Gift = { id: 'scarf', says: 'ポポにマフラーをもらったよ。うれしい！' }

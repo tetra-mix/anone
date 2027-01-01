@@ -127,7 +127,6 @@ fn show(model: &Path, manners: &[Manner]) {
 
 fn atom(fact: &str, who: Who, feeling: Feeling, listener: Listener) -> Vec<Atom> {
     let mut store = Store::in_memory().unwrap();
-    store.set_shares(true).unwrap();
     let event = Event {
         at: 0,
         kind: Kind::Seen,

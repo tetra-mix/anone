@@ -39,6 +39,10 @@ const SPEAKING: Duration = Duration::from_millis(200);
 /// How long the window has to stay somewhere before that is its place.
 const SETTLED: Duration = Duration::from_millis(300);
 
+/// What is known of the person is worth nothing after that.
+#[cfg(feature = "ambit")]
+const STALE: Duration = Duration::from_secs(5);
+
 /// How long the person has to do with a mascot after they have clicked it or written to it.
 #[cfg(feature = "ambit")]
 const WITH_THEM: Duration = Duration::from_secs(20);
@@ -67,12 +71,29 @@ pub struct Wishes {
     /// The person has the bubble open to write in. Nobody runs away from that.
     pub writing: bool,
     pub put_away: bool,
+    /// The person wants it to be quiet for now.
+    pub quiet: bool,
     /// When the person last asked where the own mascot is.
     pub asked: Option<Instant>,
     /// The window that the own mascot is to look at now.
     pub look: Option<Look>,
     /// It may look at windows now and then. So that nobody takes a game for that, it does not play with a magnifier.
     pub lens_tells: bool,
+}
+
+/// Whether now is a moment to talk to the person. What they do is not looked at for that.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moment {
+    /// How long the keyboard and the mouse have been at rest, if the system tells.
+    pub idle: Option<Duration>,
+    /// They work without a pause.
+    pub is_busy: bool,
+    /// They want it to be quiet, something fills the screen, or the microphone is in use.
+    pub is_quiet: bool,
+    /// The own mascot is there to be seen.
+    pub is_seen: bool,
+    /// The own mascot is asleep.
+    pub sleeps: bool,
 }
 
 /// The window, and all that is in it.
@@ -102,6 +123,12 @@ pub struct Stage {
     play: play::Play,
     #[cfg(feature = "ambit")]
     hands: anone_behavior::Hands,
+    /// What was last found out, and when.
+    #[cfg(feature = "ambit")]
+    moment: Option<(Moment, Instant)>,
+    /// The same for what calls for quiet.
+    #[cfg(feature = "ambit")]
+    filled: Option<(bool, Instant)>,
     #[cfg(feature = "ambit")]
     artist: crate::artist::Artist,
 }
@@ -192,6 +219,10 @@ impl Stage {
             play: Default::default(),
             #[cfg(feature = "ambit")]
             hands: Default::default(),
+            #[cfg(feature = "ambit")]
+            moment: None,
+            #[cfg(feature = "ambit")]
+            filled: None,
             #[cfg(feature = "ambit")]
             artist: crate::artist::Artist::new(options.catalog),
         })
@@ -298,6 +329,14 @@ impl Stage {
         return self.artist.has_given_up();
         #[cfg(not(feature = "ambit"))]
         false
+    }
+
+    /// None while nobody knows, as when they are not on the desktop.
+    pub fn moment(&self) -> Option<Moment> {
+        #[cfg(feature = "ambit")]
+        return self.moment.filter(|(_, at)| at.elapsed() < STALE).map(|(moment, _)| moment);
+        #[cfg(not(feature = "ambit"))]
+        None
     }
 
     /// What went wrong with the drawing since the last call, for whoever looks into it.
@@ -408,9 +447,44 @@ impl Stage {
     fn live(&mut self, wishes: Wishes, answers: Option<Place>) -> Option<Duration> {
         let is_ours = wishes.writing || wishes.heed.is_some_and(|heed| heed.at.elapsed() < WITH_THEM);
         let is_hushed = self.hands.look(Instant::now(), is_ours, || self.window.idle());
-        self.artist.set_hushed(is_hushed);
+        let is_quiet = wishes.quiet || self.is_filled();
+        self.artist.set_hushed(is_hushed || is_quiet);
+        self.finds_out(is_hushed, is_quiet, !wishes.put_away);
         let ground = self.ground().filter(|_| !wishes.writing);
         self.artist.draw(&self.window, &self.scene, wishes, answers, ground)
+    }
+
+    /// Whether something fills the screen, or the person is in a call.
+    #[cfg(feature = "ambit")]
+    fn is_filled(&mut self) -> bool {
+        const LOOKS: Duration = Duration::from_secs(5);
+        let now = Instant::now();
+        match self.filled {
+            Some((is_so, at)) if now < at + LOOKS => is_so,
+            _ => {
+                let is_so = self.window.is_filled() || crate::call::is_on();
+                self.filled = Some((is_so, now));
+                is_so
+            }
+        }
+    }
+
+    #[cfg(feature = "ambit")]
+    fn finds_out(&mut self, is_busy: bool, is_quiet: bool, shown: bool) {
+        const LOOKS: Duration = Duration::from_secs(1);
+        let now = Instant::now();
+        if self.moment.is_some_and(|(moment, at)| now < at + LOOKS && moment.is_quiet == is_quiet) {
+            return;
+        }
+        let is_here = self.scene.actors.iter().any(|actor| actor.place == Place::Own);
+        let moment = Moment {
+            idle: self.window.idle(),
+            is_busy,
+            is_quiet,
+            is_seen: shown && is_here && self.window.is_seen(),
+            sleeps: self.artist.sleeps(Place::Own),
+        };
+        self.moment = Some((moment, now));
     }
 
     /// What they do while they are put away. The window follows when it comes back.

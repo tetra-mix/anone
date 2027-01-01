@@ -57,7 +57,7 @@ export function Bubble({ snapshot, mascotId, tail }: { snapshot: Snapshot | null
 }
 
 /** The window is as high as what is in it, because what is transparent takes clicks too. */
-function useFittingWindow() {
+export function useFittingWindow() {
   const box = useRef<HTMLDivElement>(null)
   const fitted = useRef(0)
   const fit = () => {

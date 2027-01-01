@@ -817,53 +817,42 @@
         "assets": [
           {
             "id": "beanie",
-            "name": "ニットぼう"
+            "name": "ニットぼう",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "beret",
-            "name": "ベレーぼう"
+            "name": "ベレーぼう",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "cap",
-            "name": "キャップ"
+            "name": "キャップ",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "straw-hat",
-            "name": "むぎわらぼうし"
-          },
-          {
-            "id": "santa-hat",
-            "name": "サンタぼうし"
-          },
-          {
-            "id": "party-hat",
-            "name": "とんがりぼうし"
-          },
-          {
-            "id": "crown",
-            "name": "おうかん"
-          },
-          {
-            "id": "flower-crown",
-            "name": "はなかんむり"
+            "name": "むぎわらぼうし",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "ribbon",
-            "name": "リボン"
+            "name": "リボン",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "cat-ears",
-            "name": "ねこみみ"
-          },
-          {
-            "id": "sprout",
-            "name": "ふたば"
-          },
-          {
-            "id": "soft-headphones",
-            "name": "ヘッドホン"
+            "name": "ねこみみ",
+            "from": null,
+            "isNew": false
           }
-        ]
+        ],
+        "hasMore": true
       },
       {
         "id": "eyewear",
@@ -871,21 +860,30 @@
         "assets": [
           {
             "id": "round-glasses",
-            "name": "まるめがね"
+            "name": "まるめがね",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "square-glasses",
-            "name": "しかくめがね"
+            "name": "しかくめがね",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "soft-sunglasses",
-            "name": "サングラス"
+            "name": "サングラス",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "star-glasses",
-            "name": "ほしめがね"
+            "name": "ほしめがね",
+            "from": null,
+            "isNew": false
           }
-        ]
+        ],
+        "hasMore": false
       },
       {
         "id": "neckwear",
@@ -893,17 +891,24 @@
         "assets": [
           {
             "id": "scarf",
-            "name": "マフラー"
+            "name": "マフラー",
+            "from": "ポポにマフラーをもらった",
+            "isNew": true
           },
           {
             "id": "bow-tie",
-            "name": "ちょうネクタイ"
+            "name": "ちょうネクタイ",
+            "from": null,
+            "isNew": false
           },
           {
             "id": "bell",
-            "name": "すず"
+            "name": "すず",
+            "from": null,
+            "isNew": false
           }
-        ]
+        ],
+        "hasMore": false
       }
     ]
   }
