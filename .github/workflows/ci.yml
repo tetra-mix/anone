@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev xvfb openbox xcompmgr imagemagick fonts-noto-cjk
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libclang-dev xvfb openbox xcompmgr imagemagick fonts-noto-cjk
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
@@ -39,6 +39,9 @@ jobs:
       # Ambit is private, so here its part is checked but neither linked nor run.
       - run: cargo clippy -p anone-desktop -p anone-stage --all-targets --features anone-desktop/ambit,anone-stage/ambit -- -D warnings
       - run: cargo test --workspace
+      # With llama.cpp, which takes a while to build. No model is downloaded, so this only shows that it builds and links.
+      - run: cargo clippy -p anone-voice --all-targets --features llama -- -D warnings
+      - run: cargo test -p anone-voice --features llama
       # The real window on a real screen, with the mouse of the system.
       - if: runner.os == 'Linux'
         run: |

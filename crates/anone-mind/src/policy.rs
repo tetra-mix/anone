@@ -2,7 +2,7 @@
 //! no other way to get one.
 
 use crate::{
-    event::{EventId, Source},
+    event::{Event, EventId, Feeling, Source, Who},
     store::{Error, Store},
     words::{adds_nothing, is_sensitive},
 };
@@ -48,6 +48,8 @@ pub struct Atom {
     epoch: Epoch,
     listener: Listener,
     text: String,
+    who: Who,
+    feeling: Feeling,
 }
 
 /// Words on their way out.
@@ -97,6 +99,16 @@ impl Atom {
 
     pub fn event(&self) -> EventId {
         self.event
+    }
+
+    /// For finding the right words, and for checking them. It does not go anywhere else.
+    pub fn who(&self) -> Who {
+        self.who
+    }
+
+    /// As with `who`.
+    pub fn feeling(&self) -> Feeling {
+        self.feeling
     }
 }
 
@@ -168,7 +180,8 @@ impl Store {
                 continue;
             }
             if let Some(entry) = self.entry(event)? {
-                atoms.push(Atom { event, revision: entry.revision, epoch, listener, text: entry.event.fact });
+                let Event { who, feeling, fact: text, .. } = entry.event;
+                atoms.push(Atom { event, revision: entry.revision, epoch, listener, text, who, feeling });
             }
         }
         Ok(atoms)
