@@ -90,7 +90,11 @@ export const link = z.object({
   nonce: id,
   /** Both have said that they are connected. */
   up: z.boolean(),
-  /** What helps them to find each other. */
+})
+
+/** What helps one of the two PCs to find the other. It is asked for right before each connection, and nobody writes it down. */
+export const ways = z.object({
+  /** With a name and a credential it is a relay, for when there is no direct way. They are of use for that visit only. */
   ice: z.array(z.object({ urls: z.array(z.string()), username: z.string().optional(), credential: z.string().optional() })),
 })
 
@@ -234,6 +238,8 @@ export const setRest = z.object({ on: z.boolean() })
 export const setRemembers = z.object({ on: z.boolean() })
 export const setReply = z.object({ note })
 export const actOnVisit = z.union([z.object({ action: visitAction }), z.object({ action: linkAction, nonce: id })])
+/** For this connection. */
+export const askWays = z.object({ nonce: id })
 /** The own mascot wants to go and see someone. Only for apps that think for it. */
 export const setOut = z.object({ hostId: id })
 export const setLook = z.object({ look })
@@ -320,6 +326,7 @@ export type VisitAction = z.infer<typeof visitAction>
 export type LinkAction = z.infer<typeof linkAction>
 export type Link = z.infer<typeof link>
 export type Signal = z.infer<typeof signal>
+export type Ways = z.infer<typeof ways>
 export type CloseReason = z.infer<typeof closeReason>
 export type Visit = z.infer<typeof visit>
 export type Friend = z.infer<typeof friend>

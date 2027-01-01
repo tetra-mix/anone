@@ -63,20 +63,6 @@
   "link": {
     "epoch": 4,
     "nonce": "00000008-0000-4000-8000-000000000000",
-    "up": false,
-    "ice": [
-      {
-        "urls": [
-          "stun:stun.example.com:3478"
-        ]
-      },
-      {
-        "urls": [
-          "turn:turn.example.com:3478"
-        ],
-        "username": "x",
-        "credential": "y"
-      }
-    ]
+    "up": false
   }
 }

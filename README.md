@@ -92,6 +92,8 @@ pnpm --filter @anone/server exec wrangler secret put SIGNUP_CODE    # 初回だ�
 
 返事を OpenAI に作らせるときは、`OPENAI_API_KEY` も同じように `secret put` で入れます。入れないと、決まった文を返します。
 
+直接つながらない PC どうしを中継するには、Cloudflare の TURN の鍵を作り（ダッシュボードの Realtime）、`TURN_KEY_ID` と `TURN_KEY_SECRET` を同じように入れます。入れないと、直接つながる相手のところへしか行けません。月 1,000 GB まで無料で、その後は 1 GB あたり 0.05 ドルです。
+
 `SIGNUP_CODE` を知っている人は、招待なしで始められます。本番には `PACE` を入れません。
 
 公開先にはみんなのデータがあります。次の二つを守ります。

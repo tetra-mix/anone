@@ -412,10 +412,15 @@ pub struct LinkTo {
     pub nonce: Uuid,
     /// Both have said that they are connected.
     pub up: bool,
+}
+
+/// What helps this PC to find the other one, for one connection.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ways {
     pub ice: Vec<IceServer>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct IceServer {
     pub urls: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -660,6 +665,7 @@ mod tests {
         round_trip::<NewAccount>(fixture!("new_account"));
         round_trip::<Lived>(fixture!("lived"));
         round_trip::<Visit>(fixture!("visit_link"));
+        round_trip::<Ways>(fixture!("ways"));
         round_trip::<Signal>(fixture!("signal"));
         round_trip::<Event>(fixture!("event_signal"));
     }

@@ -184,12 +184,11 @@ test('a broken link has one chance, and only the latest connection counts', () =
 })
 
 test('both learn how to find each other, and only for as long as they have to', () => {
-  const ice = [{ urls: ['stun:x'] }]
   for (const party of ['owner', 'host'] as const) {
-    expect(viewFor(party, linked.leaving, false, ice).link).toEqual({ epoch: 3, nonce: 'n1', up: true, ice })
-    expect(viewFor(party, linked.back, false, ice)).not.toHaveProperty('link')
-    expect(viewFor(party, inState.active, false, ice)).not.toHaveProperty('link')
-    expect(viewFor(party, linked.there, false, ice)).not.toHaveProperty('line')
+    expect(viewFor(party, linked.leaving, false).link).toEqual({ epoch: 3, nonce: 'n1', up: true })
+    expect(viewFor(party, linked.back, false)).not.toHaveProperty('link')
+    expect(viewFor(party, inState.active, false)).not.toHaveProperty('link')
+    expect(viewFor(party, linked.there, false)).not.toHaveProperty('line')
   }
 })
 
