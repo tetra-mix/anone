@@ -87,11 +87,8 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
       <div key={scene} ref={pane} tabIndex={-1} data-goes={goes || undefined} className="setup-pane absolute inset-0 z-1 outline-none">
         {scene === 'greet' && (
           <Middle top={338}>
-            <Heading size={36}>
-              あなたと暮らす
-              <br />
-              AIアシスタントの見た目を作りましょう
-            </Heading>
+            <Heading size={46}>どんな子と暮らしますか？</Heading>
+            <Text size={18}>あなただけのAIアシスタントを作りましょう</Text>
             {unreadable ? (
               <Unreadable />
             ) : (
