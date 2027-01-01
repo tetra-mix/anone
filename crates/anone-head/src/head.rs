@@ -338,10 +338,10 @@ impl<H: Home> All<H> {
         if let Some(asked) = asks_for_quiet(&text) {
             self.home.asked_for(asked);
             let what = if asked == Asked::Talk { Open::SpeaksAgain } else { Open::Hushes };
-            self.chats(|chat, store, now| match asked {
-                Asked::Talk => Ok(chat.spoke(now)),
-                _ => chat.hushed(store, now),
-            });
+            match asked {
+                Asked::Talk => self.notes(Chat::spoke),
+                _ => drop(self.chats(|chat, store, now| chat.hushed(store, now))),
+            }
             let scene = Scene { to: &owner, is_owner: true, manner: self.home.manner(), last: &[], seed: now as u32 };
             (turn.answer, turn.status) = (open(&what, &scene), TurnStatus::Done);
             return self.engine.show_turn(turn).await;
@@ -370,6 +370,11 @@ impl<H: Home> All<H> {
     fn chats<T>(&self, action: impl FnOnce(&mut Chat, &mut Store, i64) -> Result<T, Error>) -> Option<T> {
         let mut chat = self.chat.lock().unwrap();
         self.home.memory(|store| action(&mut chat, store, self.hurried()))
+    }
+
+    /// The same for what needs no memory.
+    fn notes(&self, action: impl FnOnce(&mut Chat, i64)) {
+        action(&mut self.chat.lock().unwrap(), self.hurried());
     }
 
     /// The time by which it talks with its person.
@@ -480,7 +485,7 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                     now.iter().find(|m| m.side == Side::Head).map(|m| m.together.visit),
                 );
                 if let Some(visit) = before.filter(|_| is_out.is_none()) {
-                    all.chats(|chat, _, now| Ok(chat.came_home(visit, now + GETS_HOME_MS)));
+                    all.notes(|chat, now| chat.came_home(visit, now + GETS_HOME_MS));
                 }
             }
             input = inputs.recv() => match input {
@@ -499,7 +504,7 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                     }
                     visits.lived(&all, mascot, deed).await;
                 }
-                Some(Input::Spoke) => drop(all.chats(|chat, _, now| Ok(chat.spoke(now)))),
+                Some(Input::Spoke) => all.notes(Chat::spoke),
                 Some(Input::Hushed) => drop(all.chats(|chat, store, now| chat.hushed(store, now))),
                 Some(Input::Feels(mood)) => wants.mood = Some(mood),
                 Some(Input::Busy(busy)) => wants.is_busy = busy,
@@ -517,7 +522,7 @@ async fn run<H: Home>(all: Arc<All<H>>, mut inputs: mpsc::UnboundedReceiver<Inpu
                     if let Some(doing) = wants.doing.take_if(|doing| doing.errand == Some(id)) {
                         let how = if how == ErrandEnd::Done { End::Done } else { End::Failed };
                         if (doing.kind, how) == (GoalKind::Explore, End::Done) {
-                            all.chats(|chat, _, now| Ok(chat.has_explored(now)));
+                            all.notes(Chat::has_explored);
                         }
                         end(&all, &mut wants, doing, how);
                         all.home.errand(None);

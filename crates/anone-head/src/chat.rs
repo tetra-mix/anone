@@ -279,7 +279,7 @@ impl Chat {
             // Who talks a lot says the same again sooner.
             let rests = match chattiness {
                 _ if idea.rests > 90 * DAY_MS => idea.rests,
-                Chattiness::Chatty => idea.rests * 2 / 3,
+                Chattiness::Chatty => idea.rests / 2,
                 Chattiness::Usual => idea.rests,
                 Chattiness::Quiet => idea.rests * 3 / 2,
             };

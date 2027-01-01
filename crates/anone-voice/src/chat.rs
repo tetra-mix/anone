@@ -131,8 +131,8 @@ impl Manner {
             Self::Lively => ("ねえ、", "のかな！"),
             Self::Shy => ("…", "のかな"),
             Self::Easygoing => ("", "のかなあ"),
-            Self::Blunt => ("", "んだろうな"),
-            Self::Kansai => ("", "んやろ"),
+            Self::Blunt => ("", "んだろうか"),
+            Self::Kansai => ("", "んやろか"),
         };
         format!("{before}{what}{end}")
     }
@@ -204,7 +204,7 @@ mod tests {
             }
         }
         assert_eq!(say(Manner::Kansai, Open::Question(Question::What("いまなにしてる"))), "なあ、いまなにしてるん？");
-        assert_eq!(say(Manner::Blunt, Open::Wonders("夢はどこから来る")), "夢はどこから来るんだろうな");
+        assert_eq!(say(Manner::Blunt, Open::Wonders("夢はどこから来る")), "夢はどこから来るんだろうか");
         assert_eq!(say(Manner::Gentle, Open::Thinks("プリン")), "プリンのこと考えてたよ");
     }
 }
