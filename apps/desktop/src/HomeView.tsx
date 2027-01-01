@@ -43,7 +43,9 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
   const { me } = state
   const [wardrobe, setWardrobe] = useState<Wardrobe | null>(null)
   const [dressing, setDressing] = useState(false)
+  const [asks, setAsks] = useState(false)
   useEffect(() => void host.wardrobe().then(setWardrobe), [])
+  useEffect(() => void host.asksToShare().then(setAsks, () => {}), [])
   if (dressing && wardrobe)
     return (
       <Page title={`${me.mascotName}の着せ替え`}>
@@ -58,6 +60,7 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
       {!snapshot.saved && (
         <Problem text="登録を保存できませんでした。アプリを閉じると、この子に会えなくなります。" />
       )}
+      {asks && <MayShare name={me.mascotName} done={() => setAsks(false)} />}
       {snapshot.drawnSimply && <Problem text="3Dの絵を描けないので、仮の絵で出しています。" />}
       <div className="flex flex-wrap gap-2">
         {wardrobe && <Button onClick={() => setDressing(true)}>{me.mascotName}を着せ替える</Button>}
@@ -93,6 +96,31 @@ export function House({ snapshot, state }: { snapshot: Snapshot; state: State })
         </Section>
       )}
     </Page>
+  )
+}
+
+/** Asked once, before anything is told to anyone. */
+export function MayShare({ name, done }: { name: string; done: () => void }) {
+  const { busy, error, run } = useAction()
+  const answer = async (on: boolean) => {
+    if (await run(() => host.setShares(on))) done()
+  }
+  return (
+    <Card>
+      <p className="font-medium">「日記のこと、友達に話してもいい？」</p>
+      <p className="text-sm">
+        {name}は、見たことや話したことを日記につけます。「いいよ」にすると、友達と、その子に話します。「ないしょ」と言ったことは話しません。日記でいつでも変えられます。
+      </p>
+      <div className="flex gap-2">
+        <Button disabled={busy} onClick={() => answer(true)}>
+          いいよ
+        </Button>
+        <Button disabled={busy} onClick={() => answer(false)}>
+          だめ
+        </Button>
+      </div>
+      <Problem text={error} />
+    </Card>
   )
 }
 
@@ -228,7 +256,7 @@ export function FriendCard({ friend, state }: { friend: Friend; state: State }) 
       {leaves ? (
         <div className="space-y-2">
           <p className="text-sm">
-            もらったピンも、あげたピンも消えます。元に戻せません。相手に通知は行きません。
+            もらったピンも、あげたピンも、友達についての日記も消えます。元に戻せません。相手に通知は行きません。
           </p>
           <div className="flex gap-2">
             <Button disabled={busy} onClick={() => run(() => host.unfriend(friend.userId))}>

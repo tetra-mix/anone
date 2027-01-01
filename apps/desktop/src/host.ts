@@ -74,6 +74,8 @@ export const host = {
   openHistory: () => invoke<void>('open_history'),
   openDiary: () => invoke<void>('open_diary'),
   readDiary: (most: number) => invoke<Diary | null>('read_diary', { most }),
+  /** Nobody has said yet whether friends may be told. */
+  asksToShare: () => invoke<boolean>('asks_to_share'),
   setShares: (on: boolean) => invoke<void>('set_shares', { on }),
   crossOut: (id: number, on: boolean) => invoke<void>('cross_out', { id, on }),
   correct: (id: number, fact: string) => invoke<void>('correct', { id, fact }),

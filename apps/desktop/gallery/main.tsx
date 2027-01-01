@@ -7,7 +7,7 @@ import { Bubble, type Tail } from '../src/BubbleView.tsx'
 import { DiaryPage } from '../src/DiaryView.tsx'
 import { Dressing } from '../src/Dressing.tsx'
 import { History } from '../src/HistoryView.tsx'
-import { Card, FriendCard, House, Invites, PinCard, Rejected, Remembers, Rest, Told, VisitCard } from '../src/HomeView.tsx'
+import { Card, FriendCard, House, Invites, MayShare, PinCard, Rejected, Remembers, Rest, Told, VisitCard } from '../src/HomeView.tsx'
 import type { Snapshot, Wardrobe } from '../src/host.ts'
 import { Button, Field, Name, PIN_NAMES, Page, PinIcon, Problem } from '../src/ui.tsx'
 import drawings from './made/desktop.json'
@@ -125,6 +125,9 @@ function Gallery() {
         <Grid wide>
           <Window title="家" height={640}>
             <House snapshot={snapshot} state={state} />
+          </Window>
+          <Window title="はじめての日に聞く" height={260}>
+            <MayShare name={state.me.mascotName} done={() => {}} />
           </Window>
           <Window title="登録が見つからない" height={220}>
             <Rejected />

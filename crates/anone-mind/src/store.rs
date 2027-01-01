@@ -142,6 +142,11 @@ impl Store {
         self.put_down(event, text, Share::Private)
     }
 
+    /// The same, and it may be told at once. For what has nothing to do with the person, such as what it is born with.
+    pub fn remember_open(&mut self, event: &Event, text: &str) -> Result<EventId, Error> {
+        self.put_down(event, text, Share::Shareable)
+    }
+
     fn put_down(&mut self, event: &Event, text: &str, share: Share) -> Result<EventId, Error> {
         let tx = self.sql.transaction()?;
         tx.execute(
@@ -257,6 +262,10 @@ impl Store {
         let value: Option<i64> =
             self.sql.query_row("select value from settings where name = ?", [name], |row| row.get(0)).optional()?;
         Ok(value.unwrap_or(0) as u64)
+    }
+
+    pub(crate) fn has(&self, name: &str) -> Result<bool, Error> {
+        Ok(self.sql.query_row("select exists (select 1 from settings where name = ?)", [name], |row| row.get(0))?)
     }
 
     pub(crate) fn set(&mut self, name: &str, value: u64) -> Result<(), Error> {

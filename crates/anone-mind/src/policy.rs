@@ -271,6 +271,11 @@ impl Store {
         self.take_back()
     }
 
+    /// Whether the person has still to say which it is to be.
+    pub fn asks_to_share(&self) -> Result<bool, Error> {
+        Ok(!self.has("shares")?)
+    }
+
     pub fn shares(&self) -> Result<bool, Error> {
         Ok(self.get("shares")? == 1)
     }

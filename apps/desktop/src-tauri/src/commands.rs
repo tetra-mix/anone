@@ -39,6 +39,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         open_history,
         open_diary,
         read_diary,
+        asks_to_share,
         set_shares,
         cross_out,
         correct,
@@ -152,6 +153,13 @@ fn write(handle: &AppHandle, action: impl FnOnce(&mut Store) -> Result<(), anone
     done?.ok_or_else(|| "UNAUTHORIZED".into())
 }
 
+/// Whether nobody has said yet if friends may be told.
+#[tauri::command]
+async fn asks_to_share(handle: AppHandle) -> Answer<bool> {
+    let asks = diary::with(&handle, |store| store.asks_to_share()).map_err(|error| diary::code(&error))?;
+    Ok(asks.unwrap_or(false))
+}
+
 /// Whether friends are told of what is in the diary.
 #[tauri::command]
 async fn set_shares(handle: AppHandle, on: bool) -> Answer {
@@ -257,9 +265,15 @@ async fn rest(app: State<'_, App>, on: bool) -> Answer {
 }
 
 #[tauri::command]
-async fn unfriend(app: State<'_, App>, friend: Uuid) -> Answer {
+async fn unfriend(handle: AppHandle, app: State<'_, App>, friend: Uuid) -> Answer {
+    let engine = engine(&app)?;
+    let friends = engine.view().borrow().state.as_ref().map(|state| state.friends.clone()).unwrap_or_default();
     // Not by the API alone: the line to their PC is cut at once.
-    engine(&app)?.unfriend(friend).await.map_err(code)
+    engine.unfriend(friend).await.map_err(code)?;
+    match friends.iter().find(|known| known.user_id == friend) {
+        Some(known) => write(&handle, |store| store.forget_friend(known.mascot_id, friend)),
+        None => Ok(()),
+    }
 }
 
 #[tauri::command]

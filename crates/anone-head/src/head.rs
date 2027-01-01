@@ -346,7 +346,7 @@ async fn settle_in<H: Home>(all: &All<H>) {
         // What is older than all memories goes, and with that what it likes. It is still the same then.
         if !store.entries()?.iter().any(|entry| entry.event.who == Who::Myself) {
             for event in tastes_of(state.me.mascot_id, now) {
-                store.remember(&event, &event.fact, None)?;
+                store.remember_open(&event, &event.fact)?;
             }
         }
         Ok(())
