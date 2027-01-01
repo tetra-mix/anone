@@ -188,7 +188,16 @@ impl Shelf {
             let mut to =
                 fs::OpenOptions::new().create(true).write(true).append(goes_on).truncate(!goes_on).open(&part).await?;
             progress(has);
-            while let Some(bytes) = answer.chunk().await? {
+            loop {
+                let bytes = match answer.chunk().await {
+                    Ok(Some(bytes)) => bytes,
+                    Ok(None) => break,
+                    Err(error) => {
+                        // What was given to it may still be on its way to the disk, and the next time begins with what is there.
+                        to.flush().await?;
+                        return Err(error.into());
+                    }
+                };
                 has += bytes.len() as u64;
                 if has > offer.bytes {
                     break;
