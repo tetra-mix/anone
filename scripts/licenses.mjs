@@ -99,6 +99,7 @@ for (const [name, { license, page, folder }] of [...all].sort(([a], [b]) => (a <
 }
 if (without.length) throw new Error(`Put the license of each of these in scripts/licenses, and name it in AT_PAGE:\n${without.join('\n')}`)
 for (const [line, name] of Object.entries(INSIDE)) add(stored(name), line)
+add(textOf(join(root, 'vendor/ambit/LICENSE')), 'Ambit  (MIT)  https://github.com/tetra-mix/ambit-character-engine')
 
 const LINE = '-'.repeat(80)
 const parts = [...users].map(([text, names]) => `${names.join('\n')}\n\n${text}`)

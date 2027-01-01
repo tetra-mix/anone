@@ -38,7 +38,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @anone/desktop build
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Ambit is private, so here its part is checked but neither linked nor run.
+      # Ambit is not fetched here, so its part is checked but neither linked nor run.
       - run: cargo clippy -p anone-desktop -p anone-stage --all-targets --features anone-desktop/ambit,anone-stage/ambit -- -D warnings
       - run: cargo test --workspace
       # The part of the app that talks to llama.cpp. The voice job runs it.

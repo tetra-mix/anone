@@ -1,5 +1,5 @@
-// Puts what the app reads of vendor/ambit/3Dmodels into vendor/models, which goes into the app. The rest stays out: how the models are
-// made is not public, and nobody in the app is one of the characters that Ambit has for its own tests.
+// Puts what the app reads of vendor/ambit/3Dmodels into vendor/models, which goes into the app. The rest stays out: the code
+// that makes the models, and the characters that Ambit has for its own tests.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
