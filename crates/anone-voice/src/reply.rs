@@ -149,6 +149,18 @@ fn asks_for_facts(words: &str) -> bool {
     ["天気", "何時", "なんじ", "何曜日", "何日", "ニュース", "覚えて", "おぼえて", "話したこと", "教えて", "おしえて"]
         .iter()
         .any(|ask| words.contains(ask))
+        || is_about_someone(words)
+}
+
+/// Whether it is about how somebody is or what they do. Only the names of the friends are known here, and there are more people than those.
+fn is_about_someone(words: &str) -> bool {
+    ["さん", "ちゃん", "くん", "君", "先生", "先輩"].iter().any(|title| {
+        words.match_indices(title).any(|(at, title)| {
+            let (name, rest) = (&words[..at], &words[at + title.len()..]);
+            !["皆", "みな", "みんな"].iter().any(|all| name.ends_with(all))
+                && ["は", "って", "、", "元気", "げんき"].iter().any(|mark| rest.starts_with(mark))
+        })
+    })
 }
 
 /// As many whole sentences as there is room for.
@@ -252,6 +264,18 @@ mod tests {
 
     fn heard<'a>(words: &'a str, before: &'a [Before], names: &'a [String]) -> Grounds<'a> {
         Grounds { may_find: true, words, knows: &[], feeling: Feeling::Curious, before, names }
+    }
+
+    #[test]
+    fn nobody_makes_up_how_somebody_is() {
+        for words in ["ハルさんは元気？", "お母さん、いまなにしてる？", "ミオちゃん元気？", "先生ってどんな人？"]
+        {
+            assert!(asks(words) && asks_for_facts(words), "{words}");
+        }
+        for words in ["たくさん食べていい？", "先輩に謝ったほうがいいかな", "皆さんは元気？", "元気？"]
+        {
+            assert!(!asks_for_facts(words), "{words}");
+        }
     }
 
     #[test]
