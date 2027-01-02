@@ -305,7 +305,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
                   <>
                     {size !== null && (
                       <Section title="大きさ">
-                        <SizeView size={size} isSeen={cast.length > 0} change={setSize} />
+                        <SizeView size={size} change={setSize} />
                       </Section>
                     )}
                     {extension && (

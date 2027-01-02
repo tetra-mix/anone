@@ -85,7 +85,7 @@ export function VisitCard({ visit, state }: { visit: Visit; state: State }) {
 
 /** Whether mascots may come at all today. Their owners are not told. */
 export const Rest = ({ until }: { until: number | null }) => (
-  <Switch label="今日はおやすみ" hint="明日まで誰も来ません。友達には伝わりません。" on={until !== null && Date.now() < until} change={host.rest} />
+  <Switch label="友達が来ないようにする" hint="朝4時まで、誰も遊びに来ません。友達には伝わりません。" on={until !== null && Date.now() < until} change={host.rest} />
 )
 
 /** For friends from before mascots came by themselves. None of theirs comes until this is answered. */

@@ -4,15 +4,9 @@ import { Button, Problem, Row, Rows } from './ui.tsx'
 
 /** What finds the words. Without one of them, they are taken from a list. `isBusy`: one of all the models is coming already. */
 export function Offers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
-  const used = offers.find((offer) => offer.inUse)
   return (
     <>
-      <p className="px-1 text-sm text-sub">
-        {used
-          ? `${used.name}が、このPCの中で返事を作ります。`
-          : 'インストールすると、会話に合わせて返事ができるようになります。返事は、このPCの中で作ります。'}
-        話したことは、モデルの開発元には届きません。
-      </p>
+      <p className="px-1 text-sm text-sub">このモデルを使ってPCの中で返事を作ります。</p>
       <OfferRows offers={offers} isBusy={isBusy} />
     </>
   )
@@ -22,12 +16,7 @@ export function Offers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean })
 export function Readers({ offers, isBusy }: { offers: Offer[]; isBusy: boolean }) {
   return (
     <>
-      <p className="px-1 text-sm text-sub">
-        {offers.some((offer) => offer.inUse)
-          ? '言い方が違っても、前のことを思い出せます。'
-          : 'インストールすると、言い方が違っても、前のことを思い出せるようになります。'}
-        このPCの中だけで動き、画面の文字を読むときにも使います。
-      </p>
+      <p className="px-1 text-sm text-sub">前のことを思い出すときや、画像の文字を読む時に使います。</p>
       <OfferRows offers={offers} isBusy={isBusy} />
     </>
   )
