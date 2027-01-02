@@ -1,0 +1,3 @@
+#!/bin/sh
+# The C compiler for Windows, with what its headers leave out.
+exec x86_64-w64-mingw32-gcc-posix -include "$(dirname "$0")/throttle.h" "$@"
