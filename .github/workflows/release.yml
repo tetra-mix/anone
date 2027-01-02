@@ -1,3 +1,4 @@
+# Try 2.
 # A try with a key that is thrown away; it publishes nothing.
 # Builds the app for all systems, signs what the app updates itself with, and publishes it all as the release of the version in
 # tauri.conf.json. Someone starts it by hand, on main. See docs/release.md.
