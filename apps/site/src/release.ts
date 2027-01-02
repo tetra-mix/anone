@@ -12,17 +12,24 @@ export const links = {
   models: `${REPOSITORY}/blob/main/apps/desktop/public/licenses/models.txt`,
 }
 
-export type System = 'mac' | 'windows'
+export type System = 'mac' | 'windows' | 'linux'
 
 /** The newest release always has its files under these names, so the page does not change with each one. */
+const newest = (name: string) => `${REPOSITORY}/releases/latest/download/${name}`
+
 export const downloads: Record<System, { name: string; needs: string; href: string }> = {
-  mac: { name: 'Mac', needs: 'macOS 12.3以降（Appleシリコン）', href: `${REPOSITORY}/releases/latest/download/anone-mac.dmg` },
-  windows: { name: 'Windows', needs: 'Windows 10、11', href: `${REPOSITORY}/releases/latest/download/anone-windows-setup.exe` },
+  mac: { name: 'Mac', needs: 'macOS 12.3以降（Appleシリコン）', href: newest('anone-mac.dmg') },
+  windows: { name: 'Windows', needs: 'Windows 10、11', href: newest('anone-windows-setup.exe') },
+  // There are two files for it, so it leads to where they are explained.
+  linux: { name: 'Linux', needs: 'Linux（ベータ、x86_64）', href: '#linux' },
 }
 
-/** null: neither of the two, such as a phone. */
+export const linuxFiles = { deb: newest('anone-linux.deb'), appImage: newest('anone-linux.AppImage') }
+
+/** null: none of them, such as a phone. */
 export function systemOf(userAgent: string): System | null {
   if (/iPhone|iPad|Android/.test(userAgent)) return null
   if (/Macintosh/.test(userAgent)) return 'mac'
-  return /Windows NT/.test(userAgent) ? 'windows' : null
+  if (/Windows NT/.test(userAgent)) return 'windows'
+  return /Linux x86_64/.test(userAgent) ? 'linux' : null
 }

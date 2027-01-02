@@ -1,13 +1,14 @@
-// Puts together what goes on GitHub Releases. Run it on a Mac, where both apps have been built:
-//   node scripts/release.mjs <folder with anone.app> <dmg> <setup.exe> [what is new]
+// Puts together what goes on GitHub Releases. Run it on a Mac, with the apps for all systems at hand:
+//   node scripts/release.mjs <folder with anone.app> <dmg> <setup.exe> <AppImage> <deb> [what is new]
 // It needs the key for updates: TAURI_SIGNING_PRIVATE_KEY_PATH, and TAURI_SIGNING_PRIVATE_KEY_PASSWORD if it has one.
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const [bundle, dmg, setup, notes = ''] = process.argv.slice(2)
-if (!bundle || !dmg || !setup) throw new Error('which files? See the top of this script')
+const [bundle, dmg, setup, image, deb, notes = ''] = process.argv.slice(2)
+// Whoever has the app on a system that is left out would hear of no newer version.
+if (!bundle || !dmg || !setup || !image?.endsWith('.AppImage') || !deb?.endsWith('.deb')) throw new Error('which files? See the top of this script')
 const root = fileURLToPath(new URL('..', import.meta.url))
 const { version, plugins } = JSON.parse(readFileSync(join(root, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'))
 if (!plugins.updater.pubkey) throw new Error('tauri.conf.json has no key for updates, so these apps could never change to a newer version')
@@ -25,6 +26,8 @@ rmSync(out, { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
 copyFileSync(dmg, join(out, 'anone-mac.dmg'))
 copyFileSync(setup, join(out, 'anone-windows-setup.exe'))
+copyFileSync(image, join(out, 'anone-linux.AppImage'))
+copyFileSync(deb, join(out, 'anone-linux.deb'))
 // Without that, tar on a Mac adds files that break the seal.
 run('tar', ['-czf', join(out, 'anone-mac.app.tar.gz'), '-C', resolve(bundle), 'anone.app'], { COPYFILE_DISABLE: '1' })
 
@@ -42,5 +45,8 @@ function signed(name) {
 const mac = signed('anone-mac.app.tar.gz')
 const platforms = Object.fromEntries(chips.map((chip) => [`darwin-${chip === 'arm64' ? 'aarch64' : chip}`, mac]))
 platforms['windows-x86_64'] = signed('anone-windows-setup.exe')
+// Each of the two changes only to one of its own kind.
+platforms['linux-x86_64-appimage'] = signed('anone-linux.AppImage')
+platforms['linux-x86_64-deb'] = signed('anone-linux.deb')
 writeFileSync(join(out, 'latest.json'), `${JSON.stringify({ version, notes, pub_date: new Date().toISOString(), platforms }, null, 2)}\n`)
 console.log(`Version ${version} for ${Object.keys(platforms).join(', ')} is in ${out}. Put all of it into the release v${version}.`)

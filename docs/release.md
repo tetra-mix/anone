@@ -6,7 +6,7 @@
 
 1. `tauri.conf.json` と `Cargo.toml` の `version` を上げる。依存が変わっていたら `node scripts/licenses.mjs` でライセンスの一覧を作り直す。原文の無いものがあれば止まるので、`scripts/licenses` に足す。
 2. サーバーも変わるときは、[先に出す](server.md)。
-3. Mac と Windows のアプリを、それぞれ固める。`pnpm ambit` を先に済ませておく。
+3. Mac、Windows、Linux のアプリを、それぞれ固める。`pnpm ambit` を先に済ませておく。Linux は[下の方法](#linux-のアプリを固める)で固める。
 
    ```sh
    ANONE_SERVER_URL=https://anone.ryouma1128.workers.dev pnpm --filter @anone/desktop tauri build \
@@ -21,12 +21,25 @@
 
    ```sh
    TAURI_SIGNING_PRIVATE_KEY_PATH=~/.tauri/anone.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD=… \
-     node scripts/release.mjs <anone.app のあるフォルダ> <dmg> <setup.exe> "変わったこと"
+     node scripts/release.mjs <anone.app のあるフォルダ> <dmg> <setup.exe> <AppImage> <deb> "変わったこと"
    ```
 
 5. `target/release-files` の中身をすべて、`v<version>` という名前のリリースに載せる。公開した時点で、みんなのアプリに新しい版が見える。
 
 Mac のアプリは、Apple の確認を受けていない（`signingIdentity` が `-`）。はじめて開く人には警告が出るので、開き方をリリースページに書いてある。固めたあとで `.app` の中を変えると封が壊れるので、変えない。
+
+## Linux のアプリを固める
+
+Docker のある x86_64 の Linux で、次を実行する。`target/linux` に deb と AppImage ができる。
+
+```sh
+pnpm ambit
+scripts/linux/build.sh
+```
+
+- 固めた所より古い Linux では動かないので、Ubuntu 24.04 の中で固める。22.04 の WebKit（2.50.4）は、ときどき落ちるので使わない。
+- Linux 版はベータ。リリースページにも、そう書いてある。
+- 更新は種類ごとに分かれる。AppImage で入れた人には AppImage、deb で入れた人には deb が届く。deb の更新では、パスワードを聞かれる。
 
 ## 更新用の鍵
 
@@ -47,4 +60,4 @@ pnpm --filter @anone/site dev
 pnpm --filter @anone/site build    # dist/index.html に中身まで書き出す
 ```
 
-ダウンロードのボタンは、GitHub Releases の最新の版を指す。リリースには、いつも `anone-mac.dmg` と `anone-windows-setup.exe` の名前で載せる。`apps/site/src/release.ts` の `isOut` を `false` にすると、ボタンの代わりに「もうすぐ公開します」と出る。
+ダウンロードのボタンは、GitHub Releases の最新の版を指す。リリースには、いつも `anone-mac.dmg`、`anone-windows-setup.exe`、`anone-linux.AppImage`、`anone-linux.deb` の名前で載せる。`apps/site/src/release.ts` の `isOut` を `false` にすると、ボタンの代わりに「もうすぐ公開します」と出る。

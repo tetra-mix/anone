@@ -28,6 +28,8 @@ tokio.workspace = true
 uuid.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Only to open a page again that broke down. See revive.rs.
+webkit2gtk = "3"
 # Only to try things out. See try_eyes.rs.
 x11rb = "0.13"
 
