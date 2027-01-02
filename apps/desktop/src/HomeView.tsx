@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { About, LeaveServer, Licenses, Newer, Outdated, useUpdate } from './AboutView.tsx'
 import { Dressing, trying } from './Dressing.tsx'
 import { ExtensionView, useExtension } from './ExtensionView.tsx'
-import { ADDS, CODES, HOUSES, TELLS, useInvite } from './friends.tsx'
+import { ADDS, CODES, HOUSES, Presence, TELLS, useInvite, useOnline } from './friends.tsx'
 import { Comings, FriendCard, Tells } from './home/cards.tsx'
 import { Friends, type FriendsPage, LOWER } from './home/Friends.tsx'
 import { News } from './GiftView.tsx'
@@ -159,6 +159,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
   const friend = state.friends.find((one) => one.userId === chosen)
   const friends = state.friends.length
   const shown: FriendsPage = page && !(page === 'houses' && !friends) ? page : friends ? 'houses' : 'adds'
+  const online = useOnline(tab === 'friends' && friends > 0 && snapshot.online)
   // Whoever gave a code is not waited for any more once a friend has come of it.
   const known = useRef(friends)
   useEffect(() => {
@@ -369,6 +370,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
               isExplained={isExplained}
               explained={() => setExplained(true)}
               lookOf={(one) => lookOf(one) ?? null}
+              online={online}
             />
           )}
           {tab === 'friends' && friend && (
@@ -376,6 +378,11 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
               <Faces friends={state.friends} chosen={friend.userId} choose={(id) => (setChosen(id), setDraft(null))} />
               <div className="setup-up absolute inset-x-0 top-[392px] bottom-0 z-4 overflow-y-auto px-15 pt-5 pb-8">
                 <h1 className="text-center text-[26px] leading-snug font-bold text-balance">{about(friend, state)}</h1>
+                {online && (
+                  <p className="mt-1 text-center text-sm text-sub">
+                    <Presence isOnline={online.includes(friend.userId)} />
+                  </p>
+                )}
                 <div className="mt-5">
                   <FriendCard key={friend.userId} friend={friend} state={state} typed={setDraft} />
                 </div>

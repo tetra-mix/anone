@@ -23,9 +23,11 @@ interface FriendsProps {
   isExplained: boolean
   explained: () => void
   lookOf: (friend: Friend) => Look | null
+  /** null: that is not known. */
+  online: string[] | null
 }
 
-export function Friends({ page, go, open, snapshot, state, room, invites, isExplained, explained, lookOf }: FriendsProps) {
+export function Friends({ page, go, open, snapshot, state, room, invites, isExplained, explained, lookOf, online }: FriendsProps) {
   const { me, friends, visits } = state
   const list = useRef<HTMLDivElement>(null)
   const faces = useFaces(list, [page, ...friends.map((friend) => friend.userId)].join(' '))
@@ -69,6 +71,7 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
               id: friend.userId,
               person: friend.name,
               mascot: friend.mascotName,
+              isOnline: online?.includes(friend.userId),
               now: visits.some((visit) => visit.mascotId === friend.mascotId && visit.hostId === me.userId && visit.state === 'active')
                 ? `${friend.mascotName}は、ここに遊びに来ています`
                 : `${friend.mascotName}と暮らしています`,

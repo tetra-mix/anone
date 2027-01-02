@@ -21,6 +21,8 @@
   --color-own: #86c8ea;
   /* A friend's mascot. */
   --color-guest: #ff9e86;
+  /* A friend who has the app open. */
+  --color-online: #3fae6a;
   /* What has gone wrong, and what waits for an answer. */
   --color-gift: #ffcb5c;
   /* The sign beside a mascot that has had enough. */

@@ -100,6 +100,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         install_update,
         create_invite,
         redeem_invite,
+        friends_online,
         set_receive,
         set_note,
         set_reply,
@@ -545,6 +546,12 @@ async fn create_invite(handle: AppHandle, app: State<'_, App>) -> Answer<Invite>
 #[tauri::command]
 async fn redeem_invite(app: State<'_, App>, code: &str) -> Answer {
     change(&app, async |api| api.redeem_invite(code).await).await
+}
+
+/// Which friends have their app open right now.
+#[tauri::command]
+async fn friends_online(app: State<'_, App>) -> Answer<Vec<Uuid>> {
+    engine(&app)?.api().friends_online().await.map_err(code)
 }
 
 #[tauri::command]

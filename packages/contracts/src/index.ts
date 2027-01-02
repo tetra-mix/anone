@@ -150,6 +150,9 @@ export const friend = z.object({
   note: z.string().nullable(),
 })
 
+/** Which friends have their app open right now. It is asked for while someone looks at their friends, and kept nowhere. */
+export const online = z.object({ online: z.array(id) })
+
 /** What can be told of a visit. Each of them has really happened, and nothing else is ever told. */
 export const taleKind = z.enum([
   'played',
@@ -335,6 +338,7 @@ export type Ways = z.infer<typeof ways>
 export type CloseReason = z.infer<typeof closeReason>
 export type Visit = z.infer<typeof visit>
 export type Friend = z.infer<typeof friend>
+export type Online = z.infer<typeof online>
 export type State = z.infer<typeof state>
 export type Turn = z.infer<typeof turn>
 export type SendTurn = z.infer<typeof sendTurn>

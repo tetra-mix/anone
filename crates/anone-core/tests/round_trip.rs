@@ -111,6 +111,7 @@ async fn a_visit_and_home_again() {
     let ren = Pc::start("ren", &server, &ren_account, &screens);
     ren.sees("Popo", |pc, view| view.online && pc.actor(Place::Own).is_some()).await;
     aki.sees("Ren", |_, view| view.state.as_ref().unwrap().friends.len() == 1).await;
+    assert_eq!(aki.engine.api().friends_online().await.unwrap(), [ren.user]);
 
     aki.engine.feels(aki.mascot, Mood { energy: 5, curiosity: 50, company: 40, space: 0 }).await;
 
@@ -164,6 +165,12 @@ async fn a_visit_and_home_again() {
     ren.engine.api().rest(true).await.unwrap();
     ren.engine.stop().await;
     drop(ren);
+    let is_gone = async {
+        while !aki.engine.api().friends_online().await.unwrap().is_empty() {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(Duration::from_secs(5), is_gone).await.expect("Ren is offline as soon as her app is closed");
     aki.engine.api().rest(false).await.unwrap();
     aki.sees("Popo", |pc, _| pc.actor(Place::Guest).is_some_and(|a| a.name == "ポポ")).await;
     let ren = Pc::start("ren", &server, &ren_account, &screens);

@@ -46,6 +46,40 @@ export const AddFriend = ({ invite, enter }: { invite: () => void; enter: () => 
   </>
 )
 
+const ASK_EVERY = 30_000
+
+/** Which friends have their app open, for as long as someone `looks`. null: that is not known. */
+export function useOnline(looks: boolean): string[] | null {
+  const [online, setOnline] = useState<string[] | null>(null)
+  useEffect(() => {
+    if (!looks) return
+    let live = true
+    const ask = async () => {
+      if (document.hidden) return
+      const now = await host.friendsOnline().catch(() => null)
+      if (live) setOnline(now)
+    }
+    void ask()
+    const timer = setInterval(() => void ask(), ASK_EVERY)
+    document.addEventListener('visibilitychange', ask)
+    return () => {
+      live = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', ask)
+      // By the next time it is old.
+      setOnline(null)
+    }
+  }, [looks])
+  return online
+}
+
+export const Presence = ({ isOnline }: { isOnline: boolean }) => (
+  <span className="inline-flex items-center gap-1.5">
+    <span aria-hidden className={`size-2 rounded-full ${isOnline ? 'bg-online' : 'bg-edge'}`} />
+    {isOnline ? 'オンライン' : 'オフライン'}
+  </span>
+)
+
 /** What everyone reads once before the first friend. */
 export const TellsFriends = () => (
   <Middle top={212}>
@@ -185,6 +219,8 @@ export interface FriendsHome {
   mascot: string
   /** What goes on there, as far as one is to know. */
   now: string
+  /** Their app is open. Not there: that is not known. */
+  isOnline?: boolean
 }
 
 interface HousesProps {
@@ -224,7 +260,7 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
         </Up>
         <div ref={scroller} className="setup-up mt-3 min-h-0 w-150 overflow-y-auto rounded-[20px] text-left" style={{ '--i': 2 } as React.CSSProperties}>
           <Rows>
-            {homes.map(({ id, person, mascot, now }) => {
+            {homes.map(({ id, person, mascot, now, isOnline }) => {
               const goes = canGo(id)
               return (
                 <div key={id} className="flex items-center gap-4 py-2!">
@@ -239,10 +275,17 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
                         `${person}のおうち`
                       )}
                     </p>
-                    <p className="truncate text-sm text-sub">{now}</p>
+                    <p className="truncate text-sm text-sub">
+                      {isOnline !== undefined && (
+                        <span className="mr-3">
+                          <Presence isOnline={isOnline} />
+                        </span>
+                      )}
+                      {now}
+                    </p>
                   </div>
                   {byItself !== null && (
-                    <Button primary disabled={busy || goes !== true} onClick={() => run(() => go(id))}>
+                    <Button primary disabled={busy || goes !== true || isOnline === false} onClick={() => run(() => go(id))}>
                       {typeof goes === 'string' ? goes : '遊びに行く'}
                     </Button>
                   )}

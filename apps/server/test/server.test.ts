@@ -1,4 +1,4 @@
-import type { Deeds, Invite, State, Visit } from '@anone/contracts'
+import type { Deeds, Invite, Online, State, Visit } from '@anone/contracts'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, test, vi } from 'vitest'
 import { MOST_PER_DAY } from '../src/door.ts'
@@ -505,6 +505,38 @@ describe('what stays of a visit', () => {
     await arrive(ren, aki, 60)
     await leaves(aki, ren, await visits(aki, ren, {}))
     expect((await aki.state()).tales.map((t) => t.kind)).toContain('host_out')
+  })
+})
+
+describe('who is online', () => {
+  const online = async (person: Person) => (await person.ok<Online>('GET', '/v1/friends/online')).online
+
+  test('friends see who has the app open, until it is closed', async () => {
+    const { aki, ren } = await Person.pair()
+    expect([await online(aki), await online(ren)]).toEqual([[ren.id], [aki.id]])
+    await ren.disconnect()
+    expect(await online(aki)).toEqual([])
+    await ren.connect()
+    expect(await online(aki)).toEqual([ren.id])
+  })
+
+  test('a PC that fell asleep without a word is not online for long', async () => {
+    const { aki, ren } = await Person.pair()
+    await runInDurableObject(homeOf(env, ren.id), (home) => void (home.now = () => Date.now() + 2 * 60_000))
+    expect(await online(aki)).toEqual([])
+    // It asks for something, so it is there.
+    await ren.state()
+    expect(await online(aki)).toEqual([ren.id])
+  })
+
+  test('only friends are told', async () => {
+    const { aki, ren } = await Person.pair()
+    const sora = await Person.join('ソラ')
+    await sora.connect()
+    expect(await online(sora)).toEqual([])
+    expect(await homeOf(env, aki.id).isOnline(sora.id)).toBe(false)
+    await ren.ok('DELETE', `/v1/friends/${aki.id}`)
+    expect([await online(aki), await online(ren)]).toEqual([[], []])
   })
 })
 
