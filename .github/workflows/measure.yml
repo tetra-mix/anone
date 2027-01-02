@@ -1,0 +1,23 @@
+# Only on this branch: how much of the processor the published app and the new one take, each on its first screen.
+name: Measure
+on: { push: { branches: [build/mac-0.1.1], paths: [.github/workflows/measure.yml] } }
+permissions: { contents: read, actions: read }
+jobs:
+  measure:
+    runs-on: macos-latest
+    steps:
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir old new out
+          curl -fsSL https://github.com/tetra-mix/anone/releases/download/v0.1.0/anone-mac.app.tar.gz | tar -xzf - -C old
+          gh run download 53303481426 -R tetra-mix/anone -n mac -D dl && tar -xzf dl/anone.app.tar.gz -C new
+          for round in 1 2; do for v in old new; do
+            ANONE_PROFILE=m$round$v $v/anone.app/Contents/MacOS/anone-desktop 2>/dev/null & p=$!
+            sleep 25
+            echo "== $v $round"
+            top -l 4 -s 8 -stats command,cpu,mem -o cpu -n 12 | awk '/^Processes/{n++} n>1' | grep -iE 'anone|webkit|windowserver|CPU usage'
+            screencapture -x out/$v$round.png || true
+            kill $p; sleep 6
+          done; done
+      - uses: actions/upload-artifact@v4
+        with: { name: measure, path: out }
