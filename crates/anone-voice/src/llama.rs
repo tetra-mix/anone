@@ -1,9 +1,12 @@
-//! llama.cpp, on the processor only: the graphics card is there for drawing.
+//! llama.cpp, on the graphics chip of a Mac with Apple silicon, and on the processor anywhere else: there the graphics card is for
+//! drawing.
 
 use crate::{pieces::Pieces, serve::Engine, wire::Ask};
 use anone_mind::model::ModelError;
 use llama_cpp_2::{
+    LlamaBackendDeviceType,
     context::{LlamaContext, params::LlamaContextParams},
+    list_llama_ggml_backend_devices,
     llama_backend::LlamaBackend,
     llama_batch::LlamaBatch,
     model::{LlamaModel, params::LlamaModelParams},
@@ -15,6 +18,8 @@ use std::{num::NonZeroU32, path::Path, thread::available_parallelism};
 const CONTEXT: u32 = 2_048;
 /// So many at once, and then it looks whether anyone still waits.
 const BATCH: usize = 128;
+/// More than any model has.
+const ALL_LAYERS: u32 = 999;
 
 /// What was asked last, without its last token.
 const ASKED: i32 = 0;
@@ -68,27 +73,48 @@ fn pieces(model: &LlamaModel) -> Option<Pieces> {
     Some(Pieces::new(all.filter_map(|id| Some((id.0, vocab.text(id)?.to_str().ok()?, vocab.score(id))))))
 }
 
+/// Whether there is a graphics chip that works in the same memory as the processor, so that it can take the weights right from the
+/// file. A virtual Mac may have none.
+fn has_shared_graphics() -> bool {
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && list_llama_ggml_backend_devices()
+            .iter()
+            .any(|one| matches!(one.device_type, LlamaBackendDeviceType::Gpu | LlamaBackendDeviceType::IntegratedGpu))
+}
+
+fn start(
+    backend: &'static LlamaBackend,
+    file: &Path,
+    on_graphics: bool,
+) -> Option<(&'static LlamaModel, LlamaContext<'static>)> {
+    // The processor wants the weights in another order to be faster. With the file mapped, both of them would stay in memory. The
+    // graphics chip takes them as they are in the file, and then the system can drop them and read them again, without any swap.
+    let params = LlamaModelParams::default()
+        .with_n_gpu_layers(if on_graphics { ALL_LAYERS } else { 0 })
+        .with_use_mmap(on_graphics);
+    let model: &'static LlamaModel = Box::leak(Box::new(LlamaModel::load_from_file(backend, file, &params).ok()?));
+    // The rest is for the mascots, and for whatever the person is doing.
+    let threads = available_parallelism().map_or(2, |all| (all.get() / 2).clamp(1, 4)) as i32;
+    let params = LlamaContextParams::default()
+        .with_n_ctx(NonZeroU32::new(CONTEXT))
+        .with_n_batch(BATCH as u32)
+        .with_n_ubatch(BATCH as u32)
+        .with_n_seq_max(WEIGHED as u32 + MOST_WEIGHED as u32)
+        .with_kv_unified(true)
+        .with_offload_kqv(on_graphics)
+        .with_op_offload(on_graphics)
+        .with_n_threads(threads)
+        .with_n_threads_batch(threads);
+    Some((model, model.new_context(backend, params).ok()?))
+}
+
 impl Llama {
     pub fn open(file: &Path) -> Option<Self> {
         let mut backend = LlamaBackend::init().ok()?;
         backend.void_logs();
         let backend: &'static LlamaBackend = Box::leak(Box::new(backend));
-        // It puts the weights in another order to be faster. With the file mapped, both of them would stay in memory.
-        let params = LlamaModelParams::default().with_n_gpu_layers(0).with_use_mmap(false);
-        let model: &'static LlamaModel = Box::leak(Box::new(LlamaModel::load_from_file(backend, file, &params).ok()?));
-        // The rest is for the mascots, and for whatever the person is doing.
-        let threads = available_parallelism().map_or(2, |all| (all.get() / 2).clamp(1, 4)) as i32;
-        let params = LlamaContextParams::default()
-            .with_n_ctx(NonZeroU32::new(CONTEXT))
-            .with_n_batch(BATCH as u32)
-            .with_n_ubatch(BATCH as u32)
-            .with_n_seq_max(WEIGHED as u32 + MOST_WEIGHED as u32)
-            .with_kv_unified(true)
-            .with_offload_kqv(false)
-            .with_op_offload(false)
-            .with_n_threads(threads)
-            .with_n_threads_batch(threads);
-        let context = model.new_context(backend, params).ok()?;
+        let on_graphics = || has_shared_graphics().then(|| start(backend, file, true)).flatten();
+        let (model, context) = on_graphics().or_else(|| start(backend, file, false))?;
         let pieces = pieces(model);
         Some(Self { model, context, pieces, asked: vec![], stems: vec![] })
     }
