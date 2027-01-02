@@ -33,6 +33,7 @@ use serde::Serialize;
 use std::{
     collections::HashMap,
     fs::{File, TryLockError},
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -292,6 +293,16 @@ pub fn quit(handle: &AppHandle) {
     });
 }
 
+/// Who the app runs as. An update puts a new app in the place of the old one, so what is to outlast it is in a file beside the
+/// data: the name of a profile, in `profile`.
+fn profile_of(asked: Option<String>, folder: Option<PathBuf>) -> String {
+    asked
+        .or_else(|| std::fs::read_to_string(folder?.join("profile")).ok())
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "default".into())
+}
+
 fn main() {
     // The process of the model, which the app starts for itself. It has no window.
     #[cfg(feature = "llama")]
@@ -305,21 +316,6 @@ fn main() {
     }
     #[cfg(target_os = "linux")]
     anone_stage::desktop::prepare();
-    let app = App {
-        server: std::env::var("ANONE_SERVER_URL").unwrap_or_else(|_| SERVER.into()),
-        profile: std::env::var("ANONE_PROFILE").unwrap_or_else(|_| "default".into()),
-        session: Mutex::default(),
-        newborn: Mutex::default(),
-        drafts: Mutex::default(),
-        chat_with: Mutex::default(),
-        menu_of: Mutex::default(),
-        indoors_at: Mutex::default(),
-        heights: Mutex::default(),
-        tries: Mutex::default(),
-        unreadable: AtomicBool::default(),
-        drawn_simply: AtomicBool::default(),
-        lock: Mutex::default(),
-    };
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(keep::plugin());
@@ -327,7 +323,6 @@ fn main() {
     let builder = builder.plugin(revive::plugin());
     builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(app)
         .manage(stage::Shared::default())
         .manage(diary::Memory::default())
         .manage(chatter::Chatter::default())
@@ -340,6 +335,21 @@ fn main() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
+            app.manage(App {
+                server: std::env::var("ANONE_SERVER_URL").unwrap_or_else(|_| SERVER.into()),
+                profile: profile_of(std::env::var("ANONE_PROFILE").ok(), app.path().app_config_dir().ok()),
+                session: Mutex::default(),
+                newborn: Mutex::default(),
+                drafts: Mutex::default(),
+                chat_with: Mutex::default(),
+                menu_of: Mutex::default(),
+                indoors_at: Mutex::default(),
+                heights: Mutex::default(),
+                tries: Mutex::default(),
+                unreadable: AtomicBool::default(),
+                drawn_simply: AtomicBool::default(),
+                lock: Mutex::default(),
+            });
             let handle = app.handle().clone();
             if !handle.state::<App>().is_alone(&handle) {
                 eprintln!("anone is running already");
@@ -368,4 +378,21 @@ fn main() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_profile_is_the_one_asked_for_or_else_the_one_in_the_file() {
+        let folder = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(profile_of(None, None), "default");
+        assert_eq!(profile_of(None, Some(folder.clone())), "default");
+        std::fs::write(folder.join("profile"), "home\n").unwrap();
+        assert_eq!(profile_of(None, Some(folder.clone())), "home");
+        assert_eq!(profile_of(Some("aki".into()), Some(folder.clone())), "aki");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

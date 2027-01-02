@@ -50,7 +50,7 @@ ANONE_PROFILE=ren pnpm dev:desktop:second
 
 | 名前 | 働き |
 |---|---|
-| `ANONE_PROFILE` | 誰として動くか。省くと `default` |
+| `ANONE_PROFILE` | 誰として動くか。省くと、設定のフォルダ（Mac では `~/Library/Application Support/dev.tetra-mix.anone/`）の `profile` というファイルに書いた名前。それも無ければ `default` |
 | `ANONE_SERVER_URL` | つなぐサーバー。省くと `http://localhost:8787`。ビルドのときに付けると、そのアプリの既定になる |
 | `ANONE_PACE=10` | 考える間隔と、日記を話すまでの10分を、10倍の速さにする。開発用のビルドだけ。時計は変わらないので、夜は出かけない |
 | `ANONE_BRAIN=server` | 版1のように、サーバーが考える |
