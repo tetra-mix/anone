@@ -65,7 +65,8 @@ jobs:
       - run: scripts/linux/build.sh
       - name: It starts
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb imagemagick
+          # The package brings what any desktop has and this machine does not, and shows that it can be installed.
+          sudo apt-get update && sudo apt-get install -y xvfb imagemagick ./target/linux/anone-linux.deb
           Xvfb :9 -screen 0 1100x800x24 &
           sleep 2
           DISPLAY=:9 APPIMAGE_EXTRACT_AND_RUN=1 target/linux/anone-linux.AppImage & app=$!
@@ -80,7 +81,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis cmake libclang-dev
+      # Tauri looks for the tray library of the system that it runs on, even when it builds for Windows.
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis cmake libclang-dev libayatana-appindicator3-dev
       - run: rustup target add x86_64-pc-windows-gnu
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
