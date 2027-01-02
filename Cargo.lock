@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "ambit"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "android_system_properties"
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "anone-behavior"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anone-core",
  "serde",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "anone-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anone-mind",
  "anone-peer",
@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "anone-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ambit",
  "anone-core",
@@ -139,7 +139,7 @@ dependencies = [
 
 [[package]]
 name = "anone-eval"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anone-mind",
  "anone-sense",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "anone-head"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anone-core",
  "anone-mind",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "anone-mind"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "anone-peer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anone-mind",
  "iroh",
@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "anone-sense"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anone-mind",
  "libc",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "anone-stage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ambit",
  "anone-behavior",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "anone-voice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anone-mind",
  "llama-cpp-2",
