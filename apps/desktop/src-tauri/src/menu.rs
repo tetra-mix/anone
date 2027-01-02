@@ -16,11 +16,11 @@ const NOBODY: &str = "いまは留守";
 const NO_GUEST: &str = "お客さんはいない";
 const CALL: &str = "そろそろ帰っておいで";
 const DISMISS: &str = "お客さんを帰してあげる";
-const REST: &str = "今日はおやすみ（誰も来ない）";
+const REST: &str = "友達が来ないようにする（朝4時まで）";
 const PUT_AWAY: &str = "画面から隠す";
 const WATCH: &str = "アプリの画面を見る";
 const ROAMS: &str = "動き";
-const QUIET: &str = "今は静かに";
+const QUIET: &str = "話しかけない";
 const HOW_LONG: [(&str, &str, Quiet); 2] =
     [("quiet_hour", "1時間", Quiet::Hour), ("quiet_today", "今日だけ", Quiet::Today)];
 const MAY_TALK: &str = "もう話していいよ";

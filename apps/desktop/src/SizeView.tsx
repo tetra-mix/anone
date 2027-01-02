@@ -9,8 +9,8 @@ const SIDE = 166
 /** How wide it is in the window of the home when it is as large there as on the desktop. */
 export const sideOf = (size: number) => SIDE * size
 
-/** How large the mascots are on the desktop. `isSeen`: someone at the left of it shows that meanwhile. */
-export function SizeView({ size, isSeen, change }: { size: number; isSeen: boolean; change: (size: number) => void }) {
+/** How large the mascots are on the desktop. */
+export function SizeView({ size, change }: { size: number; change: (size: number) => void }) {
   const percent = Math.round(size * 100)
   const set = (percent: number) => {
     change(percent / 100)
@@ -36,14 +36,11 @@ export function SizeView({ size, isSeen, change }: { size: number; isSeen: boole
           <output className="w-12 text-right font-semibold tabular-nums">{percent}%</output>
         </div>
       </Card>
-      <div className="flex min-h-8 items-center justify-between gap-4 px-1">
-        <p className="text-[13px] text-sub">{isSeen ? '左に見えているのが、デスクトップでの大きさです。' : 'デスクトップでの大きさです。'}</p>
-        {percent !== 100 && (
-          <Link className="shrink-0" onClick={() => set(100)}>
-            元に戻す
-          </Link>
-        )}
-      </div>
+      {percent !== 100 && (
+        <div className="flex justify-end px-1">
+          <Link onClick={() => set(100)}>元に戻す</Link>
+        </div>
+      )}
     </>
   )
 }
