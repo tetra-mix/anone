@@ -17,7 +17,7 @@ const answers: Record<string, unknown> = {
   draft: '',
   indoors: [{ mascotId: state.me.mascotId, place: 'own', name: state.me.mascotName, look: null, says: null }],
   is_sharing_explained: true,
-  create_invite: { code: 'anone-himitsu-no-code', expiresAt: Date.now() + 86_400_000 },
+  create_invite: { code: '7K3M-Q9XT', expiresAt: Date.now() + 86_400_000 },
 }
 mockIPC((command) => {
   // There is no Ambit either, and the face on the icon stands in.

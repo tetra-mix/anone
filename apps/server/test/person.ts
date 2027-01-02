@@ -47,7 +47,7 @@ export class Person {
     return this.account.userId
   }
   private get headers(): Record<string, string> {
-    return { authorization: `Bearer ${this.account.token}`, ...(this.local && { [BRAIN_HEADER]: 'local' }), ...(this.key && { [PEER_HEADER]: this.key }) }
+    return { 'cf-connecting-ip': this.id, authorization: `Bearer ${this.account.token}`, ...(this.local && { [BRAIN_HEADER]: 'local' }), ...(this.key && { [PEER_HEADER]: this.key }) }
   }
   get mascot() {
     return this.account.mascotId

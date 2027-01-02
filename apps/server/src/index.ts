@@ -2,6 +2,7 @@ import * as contracts from '@anone/contracts'
 import { type ErrorCode, REVISION_HEADER } from '@anone/contracts'
 import { type Context, Hono } from 'hono'
 import type { z } from 'zod'
+import { inviteOf } from './door.ts'
 import { type Env, doorOf, homeOf, mascotOf } from './env.ts'
 import type { Person } from './home.ts'
 import type { Result } from './result.ts'
@@ -73,7 +74,7 @@ const myHome = (c: C) => homeOf(c.env, c.var.me.userId)
 
 app.get('/health', (c) => c.json({ protocol: contracts.PROTOCOL }))
 
-/** Codes are long, but the operator chooses one of them. The address is only counted, and never kept. */
+/** Codes are short, and the operator chooses one of them. The address is only counted, and never kept. */
 async function limitTries(c: C) {
   const { success } = await c.env.CODE_TRIES.limit({ key: c.req.header('cf-connecting-ip') ?? 'unknown' })
   if (!success) throw new Refusal('TOO_MANY')
@@ -85,8 +86,8 @@ const isOperators = async (c: C, code: string) => !!c.env.SIGNUP_CODE && (await 
 app.post('/v1/codes/check', async (c) => {
   const { code } = await read(c, contracts.checkCode)
   await limitTries(c)
-  const inviterId = homeIdOf(code)
-  const works = inviterId ? await homeOf(c.env, inviterId).offers(code) : await isOperators(c, code)
+  const invite = await inviteOf(c.env, code)
+  const works = invite ? await homeOf(c.env, invite.homeId).offers(invite.code) : await isOperators(c, code)
   if (!works) throw new Refusal('BAD_CODE')
   return c.json(null)
 })
@@ -102,9 +103,9 @@ app.post('/v1/accounts', async (c) => {
   const vacancy = await home.vacancy(token)
   if (vacancy === 'taken') throw new Refusal('CONFLICT')
   if (vacancy === 'mine') return c.json(account, 201)
-  const inviterId = code ? homeIdOf(code) : null
+  const invite = code ? await inviteOf(c.env, code) : null
   if (!code) unwrap(await doorOf(c.env).comesIn())
-  else if (!inviterId && !(await isOperators(c, code))) throw new Refusal('BAD_CODE')
+  else if (!invite && !(await isOperators(c, code))) throw new Refusal('BAD_CODE')
 
   const me: Person = { userId, name, mascotId, mascotName, look }
   await home.init(me, token)
@@ -113,8 +114,8 @@ app.post('/v1/accounts', async (c) => {
     await home.discard()
     throw new Refusal('CONFLICT')
   }
-  if (code && inviterId) {
-    const inviter = await homeOf(c.env, inviterId).welcome(code, me)
+  if (invite) {
+    const inviter = await homeOf(c.env, invite.homeId).welcome(invite.code, me)
     if (!inviter) {
       if (await home.discard()) await mascot.discard(userId)
       throw new Refusal('BAD_CODE')
@@ -150,6 +151,7 @@ app.delete('/v1/me', async (c) => {
 app.post('/v1/invites', async (c) => c.json(unwrap(await myHome(c).createInvite()), 201))
 app.post('/v1/friends', async (c) => {
   const { code } = await read(c, contracts.redeemInvite)
+  await limitTries(c)
   return c.json(unwrap(await myHome(c).redeem(code)))
 })
 app.patch('/v1/friends/:id', async (c) => {

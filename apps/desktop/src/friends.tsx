@@ -116,7 +116,7 @@ export function InviteCode({ invites: { invite, error, make }, hides, copied }: 
             aria-label="招待コード"
             value={invite?.code ?? 'コードを作っています…'}
             onFocus={(e) => e.target.select()}
-            className="h-13.5 w-105 rounded-[18px] bg-field px-5 text-[17px] font-medium text-ellipsis select-text"
+            className={`h-13.5 w-65 rounded-[18px] bg-field px-5 text-center font-medium select-text ${invite ? 'text-[26px] tracking-[0.06em]' : 'text-[17px]'}`}
           />
           <Big className="min-w-37.5" disabled={!invite} onClick={() => void copy().catch(() => {})}>
             <span aria-live="polite">{isCopied ? 'コピーしました' : 'コピー'}</span>
