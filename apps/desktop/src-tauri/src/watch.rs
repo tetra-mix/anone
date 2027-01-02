@@ -134,56 +134,61 @@ fn may_read() -> bool {
 }
 
 fn look_out(app: &AppHandle, eyes: &mut dyn Eyes, asked: &mpsc::Receiver<oneshot::Sender<Vec<Program>>>) {
-    let watch = app.state::<Watch>();
     loop {
-        let is_idle = watch.lock().observer.stage() == Stage::Idle;
+        let is_idle = app.state::<Watch>().lock().observer.stage() == Stage::Idle;
         match asked.recv_timeout(if is_idle { LOOKS } else { WAITS }) {
             Ok(answer) => {
-                let _ = answer.send(eyes.windows().into_iter().map(|window| window.app).collect());
+                let apps = system::round(|| eyes.windows().into_iter().map(|window| window.app).collect());
+                let _ = answer.send(apps);
                 continue;
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        // Nobody looks at anything as long as nothing is allowed, not even at which window is where.
-        if !watch.is_wanted() && is_idle {
-            continue;
-        }
-        let front = eyes.windows().into_iter().next();
-        let has_guest = stage::has_guest(app);
-        let now = Instant::now();
-        let (ended, job) = {
-            let mut inner = watch.lock();
-            let why = inner.observer.notice(front.as_ref(), has_guest, now);
-            let is_late = inner.observer.stage() == Stage::Approach && inner.began.is_some_and(|at| now >= at + GOES);
-            let ended = match why {
-                Some(Refusal::NotAllowed) => Some(Looked::Stopped),
-                Some(_) => Some(Looked::Interrupted),
-                None => (is_late && inner.observer.stop()).then_some(Looked::Stopped),
-            };
-            (ended, inner.observer.job(now))
+        system::round(|| look(app, eyes, is_idle));
+    }
+}
+
+fn look(app: &AppHandle, eyes: &mut dyn Eyes, is_idle: bool) {
+    let watch = app.state::<Watch>();
+    // Nobody looks at anything as long as nothing is allowed, not even at which window is where.
+    if !watch.is_wanted() && is_idle {
+        return;
+    }
+    let front = eyes.windows().into_iter().next();
+    let has_guest = stage::has_guest(app);
+    let now = Instant::now();
+    let (ended, job) = {
+        let mut inner = watch.lock();
+        let why = inner.observer.notice(front.as_ref(), has_guest, now);
+        let is_late = inner.observer.stage() == Stage::Approach && inner.began.is_some_and(|at| now >= at + GOES);
+        let ended = match why {
+            Some(Refusal::NotAllowed) => Some(Looked::Stopped),
+            Some(_) => Some(Looked::Interrupted),
+            None => (is_late && inner.observer.stop()).then_some(Looked::Stopped),
         };
-        if let Some(how) = ended {
-            over(app, how);
-        }
-        let Some(job) = job else { continue };
-        // They go again right after this look. The process that reads ends a while later.
-        let mut reader = words::meanings(app).map(|(_, model)| Topics::new(model));
-        let answer = job.run(eyes, reader.as_mut().map(|reader| reader as &mut dyn Reader));
-        // None: the person has stopped it meanwhile, and has been told so.
-        let Some(result) = watch.lock().observer.take(answer) else { continue };
-        if let Err(why) = &result {
-            log::note(&format!("it did not look at a window: {why}"));
-        }
-        let how = if result.is_ok() { Looked::Done } else { Looked::Stopped };
-        let said = result.ok().flatten().and_then(|found| write_down(app, found));
+        (ended, inner.observer.job(now))
+    };
+    if let Some(how) = ended {
         over(app, how);
-        if let Some(fact) = said {
-            // Otherwise it is in the diary all the same.
-            if !stage::is_quiet(app) {
-                stage::says(app, format!("{fact}。日記につけておくね"));
-                app.state::<App>().with_head(|head, _| head.spoke());
-            }
+    }
+    let Some(job) = job else { return };
+    // They go again right after this look. The process that reads ends a while later.
+    let mut reader = words::meanings(app).map(|(_, model)| Topics::new(model));
+    let answer = job.run(eyes, reader.as_mut().map(|reader| reader as &mut dyn Reader));
+    // None: the person has stopped it meanwhile, and has been told so.
+    let Some(result) = watch.lock().observer.take(answer) else { return };
+    if let Err(why) = &result {
+        log::note(&format!("it did not look at a window: {why}"));
+    }
+    let how = if result.is_ok() { Looked::Done } else { Looked::Stopped };
+    let said = result.ok().flatten().and_then(|found| write_down(app, found));
+    over(app, how);
+    if let Some(fact) = said {
+        // Otherwise it is in the diary all the same.
+        if !stage::is_quiet(app) {
+            stage::says(app, format!("{fact}。日記につけておくね"));
+            app.state::<App>().with_head(|head, _| head.spoke());
         }
     }
 }

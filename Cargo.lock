@@ -195,6 +195,7 @@ version = "0.1.0"
 dependencies = [
  "anone-mind",
  "libc",
+ "objc2",
  "objc2-app-kit",
  "objc2-application-services",
  "objc2-core-foundation",
