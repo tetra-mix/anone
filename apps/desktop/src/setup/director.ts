@@ -1,7 +1,7 @@
 import type { Look } from '@anone/contracts'
 import { ADDS, CODES, DOOR, HOUSES, TELLS } from '../friends.tsx'
 import type { Act } from '../host.ts'
-import { type Face, Faces } from './faces.ts'
+import { type Cut, type Face, Faces } from './faces.ts'
 import { SAMPLES } from './looks.ts'
 import { type Key, along, clamp, during, gently, leap } from './motion.ts'
 import { type Actor, PARTS, SCALE, actorsAt, timeIn } from './play.ts'
@@ -60,6 +60,8 @@ export interface Frame {
   shadows: { x: number; y: number; width: number; height: number; opacity: number }[]
   bubbles: { id: string; x: number; y: number; text: string; since: number; left: number }[]
   film: Film | null
+  /** What is taken away from the picture of the mascots. */
+  cuts?: Cut[]
 }
 
 /** How much there is to see of each thing in the window of the introduction, and the time in the part. */
@@ -285,6 +287,7 @@ export class Director {
       this.others.push({ act: friend, ground })
     }
     frame.acts.push(...this.faces.acts(now, this.still))
+    frame.cuts = this.faces.cuts()
     if (this.scene === 'watch') {
       const t = this.still ? 9 : now - this.since
       const size = along(t, [[0.7, 0], [1.05, 1, 'over']])

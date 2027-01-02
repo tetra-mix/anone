@@ -23,16 +23,18 @@ interface FriendsProps {
   isExplained: boolean
   explained: () => void
   lookOf: (friend: Friend) => Look | null
+  /** null: that is not known. */
+  online: string[] | null
 }
 
-export function Friends({ page, go, open, snapshot, state, room, invites, isExplained, explained, lookOf }: FriendsProps) {
+export function Friends({ page, go, open, snapshot, state, room, invites, isExplained, explained, lookOf, online }: FriendsProps) {
   const { me, friends, visits } = state
   const list = useRef<HTMLDivElement>(null)
   const faces = useFaces(list, [page, ...friends.map((friend) => friend.userId)].join(' '))
   useEffect(() => {
-    const looks = faces.flatMap(({ id, at }) => {
-      const friend = friends.find((one) => one.userId === id)
-      return friend ? [{ id, at, look: lookOf(friend) }] : []
+    const looks = faces.flatMap((face) => {
+      const friend = friends.find((one) => one.userId === face.id)
+      return friend ? [{ ...face, look: lookOf(friend) }] : []
     })
     room.list(page === 'houses' ? looks : [], performance.now() / 1000)
   }, [room, page, faces, friends])
@@ -69,9 +71,7 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
               id: friend.userId,
               person: friend.name,
               mascot: friend.mascotName,
-              now: visits.some((visit) => visit.mascotId === friend.mascotId && visit.hostId === me.userId && visit.state === 'active')
-                ? `${friend.mascotName}は、ここに遊びに来ています`
-                : `${friend.mascotName}と暮らしています`,
+              isOnline: online?.includes(friend.userId),
             }))}
             byItself={snapshot.ownHead ? snapshot.goesByItself : null}
             // Where it went by itself is for it to tell. Only the cushion gives that away.

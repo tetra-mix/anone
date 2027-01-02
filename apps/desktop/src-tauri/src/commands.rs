@@ -98,8 +98,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         update_state,
         look_for_update,
         install_update,
+        put_off_update,
+        open_release_notes,
         create_invite,
         redeem_invite,
+        friends_online,
         set_receive,
         set_note,
         set_reply,
@@ -531,6 +534,18 @@ async fn install_update(handle: AppHandle) -> Answer {
 }
 
 #[tauri::command]
+async fn put_off_update(handle: AppHandle) {
+    update::put_off(&handle);
+}
+
+/// What is new in the version that there is to change to.
+#[tauri::command]
+async fn open_release_notes(handle: AppHandle) -> Answer {
+    let page = update::notes(&handle).ok_or("CONFLICT")?;
+    tauri_plugin_opener::open_url(page, None::<&str>).map_err(|_| "INTERNAL".into())
+}
+
+#[tauri::command]
 async fn create_invite(handle: AppHandle, app: State<'_, App>) -> Answer<Invite> {
     if app.engine().is_none() {
         return newborn::invite(&handle).await.map_err(code);
@@ -545,6 +560,12 @@ async fn create_invite(handle: AppHandle, app: State<'_, App>) -> Answer<Invite>
 #[tauri::command]
 async fn redeem_invite(app: State<'_, App>, code: &str) -> Answer {
     change(&app, async |api| api.redeem_invite(code).await).await
+}
+
+/// Which friends have their app open right now.
+#[tauri::command]
+async fn friends_online(app: State<'_, App>) -> Answer<Vec<Uuid>> {
+    engine(&app)?.api().friends_online().await.map_err(code)
 }
 
 #[tauri::command]

@@ -198,6 +198,7 @@ export class Room implements Leads {
       if (!isShown) this.members.delete(id)
     }
     frame.acts.push(...this.faces.acts(now, this.still))
+    frame.cuts = this.faces.cuts()
     // The own one is in front.
     frame.acts.sort((a, b) => Number(a.who === 'own') - Number(b.who === 'own'))
     const pops = frame.bubbles.some(({ since, left }) => since < 0.6 || left < 0.3)

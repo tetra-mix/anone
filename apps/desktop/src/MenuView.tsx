@@ -1,22 +1,24 @@
+import { Getting, useUpdate } from './AboutView.tsx'
 import { Beside, type Tail, useTail } from './Beside.tsx'
-import { type Choice, type Menu, type Snapshot, host, useHost } from './host.ts'
-import { Name, Toggle, useEscape } from './ui.tsx'
+import { type Choice, type Menu, type Snapshot, type Update, host, useAction, useHost } from './host.ts'
+import { Name, Problem, Toggle, useEscape } from './ui.tsx'
 
 const close = () => void host.close()
 
-/** What a right click on a mascot brings up, or on what the own one has left here. */
+/** What a right click on a mascot brings up, or on what the own one has left here. That of a guest has only what is done with this guest. */
 export function MenuView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const menu = useHost('menu', host.menu)
+  const update = useUpdate()
   const tail = useTail()
   useEscape(close)
-  return <MenuBubble snapshot={snapshot} menu={menu} tail={tail} />
+  return <MenuBubble snapshot={snapshot} menu={menu} update={update} tail={tail} />
 }
 
 const ROAMS = { roams_never: '動かない', roams_sometimes: 'ときどき', roams_often: 'よく動く' }
 const QUIET = { may_talk: 'オフ', quiet_hour: '1時間', quiet_today: '今日だけ' }
 
-export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null; menu: Menu | null; tail: Tail | null }) {
+export function MenuBubble({ snapshot, menu, update, tail }: { snapshot: Snapshot | null; menu: Menu | null; update: Update | null; tail: Tail | null }) {
   const state = snapshot?.state
   const visits = state?.visits.filter((visit) => visit.state === 'active') ?? []
   const guest = visits.find((visit) => visit.hostId === state?.me.userId)
@@ -45,29 +47,39 @@ export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null
                 話す
               </Tile>
             )}
-            <Tile icon="M12 6.5C10 5 7 4.5 3.5 4.5v13C7 17.5 10 18 12 19.5c2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5Zm0 0v13" onClick={go('diary')}>
-              日記
-            </Tile>
-            <Tile icon="M3.5 11 12 4l8.5 7M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5M10 20v-5h4v5" onClick={go('home')}>
-              家
-            </Tile>
+            {!isGuest && (
+              <>
+                <Tile icon="M12 6.5C10 5 7 4.5 3.5 4.5v13C7 17.5 10 18 12 19.5c2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5Zm0 0v13" onClick={go('diary')}>
+                  日記
+                </Tile>
+                <Tile icon="M3.5 11 12 4l8.5 7M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5M10 20v-5h4v5" onClick={go('home')}>
+                  家
+                </Tile>
+              </>
+            )}
           </div>
 
-          {away && away.called !== 'coming' && <Wide onClick={go('call')}>そろそろ帰っておいで</Wide>}
+          {!isGuest && away && away.called !== 'coming' && <Wide onClick={go('call')}>そろそろ帰っておいで</Wide>}
           {guest && <Wide onClick={go('dismiss')}>{guest.mascotName}を帰してあげる</Wide>}
 
-          <div data-panel className="divide-y divide-line rounded-2xl bg-panel px-3">
-            <Choose label="今は静かに" all={QUIET} now={menu.quiet ? `quiet_${menu.quiet}` : 'may_talk'} choose={host.choose} />
-            <Choose label="動き" all={ROAMS} now={`roams_${menu.roams}`} choose={host.choose} />
-            {menu.watches !== null && <Setting label="アプリの画面を見る" on={menu.watches} onClick={set('watch')} />}
-            {/* Before there is a friend, nobody comes anyway. */}
-            {(state.friends.length > 0 || rests) && <Setting label="今日はおやすみ" hint="誰も遊びに来ません" on={rests} onClick={set('rest')} />}
-          </div>
+          {!isGuest && (
+            <>
+              <div data-panel className="divide-y divide-line rounded-2xl bg-panel px-3">
+                <Choose label="話しかけない" all={QUIET} now={menu.quiet ? `quiet_${menu.quiet}` : 'may_talk'} choose={host.choose} />
+                <Choose label="動き" all={ROAMS} now={`roams_${menu.roams}`} choose={host.choose} />
+                {menu.watches !== null && <Setting label="アプリの画面を見る" on={menu.watches} onClick={set('watch')} />}
+                {/* Before there is a friend, nobody comes anyway. */}
+                {(state.friends.length > 0 || rests) && <Setting label="友達が来ないようにする" hint="朝4時まで、誰も遊びに来ません" on={rests} onClick={set('rest')} />}
+              </div>
 
-          <div className="flex justify-between">
-            <Small onClick={go('hide')}>画面から隠す</Small>
-            <Small onClick={go('quit')}>終了</Small>
-          </div>
+              {update?.next && <ToUpdate update={update} />}
+
+              <div className="flex justify-between">
+                <Small onClick={go('hide')}>画面から隠す</Small>
+                <Small onClick={go('quit')}>終了</Small>
+              </div>
+            </>
+          )}
         </div>
       )}
     </Beside>
@@ -100,15 +112,34 @@ const Tile = ({ icon, children, onClick }: { icon: string; children: string; onC
   </button>
 )
 
-const Wide = ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => (
+const Wide = ({ children, primary, ...props }: { children: React.ReactNode; primary?: boolean; disabled?: boolean; onClick: () => void }) => (
   <button
     type="button"
-    className="block min-h-10 w-full truncate rounded-full bg-quiet px-4 text-[13px] font-semibold transition hover:bg-line active:scale-98 motion-reduce:transition-none"
-    onClick={onClick}
+    className={`block min-h-10 w-full truncate rounded-full px-4 text-[13px] font-semibold transition active:scale-98 disabled:opacity-45 motion-reduce:transition-none ${primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-quiet hover:bg-line'}`}
+    {...props}
   >
     {children}
   </button>
 )
+
+/** The app ends with it, so the menu stays until then and shows how far it is. */
+function ToUpdate({ update }: { update: Update }) {
+  const { busy, error, run } = useAction()
+  return (
+    <>
+      {update.getting === null ? (
+        <Wide primary disabled={busy} onClick={() => run(host.installUpdate)}>
+          v{update.next} に更新して開き直す
+        </Wide>
+      ) : (
+        <div className="flex min-h-10 flex-col justify-center px-1">
+          <Getting part={update.getting} />
+        </div>
+      )}
+      <Problem text={error} />
+    </>
+  )
+}
 
 const Choose = <T extends Choice>({ label, all, now, choose }: { label: string; all: Record<T, string>; now: T; choose: (id: T) => Promise<void> }) => (
   <div role="group" aria-label={label} className="flex min-h-11 items-center justify-between gap-2">
@@ -119,7 +150,7 @@ const Choose = <T extends Choice>({ label, all, now, choose }: { label: string; 
           key={id}
           type="button"
           aria-pressed={now === id}
-          className="min-h-7 rounded-full px-2.5 text-xs font-semibold whitespace-nowrap transition-colors aria-pressed:bg-ink aria-pressed:text-paper motion-reduce:transition-none"
+          className="min-h-7 rounded-full px-2 text-xs font-semibold whitespace-nowrap transition-colors aria-pressed:bg-ink aria-pressed:text-paper motion-reduce:transition-none"
           onClick={() => void choose(id)}
         >
           {name}

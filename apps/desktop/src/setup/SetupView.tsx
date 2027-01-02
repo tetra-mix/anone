@@ -117,7 +117,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
   useEffect(() => {
     if (scene !== 'houses') return
     director.list(
-      faces.map(({ id, at }) => ({ id, at, look: friends.find((friend) => friend.userId === id)?.look ?? null })),
+      faces.map((face) => ({ ...face, look: friends.find((friend) => friend.userId === face.id)?.look ?? null })),
       performance.now() / 1000,
     )
   }, [scene, faces])
@@ -381,7 +381,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
         {scene === 'houses' && (
           <>
             <Houses
-              homes={friends.map((friend) => ({ id: friend.userId, person: friend.name, mascot: friend.mascotName, now: `${friend.mascotName}と暮らしています` }))}
+              homes={friends.map((friend) => ({ id: friend.userId, person: friend.name, mascot: friend.mascotName }))}
               byItself={snapshot.goesByItself}
               canGo={(id) => (id === newborn?.sentTo ? 'このあと行きます' : true)}
               go={async (id) => {

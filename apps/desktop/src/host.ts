@@ -12,6 +12,8 @@ export interface Update {
   /** Whether this app can change to a newer one at all. */
   possible: boolean
   next: string | null
+  /** Whether it is said beside the mascot, too. */
+  tells: boolean
   /** From 0 to 1. */
   getting: number | null
 }
@@ -268,9 +270,15 @@ export const host = {
   lookForUpdate: () => invoke<void>('look_for_update'),
   /** The app ends with this, and the new one starts. */
   installUpdate: () => invoke<void>('install_update'),
+  /** Of the newer version. */
+  openReleaseNotes: () => invoke<void>('open_release_notes'),
+  /** Nothing of it beside the mascot until the app starts the next time. */
+  putOffUpdate: () => invoke<void>('put_off_update'),
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),
   redeemInvite: (code: string) => invoke<void>('redeem_invite', { code }),
+  /** Which of the friends have their app open right now. */
+  friendsOnline: () => invoke<string[]>('friends_online'),
   setReceive: (friend: string, receive: ReceiveMode) => invoke<void>('set_receive', { friend, receive }),
   setNote: (friend: string, note: string | null) => invoke<void>('set_note', { friend, note }),
   setReply: (mascot: string, visit: string, note: string) => invoke<void>('set_reply', { mascot, visit, note }),

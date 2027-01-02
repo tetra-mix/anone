@@ -238,6 +238,7 @@ name = "anone-voice"
 version = "0.1.1"
 dependencies = [
  "anone-mind",
+ "libc",
  "llama-cpp-2",
  "reqwest",
  "serde",

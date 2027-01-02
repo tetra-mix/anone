@@ -149,6 +149,7 @@ app.delete('/v1/me', async (c) => {
 })
 
 app.post('/v1/invites', async (c) => c.json(unwrap(await myHome(c).createInvite()), 201))
+app.get('/v1/friends/online', async (c) => c.json({ online: await myHome(c).friendsOnline() } satisfies contracts.Online))
 app.post('/v1/friends', async (c) => {
   const { code } = await read(c, contracts.redeemInvite)
   await limitTries(c)

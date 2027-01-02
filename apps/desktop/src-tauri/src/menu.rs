@@ -8,7 +8,7 @@ use tauri::{
 };
 use uuid::Uuid;
 
-use crate::{App, chatter, chatter::Quiet, commands, log, quit, stage, unix_now, watch, windows};
+use crate::{App, chatter, chatter::Quiet, commands, log, quit, stage, unix_now, update as updates, watch, windows};
 
 const HOME: &str = "家を開く";
 const DIARY: &str = "日記を読む";
@@ -16,11 +16,11 @@ const NOBODY: &str = "いまは留守";
 const NO_GUEST: &str = "お客さんはいない";
 const CALL: &str = "そろそろ帰っておいで";
 const DISMISS: &str = "お客さんを帰してあげる";
-const REST: &str = "今日はおやすみ（誰も来ない）";
+const REST: &str = "友達が来ないようにする（朝4時まで）";
 const PUT_AWAY: &str = "画面から隠す";
 const WATCH: &str = "アプリの画面を見る";
 const ROAMS: &str = "動き";
-const QUIET: &str = "今は静かに";
+const QUIET: &str = "話しかけない";
 const HOW_LONG: [(&str, &str, Quiet); 2] =
     [("quiet_hour", "1時間", Quiet::Hour), ("quiet_today", "今日だけ", Quiet::Today)];
 const MAY_TALK: &str = "もう話していいよ";
@@ -29,7 +29,6 @@ const HOW_OFTEN: [(&str, &str, Roams); 3] = [
     ("roams_sometimes", "ときどき", Roams::Sometimes),
     ("roams_often", "よく動く", Roams::Often),
 ];
-const UPDATE: &str = "新しい版があります";
 const NO_UPDATE: &str = concat!("anone ", env!("CARGO_PKG_VERSION"));
 const QUIT: &str = "終了";
 
@@ -126,9 +125,17 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 /// What is chosen in the tray, and in the menu beside a mascot.
 pub fn choose(app: &AppHandle, id: &str) {
     match id {
-        // The window of the home says what comes with it, and has the button.
-        "home" | "update" => {
+        "home" => {
             let _ = windows::open_home(app);
+        }
+        "update" => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                // The tray cannot say that it failed. The home can try again.
+                if updates::install(&app).await.is_err() {
+                    let _ = windows::open_home(&app);
+                }
+            });
         }
         "diary" => {
             let _ = windows::open_diary(app);
@@ -203,10 +210,10 @@ pub fn check_watch(app: &AppHandle, on: bool) {
     tell(app);
 }
 
-/// Says in the tray that there is a newer version.
-pub fn tell_update(app: &AppHandle) {
+/// Lets the person change to a newer version from the tray.
+pub fn tell_update(app: &AppHandle, version: &str) {
     let item = &app.state::<Items>().update;
-    let _ = item.set_text(UPDATE);
+    let _ = item.set_text(format!("v{version} に更新して開き直す"));
     let _ = item.set_enabled(true);
 }
 

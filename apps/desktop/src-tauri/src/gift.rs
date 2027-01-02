@@ -1,12 +1,14 @@
 //! Something that the own mascot has come by, which its person is to know of. It comes up beside the mascot and stays there until the
 //! person has answered, as nobody knows whether they are at the PC. It never takes the keyboard away from what they do.
+//!
+//! That there is a newer version of the app is said in the same place, after that. See update.rs.
 
 use anone_mind::Listener;
 use anone_voice::{Say, Scene, set_phrase};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{App, diary, log, manner, stage, windows};
+use crate::{App, diary, log, manner, stage, update, windows};
 
 #[derive(Clone, Serialize)]
 pub struct Gift {
@@ -33,13 +35,14 @@ pub fn waiting(handle: &AppHandle) -> Option<Gift> {
     Some(Gift { id: thing.id, says })
 }
 
-/// Shows it once there is one and the mascot is there to show it. Call it now and then.
+/// Shows it, or that there is a newer version, once there is one and the mascot is there to show it. Call it now and then.
 pub fn update(handle: &AppHandle) {
     let gift = waiting(handle);
     let _ = handle.emit("gift", &gift);
-    let shown = if gift.is_some() { windows::open_gift(handle) } else { windows::close_gift(handle) };
+    let shown =
+        if gift.is_some() || update::tells(handle) { windows::open_gift(handle) } else { windows::close_gift(handle) };
     if let Err(error) = shown {
-        log::note(&format!("the new thing was not shown: {error}"));
+        log::note(&format!("what is new was not shown: {error}"));
     }
 }
 

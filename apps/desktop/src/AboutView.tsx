@@ -2,20 +2,40 @@ import { useEffect, useState } from 'react'
 import { type Update, host, useAction, useHost } from './host.ts'
 import { Button, Card, Link, Problem, Row, Rows, Tabs, useEscape } from './ui.tsx'
 
+/** `part`: how much of the newer version is here, from 0 to 1. */
+export const Getting = ({ part }: { part: number }) => (
+  <div role="progressbar" aria-label="更新を受け取っています" aria-valuenow={Math.floor(part * 100)} className="h-2.5 overflow-hidden rounded-full bg-line">
+    <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${part * 100}%` }} />
+  </div>
+)
+
+/** `next`: the newer version. */
+export const canChangeTo = (next: string) => `v${next} に更新できます`
+
+/** What is new in it, in the browser. */
+export function ReleaseNotes() {
+  const { busy, error, run } = useAction()
+  return (
+    <>
+      <Link className="block" disabled={busy} onClick={() => run(host.openReleaseNotes)}>
+        リリースノートを開く
+      </Link>
+      <Problem text={error} />
+    </>
+  )
+}
+
 /** What the person can press to change to the newer version, and how far that is. */
 function Change({ update }: { update: Update }) {
   const { busy, error, run } = useAction()
-  const { getting } = update
   return (
     <>
-      {getting === null ? (
+      {update.getting === null ? (
         <Button primary disabled={busy} onClick={() => run(host.installUpdate)}>
           更新して開き直す
         </Button>
       ) : (
-        <div role="progressbar" aria-label="新しい版を受け取っています" aria-valuenow={Math.floor(getting * 100)} className="h-2.5 overflow-hidden rounded-full bg-line">
-          <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${getting * 100}%` }} />
-        </div>
+        <Getting part={update.getting} />
       )}
       <Problem text={error} />
     </>
@@ -30,8 +50,8 @@ export function Newer({ update }: { update: Update | null }) {
   return (
     <Card>
       <div>
-        <p className="text-lg font-bold">新しい版があります</p>
-        <p className="text-sm text-sub">いまは{update.version}、新しい版は{update.next}です。記憶と日記は、そのまま残ります。</p>
+        <p className="text-lg font-bold">{canChangeTo(update.next)}</p>
+        <ReleaseNotes />
       </div>
       <Change update={update} />
     </Card>
@@ -46,7 +66,7 @@ export function Outdated({ update }: { update: Update | null }) {
     if (mayLook) void run(host.lookForUpdate)
   }, [mayLook])
   if (update?.next) return <Newer update={update} />
-  return <p className="text-center text-sub">{busy ? '新しい版を探しています…' : 'リリースページから、新しい版を入れてください。'}</p>
+  return <p className="text-center text-sub">{busy ? '更新を探しています…' : 'リリースページから更新できます。'}</p>
 }
 
 export function About({ update, licenses }: { update: Update | null; licenses: () => void }) {
@@ -59,7 +79,7 @@ export function About({ update, licenses }: { update: Update | null; licenses: (
       <Rows>
         {update && (
           <div className="space-y-3">
-            <Row title={`anone ${update.version}`} hint={isNewest && !update.next ? '最新の版です' : undefined}>
+            <Row title={`anone ${update.version}`} hint={isNewest && !update.next ? '最新です' : undefined}>
               {update.possible && !update.next && (
                 <Button disabled={busy} onClick={async () => setNewest(await run(host.lookForUpdate))}>
                   更新を確認
