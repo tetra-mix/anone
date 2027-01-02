@@ -269,7 +269,7 @@ URL やファイル名は形の検査で断るので、友人が選んだ見た�
 | 持つ、離す、撫でる、気づく、舟をこぐ、隠れる、落ちる | `crates/stage/src/director/` のテスト |
 | どの窓のどこに立てるか、落下と跳躍の道筋、体の揺れ | `crates/stage/src/ledge.rs`、`body.rs` のテスト |
 | 机の上での行動が、それぞれ合う場面でだけ選ばれること | `crates/stage/src/antics.rs` のテスト。窓、カーソル、端の主なものは Linux（X11）の本物の窓でも、`examples/antics.rs` で見た |
-| ほかの窓に乗り、運ばれ、閉じると落ちること | Linux（X11）の本物の窓で手動。Wayland は、乗ることと運ばれることを、仮の画面の Sway 1.9、KDE 5.27、GNOME 46 で手動（GNOME 48 は乗ることだけ） |
+| ほかの窓に乗り、運ばれ、閉じると落ちること | Linux（X11）の本物の窓で手動。Wayland は、乗ることと運ばれることを、仮の画面の Sway 1.9、KDE 5.27、GNOME 46 で手動（GNOME 48 は乗ることだけ）。GNOME 51 は、拡張機能だけを、代わりの小さなアプリと仮の画面で手動 |
 | 描画の失敗、仮の絵、描き直し、ログ、二つ目を起動したとき | 待つ間隔は `crates/stage/src/artist.rs` のテスト。全体は Linux の実際のアプリで、モデルの一覧を隠して戻して手動 |
 | 個体の出し入れ、仕草、考え中 | `crates/ambit/tests`、`crates/stage/src/cast.rs` のテスト（画素を調べる） |
 | 名前と座布団の絵、長い名前 | `crates/stage/src/overlay.rs` のテスト |

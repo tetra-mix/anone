@@ -142,8 +142,7 @@ pub fn is_installed() -> bool {
 
 /// An extension from an older version of the app gives way to the one in this. GNOME takes it when the person signs in next.
 pub fn renew() {
-    let (name, text) = FILES[1];
-    if std::fs::read_to_string(folder().join(name)).is_ok_and(|there| there != text) {
+    if folder().join("extension.js").exists() && !is_installed() {
         for (name, text) in FILES {
             let _ = std::fs::write(folder().join(name), text);
         }
