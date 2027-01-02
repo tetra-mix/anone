@@ -217,7 +217,7 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
   const hasOffers = snapshot.ownHead && offers !== null && offers.some((offer) => offer.job === 'words')
   const isGetting = Boolean(offers?.some((offer) => offer.getting !== null))
   const tabs: { id: Tab; name: string }[] = [
-    { id: 'home', name: 'ホーム' },
+    { id: 'home', name: '家' },
     { id: 'friends', name: '友達' },
     { id: 'settings', name: '設定' },
   ]
