@@ -12,11 +12,15 @@ use std::{
     rc::Rc,
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
     backend::Backend,
     delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
-    protocol::{wl_pointer::WlPointer, wl_registry::WlRegistry, wl_seat::WlSeat},
+    protocol::{
+        wl_pointer::WlPointer,
+        wl_registry::WlRegistry,
+        wl_seat::{self, WlSeat},
+    },
 };
 use wayland_protocols::wp::relative_pointer::zv1::client::{
     zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
@@ -24,13 +28,18 @@ use wayland_protocols::wp::relative_pointer::zv1::client::{
 };
 
 /// The steps since they were last taken.
-#[derive(Default)]
-struct Steps(f64, f64);
+struct Steps {
+    right: f64,
+    down: f64,
+    manager: ZwpRelativePointerManagerV1,
+    /// None while there is no mouse.
+    mouse: Option<WlPointer>,
+}
 
 impl Dispatch<ZwpRelativePointerV1, ()> for Steps {
     fn event(steps: &mut Self, _: &ZwpRelativePointerV1, event: Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let Event::RelativeMotion { dx, dy, .. } = event {
-            (steps.0, steps.1) = (steps.0 + dx, steps.1 + dy);
+            (steps.right, steps.down) = (steps.right + dx, steps.down + dy);
         }
     }
 }
@@ -47,7 +56,27 @@ impl Dispatch<WlRegistry, GlobalListContents> for Steps {
     }
 }
 
-delegate_noop!(Steps: ignore WlSeat);
+impl Dispatch<WlSeat, ()> for Steps {
+    /// Mice come and go. Whoever asks for one while there has never been any is thrown out by the desktop.
+    fn event(
+        steps: &mut Self,
+        seat: &WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        handle: &QueueHandle<Self>,
+    ) {
+        let wl_seat::Event::Capabilities { capabilities: WEnum::Value(has) } = event else { return };
+        if !has.contains(wl_seat::Capability::Pointer) {
+            steps.mouse = None;
+        } else if steps.mouse.is_none() {
+            let mouse = seat.get_pointer(handle, ());
+            steps.manager.get_relative_pointer(&mouse, handle, ());
+            steps.mouse = Some(mouse);
+        }
+    }
+}
+
 delegate_noop!(Steps: ignore WlPointer);
 delegate_noop!(Steps: ZwpRelativePointerManagerV1);
 
@@ -65,13 +94,15 @@ fn count(display: &gdk::Display) -> Option<Counter> {
         Backend::from_foreign_display(display.cast())
     };
     let connection = Connection::from_backend(backend);
-    let (globals, queue) = registry_queue_init::<Steps>(&connection).ok()?;
+    let (globals, mut queue) = registry_queue_init::<Steps>(&connection).ok()?;
     let handle = queue.handle();
-    let manager: ZwpRelativePointerManagerV1 = globals.bind(&handle, 1..=1, ()).ok()?;
-    let seat: WlSeat = globals.bind(&handle, 1..=1, ()).ok()?;
-    manager.get_relative_pointer(&seat.get_pointer(&handle, ()), &handle, ());
+    let manager = globals.bind(&handle, 1..=1, ()).ok()?;
+    let _seat: WlSeat = globals.bind(&handle, 1..=1, ()).ok()?;
+    let mut steps = Steps { right: 0.0, down: 0.0, manager, mouse: None };
+    // By then it is known whether there is a mouse.
+    queue.roundtrip(&mut steps).ok()?;
     connection.flush().ok()?;
-    Some(Counter { queue, steps: Steps::default() })
+    Some(Counter { queue, steps })
 }
 
 thread_local! {
@@ -138,8 +169,8 @@ fn take() -> Option<(f64, f64)> {
     COUNTER.with_borrow_mut(|counter| {
         let counter = counter.as_mut()?.as_mut()?;
         counter.queue.dispatch_pending(&mut counter.steps).ok()?;
-        let Steps(x, y) = std::mem::take(&mut counter.steps);
-        Some((x, y))
+        let steps = &mut counter.steps;
+        Some((std::mem::take(&mut steps.right), std::mem::take(&mut steps.down)))
     })
 }
 

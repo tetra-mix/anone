@@ -14,6 +14,8 @@ mod menu;
 mod network;
 mod newborn;
 mod outings;
+#[cfg(target_os = "linux")]
+mod revive;
 mod stage;
 #[cfg(feature = "ambit")]
 mod theater;
@@ -321,6 +323,8 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(keep::plugin());
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(revive::plugin());
     builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app)

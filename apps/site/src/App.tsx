@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Hills } from '../../desktop/src/home/Hills.tsx'
-import { type System, downloads, isOut, links, systemOf } from './release.ts'
+import { type System, downloads, isOut, linuxFiles, links, systemOf } from './release.ts'
 
 const file = (name: string) => `${import.meta.env.BASE_URL}${name}`
 
@@ -95,20 +95,27 @@ function Buttons({ className = '' }: { className?: string }) {
   if (!isOut) {
     return <p className={`mx-auto w-fit rounded-full bg-ink px-7 py-3 font-semibold text-paper ${className}`}>もうすぐ公開します</p>
   }
-  const all: System[] = mine === 'windows' ? ['windows', 'mac'] : ['mac', 'windows']
+  const all: System[] = mine === 'windows' ? ['windows', 'mac'] : mine === 'linux' ? ['linux', 'mac', 'windows'] : ['mac', 'windows']
   return (
-    <div className={`flex flex-wrap justify-center gap-3 ${className}`}>
-      {all.map((system) => (
-        <a
-          key={system}
-          href={downloads[system].href}
-          className={`inline-flex min-h-[54px] items-center rounded-full px-7 font-semibold transition duration-200 active:scale-96 motion-reduce:transition-none ${
-            system === all[0] ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-paper hover:bg-field'
-          }`}
-        >
-          {downloads[system].name}版をダウンロード
+    <div className={className}>
+      <div className="flex flex-wrap justify-center gap-3">
+        {all.map((system) => (
+          <a
+            key={system}
+            href={downloads[system].href}
+            className={`inline-flex min-h-[54px] items-center rounded-full px-7 font-semibold transition duration-200 active:scale-96 motion-reduce:transition-none ${
+              system === all[0] ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-paper hover:bg-field'
+            }`}
+          >
+            {downloads[system].name}版をダウンロード
+          </a>
+        ))}
+      </div>
+      {mine !== 'linux' && (
+        <a href={downloads.linux.href} className="mt-3 inline-flex min-h-11 items-center text-[15px] font-semibold underline underline-offset-4">
+          Linux版（ベータ）
         </a>
-      ))}
+      )}
     </div>
   )
 }
@@ -281,6 +288,47 @@ const Opening = () => (
   </div>
 )
 
+const LINUX = [
+  {
+    name: 'Ubuntu、Debian',
+    file: 'deb',
+    href: linuxFiles.deb,
+    text: 'Ubuntu 24.04以降、Debian 13以降で使えます。ダウンロードしたフォルダで、次を実行します。',
+    command: 'sudo apt install ./anone-linux.deb',
+  },
+  {
+    name: 'そのほか',
+    file: 'AppImage',
+    href: linuxFiles.appImage,
+    text: 'インストールせずに動きます。2024年より前のLinuxでは動きません。ダウンロードしたフォルダで、次を実行します。',
+    command: 'chmod +x anone-linux.AppImage && ./anone-linux.AppImage',
+  },
+]
+
+const Linux = () => (
+  <div id="linux" className="mx-auto mt-14 max-w-3xl scroll-mt-6 text-left">
+    <h3 className="text-center text-[22px] font-bold">Linux版（ベータ）</h3>
+    <p className="mx-auto mt-2 max-w-xl text-center text-[15px] text-sub text-balance [word-break:auto-phrase]">まだ試している途中の版です。うまく動かないことがあります。</p>
+    <div className="mt-6 grid gap-5 md:grid-cols-2">
+      {LINUX.map(({ name, file, href, text, command }) => (
+        <section key={name} className="min-w-0 rounded-[20px] bg-panel p-6">
+          <h4 className="font-bold">{name}</h4>
+          <p className="mt-2 text-[15px] leading-relaxed">{text}</p>
+          <code className="mt-3 block rounded-xl bg-paper px-4 py-3 text-[13px] leading-relaxed [overflow-wrap:anywhere]">{command}</code>
+          <a href={href} className="mt-3 inline-flex min-h-11 items-center text-[15px] font-semibold underline underline-offset-4">
+            {file}をダウンロード
+          </a>
+        </section>
+      ))}
+    </div>
+    <ul className="mx-auto mt-6 max-w-2xl list-disc space-y-1.5 pl-5 text-[15px] leading-relaxed">
+      <li>アプリの画面を見て覚えることは、Linuxではまだできません。</li>
+      <li>GNOMEでウィンドウに乗るには、拡張機能が要ります。anoneの「設定」のボタンで入れて、ログインし直してください。</li>
+      <li>うまく動かないときは、デスクトップの名前（GNOME、KDEなど）を添えて、<a href={links.issues} className="font-semibold underline underline-offset-4">GitHubのIssues</a>で教えてください。</li>
+    </ul>
+  </div>
+)
+
 const Download = () => (
   <section id="download" className="py-16 text-center sm:py-24">
     <Wide>
@@ -288,9 +336,10 @@ const Download = () => (
       <h2 className="mt-4 text-[clamp(26px,4.4vw,40px)] leading-snug font-bold">一緒に暮らしてみる</h2>
       <Buttons className="mt-7" />
       <p className="mt-6 text-[15px] text-sub">
-        {downloads.mac.needs}、{downloads.windows.needs}。言語モデル（約0.9GB）は、あとから入れられます。
+        {downloads.mac.needs}、{downloads.windows.needs}、{downloads.linux.needs}。言語モデル（約0.9GB）は、あとから入れられます。
       </p>
       {isOut && <Opening />}
+      {isOut && <Linux />}
     </Wide>
   </section>
 )

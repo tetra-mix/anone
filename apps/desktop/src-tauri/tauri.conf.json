@@ -37,8 +37,17 @@
         "applicationFolderPosition": { "x": 480, "y": 190 }
       }
     },
+    "category": "Utility",
+    "shortDescription": "デスクトップで暮らすマスコット",
+    "longDescription": "あなたと暮らす、ちょっとポンコツなAIアシスタント。",
     "linux": {
-      "deb": { "recommends": ["libgtk-layer-shell0"] },
+      "appimage": {
+        "files": {
+          "/usr/lib/libgtk-layer-shell.so.0": "/usr/lib/x86_64-linux-gnu/libgtk-layer-shell.so.0",
+          "/usr/share/doc/libgtk-layer-shell0/copyright": "/usr/share/doc/libgtk-layer-shell0/copyright"
+        }
+      },
+      "deb": { "depends": ["libc6 (>= 2.39)"], "recommends": ["libgtk-layer-shell0"] },
       "rpm": { "recommends": ["gtk-layer-shell"] }
     },
     "windows": {
