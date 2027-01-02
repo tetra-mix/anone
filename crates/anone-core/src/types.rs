@@ -415,6 +415,12 @@ pub struct LinkTo {
     pub up: bool,
 }
 
+/// Which friends have their app open right now.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Online {
+    pub online: Vec<Uuid>,
+}
+
 /// What helps this PC to find the other one, for one connection.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Ways {
@@ -641,6 +647,7 @@ mod tests {
         round_trip::<Lived>(fixture!("lived"));
         round_trip::<Visit>(fixture!("visit_link"));
         round_trip::<Ways>(fixture!("ways"));
+        round_trip::<Online>(fixture!("online"));
     }
 
     /// What a server from before says. See `PROTOCOL` in packages/contracts.

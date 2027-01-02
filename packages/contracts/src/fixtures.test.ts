@@ -16,8 +16,8 @@ const schemas = {
   new_account: contracts.createAccount,
   lived: contracts.lived,
 }
-/** Only between apps and servers that both know of links. They are not published yet. */
-const unpublished = { visit_link: contracts.visit, ways: contracts.ways }
+/** What was added since the first version. An app or a server from before never hears of it. */
+const unpublished = { visit_link: contracts.visit, ways: contracts.ways, online: contracts.online }
 
 test('a look names official parts, and nothing else', () => {
   const look = { version: 2, characterId: 'human-v1', parts: { hair: 'hair-bob@1', nose: null }, morphs: {}, materials: {} }

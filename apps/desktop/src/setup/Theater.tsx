@@ -66,6 +66,7 @@ export function Theater({ director, still }: { director: Leads; still: boolean }
       before = now
       context.clearRect(0, 0, context.canvas.width, context.canvas.height)
       if (picture) put(context, picture)
+      for (const cut of frame.cuts ?? []) context.clearRect(...(cut.map((length) => Math.round(length * scale)) as typeof cut))
       moveDesk(desk.current!, frame.film, now / 1000)
       drawShadows(shadows.current!, frame)
       drawBubbles(bubbles.current!, frame)

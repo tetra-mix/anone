@@ -271,6 +271,8 @@ export const host = {
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),
   redeemInvite: (code: string) => invoke<void>('redeem_invite', { code }),
+  /** Which of the friends have their app open right now. */
+  friendsOnline: () => invoke<string[]>('friends_online'),
   setReceive: (friend: string, receive: ReceiveMode) => invoke<void>('set_receive', { friend, receive }),
   setNote: (friend: string, note: string | null) => invoke<void>('set_note', { friend, note }),
   setReply: (mascot: string, visit: string, note: string) => invoke<void>('set_reply', { mascot, visit, note }),

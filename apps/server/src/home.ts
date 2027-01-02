@@ -32,6 +32,9 @@ import { traitsOf } from './traits.ts'
 const DAY = 24 * 3_600_000
 /** Marks the connections of apps that can link to another PC. */
 const LINKS = 'links'
+/** An app that is there asks for a sign of life after half a minute of silence. One that fell asleep or lost its network does not
+ * close its connection, so after this long without a word it counts as gone. */
+const SILENT_MS = 75_000
 const INVITE_MS = DAY
 const MAX_INVITES_PER_DAY = 10
 const MAX_FRIENDS = 50
@@ -110,6 +113,9 @@ export class Home extends DurableObject<Env> {
   /** Tests replace it. */
   now = () => Date.now()
 
+  /** When the app last asked for something. To forget it does no harm: there are the connections too. */
+  private askedAt = 0
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     if (this.me()) upgrade(ctx.storage, SHAPES, 1)
@@ -148,6 +154,7 @@ export class Home extends DurableObject<Env> {
   async authenticate(token: string): Promise<{ me: Person; revision: number } | null> {
     const me = this.me()
     if (!me || this.ctx.storage.kv.get('token') !== (await digest(token))) return null
+    this.askedAt = this.now()
     return { me, revision: this.revision() }
   }
 
@@ -240,6 +247,7 @@ export class Home extends DurableObject<Env> {
     await this.reachBy(local ? (peerKey.safeParse(request.headers.get(PEER_HEADER)).data ?? null) : null)
     const { 0: client, 1: server } = new WebSocketPair()
     this.ctx.acceptWebSocket(server, local ? [LINKS] : [])
+    server.serializeAttachment(this.now())
     server.send(JSON.stringify({ type: 'changed', revision: this.revision() } satisfies Event))
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -266,6 +274,23 @@ export class Home extends DurableObject<Env> {
   /** null: nobody is there whom another PC could reach. */
   peerKey(): string | null {
     return this.ctx.getWebSockets(LINKS).length ? (this.ctx.storage.kv.get<string>('peer') ?? null) : null
+  }
+
+  /** Whether this person has the app open, for a friend who wants to know. Nobody else is told. */
+  isOnline(friendId: string): boolean {
+    if (!this.friend(friendId)) return false
+    return this.ctx.getWebSockets().some((socket) => {
+      const pinged = this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0
+      const heardAt = Math.max(pinged, this.askedAt, socket.deserializeAttachment() ?? 0)
+      return socket.readyState === WebSocket.OPEN && this.now() - heardAt < SILENT_MS
+    })
+  }
+
+  /** Those of the friends who have the app open. One whose home does not answer counts as away. */
+  async friendsOnline(): Promise<string[]> {
+    const me = this.me()!
+    const asked = this.friends().map(async ({ userId }) => ((await homeOf(this.env, userId).isOnline(me.userId).catch(() => false)) ? [userId] : []))
+    return (await Promise.all(asked)).flat()
   }
 
   override webSocketMessage() {}

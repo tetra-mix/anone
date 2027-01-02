@@ -2,6 +2,7 @@
 // to put the mascots on them, and its own things to press below.
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { host, useAction } from './host.ts'
+import type { FacePlace } from './setup/faces.ts'
 import { Big, Heading, Middle, Text, Up } from './setup/pieces.tsx'
 import { SwitchRow } from './Switch.tsx'
 import { Button, Problem, Rows } from './ui.tsx'
@@ -44,6 +45,40 @@ export const AddFriend = ({ invite, enter }: { invite: () => void; enter: () => 
       </div>
     </Middle>
   </>
+)
+
+const ASK_EVERY = 30_000
+
+/** Which friends have their app open, for as long as someone `looks`. null: that is not known. */
+export function useOnline(looks: boolean): string[] | null {
+  const [online, setOnline] = useState<string[] | null>(null)
+  useEffect(() => {
+    if (!looks) return
+    let live = true
+    const ask = async () => {
+      if (document.hidden) return
+      const now = await host.friendsOnline().catch(() => null)
+      if (live) setOnline(now)
+    }
+    void ask()
+    const timer = setInterval(() => void ask(), ASK_EVERY)
+    document.addEventListener('visibilitychange', ask)
+    return () => {
+      live = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', ask)
+      // By the next time it is old.
+      setOnline(null)
+    }
+  }, [looks])
+  return online
+}
+
+export const Presence = ({ isOnline }: { isOnline: boolean }) => (
+  <span className="inline-flex items-center gap-1.5">
+    <span aria-hidden className={`size-2 rounded-full ${isOnline ? 'bg-online' : 'bg-edge'}`} />
+    {isOnline ? 'オンライン' : 'オフライン'}
+  </span>
 )
 
 /** What everyone reads once before the first friend. */
@@ -183,8 +218,8 @@ export interface FriendsHome {
   id: string
   person: string
   mascot: string
-  /** What goes on there, as far as one is to know. */
-  now: string
+  /** Their app is open. Not there: that is not known. */
+  isOnline?: boolean
 }
 
 interface HousesProps {
@@ -205,8 +240,6 @@ interface HousesProps {
 
 export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bottom, more }: HousesProps) {
   const { busy, error, code, run } = useAction()
-  const whoDecides = byItself ? '行き先を、あなたが選ぶこともできます。' : '行き先は、あなたが決めます。'
-  const note = byItself === null ? '' : (isOut ?? whoDecides)
   return (
     <>
       <div className="absolute inset-x-15 flex flex-col items-center text-center" style={{ top: 194, bottom }}>
@@ -217,14 +250,14 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
           <div className="mt-4 w-150 text-left">
             {byItself !== null && (
               <Rows>
-                <SwitchRow label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
+                <SwitchRow label="自分で遊びに行く" hint={byItself ? '気が向いたら、行き先を決めて出かけます。' : 'あなたが選んだときに、遊びに行きます。'} on={byItself} change={host.setGoesByItself} />
               </Rows>
             )}
           </div>
         </Up>
         <div ref={scroller} className="setup-up mt-3 min-h-0 w-150 overflow-y-auto rounded-[20px] text-left" style={{ '--i': 2 } as React.CSSProperties}>
           <Rows>
-            {homes.map(({ id, person, mascot, now }) => {
+            {homes.map(({ id, person, mascot, isOnline }) => {
               const goes = canGo(id)
               return (
                 <div key={id} className="flex items-center gap-4 py-2!">
@@ -239,10 +272,17 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
                         `${person}のおうち`
                       )}
                     </p>
-                    <p className="truncate text-sm text-sub">{now}</p>
+                    <p className="truncate text-sm text-sub">
+                      {isOnline !== undefined && (
+                        <span className="mr-3">
+                          <Presence isOnline={isOnline} />
+                        </span>
+                      )}
+                      {mascot}
+                    </p>
                   </div>
                   {byItself !== null && (
-                    <Button primary disabled={busy || goes !== true} onClick={() => run(() => go(id))}>
+                    <Button primary disabled={busy || goes !== true || isOnline === false} onClick={() => run(() => go(id))}>
                       {typeof goes === 'string' ? goes : '遊びに行く'}
                     </Button>
                   )}
@@ -253,7 +293,7 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
         </div>
         <Up i={3}>
           <div className={`mt-3 flex w-150 items-center gap-4 ${more ? 'justify-between' : 'justify-center'}`}>
-            <p className="text-sub">{note}</p>
+            <p className="text-sub">{byItself !== null && isOut}</p>
             {more}
           </div>
         </Up>
@@ -266,11 +306,6 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
   )
 }
 
-interface FacePlace {
-  id: string
-  at: Place
-}
-
 /** Where it is in the window once it has come to rest. Unlike its rectangle, this leaves out how far an animation has moved it. */
 function restOf(element: HTMLElement) {
   let [left, top] = [0, 0]
@@ -281,20 +316,22 @@ function restOf(element: HTMLElement) {
   return { left, top }
 }
 
-/** Where the faces in a list are to be drawn. The page only leaves room for them. Those that are scrolled away are not among them. */
+/** Where the faces in a list are to be drawn. The page only leaves room for them. Those that are scrolled away are not among them,
+ * and of those at an edge only the part in the list is to be seen. */
 export function useFaces(scroller: RefObject<HTMLDivElement | null>, key: unknown): FacePlace[] {
   const [faces, setFaces] = useState<FacePlace[]>([])
   useEffect(() => {
     const list = scroller.current
     if (!list) return setFaces([])
     const look = () => {
-      const area = restOf(list)
+      const upper = restOf(list).top
+      const lower = upper + list.offsetHeight
       const next = [...list.querySelectorAll<HTMLElement>('[data-face]')].flatMap((element): FacePlace[] => {
         const rest = restOf(element)
         const top = rest.top - list.scrollTop
         const { offsetWidth: width, offsetHeight: height } = element
-        const isSeen = top > area.top - 4 && top + height < area.top + list.offsetHeight + 4
-        return isSeen ? [{ id: element.dataset.face!, at: [rest.left + width / 2, top + height - 2, 74] }] : []
+        const isSeen = top + height > upper && top < lower
+        return isSeen ? [{ id: element.dataset.face!, at: [rest.left + width / 2, top + height - 2, 74], within: [upper, lower] }] : []
       })
       setFaces((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next))
     }

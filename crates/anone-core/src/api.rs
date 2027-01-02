@@ -127,6 +127,12 @@ impl Api {
         self.call(Method::POST, "/v1/friends", json!({ "code": code })).await
     }
 
+    /// Which friends have their app open right now. A server from before does not know.
+    pub async fn friends_online(&self) -> Result<Vec<Uuid>, Error> {
+        let Online { online } = self.call(Method::GET, "/v1/friends/online", ()).await?;
+        Ok(online)
+    }
+
     pub async fn set_receive(&self, friend: Uuid, receive: Receive) -> Result<(), Error> {
         self.call(Method::PATCH, &format!("/v1/friends/{friend}"), json!({ "receive": receive })).await
     }
