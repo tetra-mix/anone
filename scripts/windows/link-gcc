@@ -1,0 +1,15 @@
+#!/bin/bash
+# The linker for Windows. The libraries of llama.cpp have names that rustc does not look for, and the C++ runtime goes into the app,
+# so that nobody has to install it. rustc sees by the gcc in the name of this file how to talk to it.
+args=()
+for arg in "$@"; do
+  [ "$arg" = -lstdc++ ] && arg=-l:libstdc++.a
+  args+=("$arg")
+done
+ggml=$(find "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/build" -path '*llama-cpp-sys-2*/out/lib/ggml.a' -printf '%T@ %h\n' 2>/dev/null | sort -rn | head -n 1 | cut -d' ' -f2-)
+# Some libraries are linked before llama.cpp is built, and do not need it.
+if [ -n "$ggml" ]; then
+  args+=(-Wl,--start-group "$ggml/ggml.a" "$ggml/ggml-base.a" "$ggml/ggml-cpu.a" -l:libstdc++.a -l:libwinpthread.a -l:libgcc_eh.a
+    -l:libgcc.a -lmingwex -lmsvcrt -lkernel32 -ladvapi32 -Wl,--end-group)
+fi
+exec x86_64-w64-mingw32-gcc-posix "${args[@]}"

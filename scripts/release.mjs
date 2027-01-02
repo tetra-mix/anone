@@ -1,6 +1,7 @@
 // Puts together what goes on GitHub Releases. Run it on a Mac, with the apps for all systems at hand:
 //   node scripts/release.mjs <folder with anone.app> <dmg> <setup.exe> <AppImage> <deb> [what is new]
-// It needs the key for updates: TAURI_SIGNING_PRIVATE_KEY_PATH, and TAURI_SIGNING_PRIVATE_KEY_PASSWORD if it has one.
+// It needs the key for updates: TAURI_SIGNING_PRIVATE_KEY, or its file as TAURI_SIGNING_PRIVATE_KEY_PATH, and
+// TAURI_SIGNING_PRIVATE_KEY_PASSWORD if it has one.
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
