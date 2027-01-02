@@ -35,7 +35,6 @@ export function Manners({ name }: { name: string }) {
           </label>
         ))}
       </fieldset>
-      <p className="px-1 text-[13px] text-sub">次に話すときから変わります。</p>
       <Problem text={error} />
     </>
   )
