@@ -17,6 +17,15 @@ pub fn eyes() -> Option<Box<dyn Eyes>> {
     None
 }
 
+/// Does one round of looking, and lets go of all that the system has handed out for it. macOS keeps some of that until the thread ends
+/// otherwise, and the one that looks never does.
+pub fn round<T>(looks: impl FnOnce() -> T) -> T {
+    #[cfg(target_os = "macos")]
+    return objc2::rc::autoreleasepool(|_| looks());
+    #[cfg(not(target_os = "macos"))]
+    looks()
+}
+
 /// Whether the system lets it read titles and contents. macOS wants the person to allow that in its settings.
 pub fn may_read() -> bool {
     #[cfg(target_os = "macos")]

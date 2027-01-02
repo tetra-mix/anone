@@ -4,37 +4,19 @@ permissions: { contents: read }
 env: { CARGO_PROFILE_DEV_DEBUG: 0 }
 jobs:
   looks:
+    strategy: { fail-fast: false, matrix: { mode: [windows, read], pool: [plain, pool] } }
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sw_vers; uname -m
       - run: cargo build -p anone-sense --example leak
       - run: |
-          for n in 1 2 3 4 5 6 7 8; do printf 'The sea is blue and wide.\nline two %s\n' $n > /tmp/t$n.txt; done
+          for n in 1 2 3 4 5 6 7 8; do for l in $(seq 1 12); do echo "The sea is blue and wide, and this is line $l of page $n."; done > /tmp/t$n.txt; done
           open -a TextEdit /tmp/t*.txt; sleep 6
-          b=target/debug/examples/leak
-          $b windows plain 10000
-          $b windows pool 10000
-          osascript -e 'tell application "TextEdit" to activate' || open -a TextEdit; sleep 2
-          $b read plain 300 com.apple.TextEdit || true
-          $b read pool 300 com.apple.TextEdit || true
-  draws:
-    strategy: { fail-fast: false, matrix: { mode: [plain, pool] } }
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: node scripts/ambit.mjs
-      - run: cargo build -p anone-stage --example soak --features ambit
-      - run: |
-          target/debug/examples/soak ${{ matrix.mode }} 1 5 > soak.log 2>&1 & pid=$!
-          sleep 30
-          sudo heap -s $pid > h1.txt 2>&1 || true
-          for m in $(seq 0 8); do
-            echo "$((30 + m * 30))s: $(sudo footprint -p $pid 2>/dev/null | grep -i 'Footprint:' | head -1) rss $(ps -o rss= -p $pid)"
-            if [ $m = 8 ]; then sudo heap -s $pid > h2.txt 2>&1 || true; fi
-            sleep 28
-          done
-          wait $pid || true; cat soak.log
-          echo "== early"; grep -A12 COUNT h1.txt | head -14; echo "== late"; grep -A12 COUNT h2.txt | head -14
+          times=3000; if [ ${{ matrix.mode }} = read ]; then times=200; fi
+          target/debug/examples/leak ${{ matrix.mode }} ${{ matrix.pool }} $times com.apple.TextEdit > out.txt 2>&1 & pid=$!
+          for i in $(seq 1 100); do grep -q "last failure" out.txt && break; kill -0 $pid || break; sleep 1; done
+          cat out.txt
+          sudo heap -s $pid > heap.txt 2>&1 || true
+          grep -A14 COUNT heap.txt | head -16
+          kill $pid || true

@@ -24,12 +24,7 @@ fn footprint() -> f64 {
 fn footprint() -> f64 { 0.0 }
 
 fn pooled(pool: bool, f: impl FnOnce()) {
-    #[cfg(target_os = "macos")]
-    if pool {
-        return objc2::rc::autoreleasepool(|_| f());
-    }
-    let _ = pool;
-    f()
+    if pool { system::round(f) } else { f() }
 }
 
 fn main() {
@@ -67,8 +62,6 @@ fn main() {
             });
         }
         println!("read {} letters, {good} good, last failure: {bad:?}", counts.0);
-        if let Ok(out) = std::process::Command::new("sudo").args(["heap", "-s", &std::process::id().to_string()]).output() {
-            String::from_utf8_lossy(&out.stdout).lines().skip_while(|l| !l.contains("COUNT")).take(14).for_each(|l| println!("  {l}"));
-        }
+        std::thread::sleep(Duration::from_secs(12));
     }).join().unwrap();
 }
