@@ -240,7 +240,6 @@ interface HousesProps {
 
 export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bottom, more }: HousesProps) {
   const { busy, error, code, run } = useAction()
-  const note = byItself === null ? '' : (isOut ?? (byItself ? '' : '行き先は、あなたが決めます。'))
   return (
     <>
       <div className="absolute inset-x-15 flex flex-col items-center text-center" style={{ top: 194, bottom }}>
@@ -251,7 +250,7 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
           <div className="mt-4 w-150 text-left">
             {byItself !== null && (
               <Rows>
-                <SwitchRow label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
+                <SwitchRow label="自分で遊びに行く" hint={byItself ? '気が向いたら、行き先を決めて出かけます。' : 'あなたが選んだときに、遊びに行きます。'} on={byItself} change={host.setGoesByItself} />
               </Rows>
             )}
           </div>
@@ -294,7 +293,7 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
         </div>
         <Up i={3}>
           <div className={`mt-3 flex w-150 items-center gap-4 ${more ? 'justify-between' : 'justify-center'}`}>
-            <p className="text-sub">{note}</p>
+            <p className="text-sub">{byItself !== null && isOut}</p>
             {more}
           </div>
         </Up>
