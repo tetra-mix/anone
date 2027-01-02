@@ -8,7 +8,7 @@ use tauri::{
 };
 use uuid::Uuid;
 
-use crate::{App, chatter, chatter::Quiet, commands, log, quit, stage, unix_now, watch, windows};
+use crate::{App, chatter, chatter::Quiet, commands, log, quit, stage, unix_now, update as updates, watch, windows};
 
 const HOME: &str = "家を開く";
 const DIARY: &str = "日記を読む";
@@ -203,11 +203,12 @@ pub fn check_watch(app: &AppHandle, on: bool) {
     tell(app);
 }
 
-/// Says in the tray that there is a newer version.
+/// Says in the tray, and in the menu beside a mascot, that there is a newer version.
 pub fn tell_update(app: &AppHandle) {
     let item = &app.state::<Items>().update;
     let _ = item.set_text(UPDATE);
     let _ = item.set_enabled(true);
+    tell(app);
 }
 
 fn talk(app: &AppHandle, place: Place) {
@@ -226,6 +227,8 @@ pub struct Shown {
     watches: Option<bool>,
     /// None: it may talk.
     quiet: Option<Quiet>,
+    /// There is a newer version of the app.
+    newer: bool,
 }
 
 pub fn shown(app: &AppHandle) -> Shown {
@@ -234,6 +237,7 @@ pub fn shown(app: &AppHandle) -> Shown {
         roams: stage::roams(app),
         watches: watch::is_possible(app).then(|| watch::is_on(app)),
         quiet: chatter::quiet(app).map(|(quiet, _)| quiet),
+        newer: updates::shown(app).next.is_some(),
     }
 }
 

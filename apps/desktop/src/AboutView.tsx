@@ -2,20 +2,24 @@ import { useEffect, useState } from 'react'
 import { type Update, host, useAction, useHost } from './host.ts'
 import { Button, Card, Link, Problem, Row, Rows, Tabs, useEscape } from './ui.tsx'
 
+/** `part`: how much of the newer version is here, from 0 to 1. */
+export const Getting = ({ part }: { part: number }) => (
+  <div role="progressbar" aria-label="新しい版を受け取っています" aria-valuenow={Math.floor(part * 100)} className="h-2.5 overflow-hidden rounded-full bg-line">
+    <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${part * 100}%` }} />
+  </div>
+)
+
 /** What the person can press to change to the newer version, and how far that is. */
 function Change({ update }: { update: Update }) {
   const { busy, error, run } = useAction()
-  const { getting } = update
   return (
     <>
-      {getting === null ? (
+      {update.getting === null ? (
         <Button primary disabled={busy} onClick={() => run(host.installUpdate)}>
           更新して開き直す
         </Button>
       ) : (
-        <div role="progressbar" aria-label="新しい版を受け取っています" aria-valuenow={Math.floor(getting * 100)} className="h-2.5 overflow-hidden rounded-full bg-line">
-          <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${getting * 100}%` }} />
-        </div>
+        <Getting part={update.getting} />
       )}
       <Problem text={error} />
     </>

@@ -201,19 +201,13 @@ fn beside_mascot(app: &AppHandle, label: &'static str, place: fn(&AppHandle)) ->
     let window = frameless(app, label).build()?;
     float(&window, true);
     let handle = app.clone();
-    let known = Mutex::new(PhysicalSize::default());
+    let places = app.clone();
+    window.on_window_event(on_new_size(move || place(&places)));
     window.on_window_event(move |event| match event {
         // What they wrote is kept.
         WindowEvent::Focused(false) => {
             if let Some(window) = handle.get_webview_window(label) {
                 tauri::async_runtime::spawn(close_if_left(window));
-            }
-        }
-        // Its place depends on its size, which the system changes a little later.
-        // GTK reports a size again and again, also after a move.
-        WindowEvent::Resized(size) => {
-            if std::mem::replace(&mut *known.lock().unwrap(), *size) != *size {
-                place(&handle);
             }
         }
         // One may have taken the place of the other.
@@ -227,6 +221,19 @@ fn beside_mascot(app: &AppHandle, label: &'static str, place: fn(&AppHandle)) ->
         _ => {}
     });
     Ok(())
+}
+
+/// The place of a window beside a mascot depends on its size, which the system changes a little later.
+fn on_new_size(place: impl Fn() + Send + 'static) -> impl Fn(&WindowEvent) + Send + 'static {
+    let known = Mutex::new(PhysicalSize::default());
+    move |event| {
+        // GTK reports a size again and again, also after a move.
+        if let WindowEvent::Resized(size) = event
+            && std::mem::replace(&mut *known.lock().unwrap(), *size) != *size
+        {
+            place();
+        }
+    }
 }
 
 /// On Windows the focus goes to and fro between the window and the page in it, also while nothing is to be seen yet. So that
@@ -371,7 +378,8 @@ pub fn fit_bubble(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Something new that the mascot has, beside it. It goes along with the mascot, and the person goes on with what they do.
+/// Something new that the mascot has, or a newer version of the app, beside it. It goes along with the mascot, and the
+/// person goes on with what they do.
 pub fn open_gift(app: &AppHandle) -> tauri::Result<()> {
     if !gift::has_room(app) {
         return close_gift(app);
@@ -386,6 +394,8 @@ pub fn open_gift(app: &AppHandle) -> tauri::Result<()> {
         .accept_first_mouse(true)
         .build()?;
     float(&window, false);
+    let handle = app.clone();
+    window.on_window_event(on_new_size(move || place_gift(&handle)));
     Ok(())
 }
 

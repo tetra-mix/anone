@@ -53,6 +53,7 @@ export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null
             </Tile>
           </div>
 
+          {menu.newer && <Wide onClick={go('update')}>新しい版があります</Wide>}
           {away && away.called !== 'coming' && <Wide onClick={go('call')}>そろそろ帰っておいで</Wide>}
           {guest && <Wide onClick={go('dismiss')}>{guest.mascotName}を帰してあげる</Wide>}
 

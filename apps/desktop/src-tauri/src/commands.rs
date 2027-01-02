@@ -98,6 +98,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         update_state,
         look_for_update,
         install_update,
+        put_off_update,
         create_invite,
         redeem_invite,
         set_receive,
@@ -528,6 +529,11 @@ async fn look_for_update(handle: AppHandle) -> Answer {
 #[tauri::command]
 async fn install_update(handle: AppHandle) -> Answer {
     update::install(&handle).await.map_err(Into::into)
+}
+
+#[tauri::command]
+async fn put_off_update(handle: AppHandle) {
+    update::put_off(&handle);
 }
 
 #[tauri::command]

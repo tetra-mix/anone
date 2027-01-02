@@ -12,6 +12,8 @@ export interface Update {
   /** Whether this app can change to a newer one at all. */
   possible: boolean
   next: string | null
+  /** Whether it is said beside the mascot, too. */
+  tells: boolean
   /** From 0 to 1. */
   getting: number | null
 }
@@ -189,11 +191,13 @@ export interface Menu {
   watches: boolean | null
   /** null: it may talk. */
   quiet: 'hour' | 'today' | null
+  /** There is a newer version of the app. */
+  newer: boolean
 }
 
 /** What menu.rs knows to do. */
 export type Choice =
-  | 'talk_to_own' | 'talk_to_guest' | 'home' | 'diary' | 'call' | 'dismiss' | 'rest' | 'watch' | 'hide' | 'quit'
+  | 'talk_to_own' | 'talk_to_guest' | 'home' | 'diary' | 'call' | 'dismiss' | 'rest' | 'watch' | 'hide' | 'update' | 'quit'
   | `roams_${Menu['roams']}` | 'quiet_hour' | 'quiet_today' | 'may_talk'
 
 /** Which windows the own mascot may look at. See watch.rs. */
@@ -268,6 +272,8 @@ export const host = {
   lookForUpdate: () => invoke<void>('look_for_update'),
   /** The app ends with this, and the new one starts. */
   installUpdate: () => invoke<void>('install_update'),
+  /** Nothing of it beside the mascot until the app starts the next time. */
+  putOffUpdate: () => invoke<void>('put_off_update'),
   signOut: () => invoke<void>('sign_out'),
   createInvite: () => invoke<{ code: string; expiresAt: number }>('create_invite'),
   redeemInvite: (code: string) => invoke<void>('redeem_invite', { code }),
