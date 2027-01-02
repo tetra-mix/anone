@@ -6,6 +6,7 @@ import { gift, manners, offers, reader, state, update, watching } from './sample
 const answers: Record<string, unknown> = {
   wardrobe,
   manners,
+  chattiness: 'usual',
   offers: [...offers, { ...reader, waits: true }],
   watching: { ...watching, mayRead: false },
   gift,

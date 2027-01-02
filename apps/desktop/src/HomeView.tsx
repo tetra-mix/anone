@@ -12,6 +12,7 @@ import { Hills } from './home/Hills.tsx'
 import { Later, useOnce } from './home/Later.tsx'
 import { type Cast, type Place, Room } from './home/room.ts'
 import { type Gift, type Inside, type Offer, type Snapshot, type Update, type Wardrobe, host, useAction, useHost } from './host.ts'
+import { Chattinesses } from './Chattinesses.tsx'
 import { Manners } from './Manners.tsx'
 import { Offers, Readers } from './offers.tsx'
 import { Theater } from './setup/Theater.tsx'
@@ -321,6 +322,11 @@ export function House({ snapshot, state, start = 'home', went, page, setPage, in
                     {snapshot.ownHead && (
                       <Section title="話し方">
                         <Manners name={me.mascotName} />
+                      </Section>
+                    )}
+                    {snapshot.ownHead && (
+                      <Section title="話しかける頻度">
+                        <Chattinesses name={me.mascotName} />
                       </Section>
                     )}
                     {hasOffers && (

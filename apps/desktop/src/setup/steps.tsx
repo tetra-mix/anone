@@ -1,6 +1,7 @@
 // The pages of the first day that ask for something. What comes when, is in SetupView.tsx.
 import { useEffect, useRef, useState } from 'react'
 import { type Chattiness, type Manner, type Offer, type Watching, FAILED, host, mb, useAction } from '../host.ts'
+import { AMOUNTS } from '../Chattinesses.tsx'
 import { NAMES } from '../Manners.tsx'
 import { Terms } from '../offers.tsx'
 import { Problem, Row, Rows, Toggle } from '../ui.tsx'
@@ -167,16 +168,15 @@ export function HowItTalks({ director, back, done }: { director: Director; back:
   )
 }
 
-const AMOUNTS: { id: Chattiness; name: string; means: string; says: string }[] = [
-  { id: 'chatty', name: 'おしゃべり', means: 'よく話しかけます。', says: 'ねえねえ、\nきいて、きいて' },
-  { id: 'usual', name: 'ふつう', means: 'ときどき話しかけます。', says: 'ねえ、きいて' },
-  { id: 'quiet', name: 'もの静か', means: 'たまに話しかけます。', says: '……' },
-]
+const SAYS: Record<Chattiness, string> = {
+  chatty: 'ねえねえ、\nきいて、きいて',
+  usual: 'ねえ、きいて',
+  quiet: '……',
+}
 
-/** It is born like that, and the settings do not have it. */
 export function HowMuchItTalks({ director, chosen, choose, back, done }: { director: Director; chosen: Chattiness; choose: (to: Chattiness) => void; back: () => void; done: () => void }) {
   const { busy, error, run } = useAction()
-  useEffect(() => director.say(AMOUNTS.find(({ id }) => id === chosen)!.says, performance.now() / 1000 + 0.6), [director])
+  useEffect(() => director.say(SAYS[chosen], performance.now() / 1000 + 0.6), [director])
   return (
     <>
       <div className="absolute top-32 left-107.5 w-105">
@@ -186,7 +186,7 @@ export function HowMuchItTalks({ director, chosen, choose, back, done }: { direc
           </h1>
         </Up>
         <div role="radiogroup" aria-labelledby="how-much" className="setup-tiles mt-5 space-y-2.5">
-          {AMOUNTS.map(({ id, name, means, says }) => (
+          {AMOUNTS.map(({ id, name, means }) => (
             <button
               key={id}
               type="button"
@@ -195,7 +195,7 @@ export function HowMuchItTalks({ director, chosen, choose, back, done }: { direc
               className={`h-20 justify-between ${WORDS}`}
               onClick={() => {
                 choose(id)
-                director.say(says, performance.now() / 1000)
+                director.say(SAYS[id], performance.now() / 1000)
                 if (id !== 'quiet') director.cheer(performance.now() / 1000)
               }}
             >
@@ -204,7 +204,7 @@ export function HowMuchItTalks({ director, chosen, choose, back, done }: { direc
             </button>
           ))}
         </div>
-        <p className="mt-4 text-sub">この子の性格なので、あとからは変えられません。</p>
+        <p className="mt-4 text-sub">あとで設定から変えられます。</p>
         <div className="mt-2">
           <Problem text={error} />
         </div>

@@ -60,6 +60,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         manners,
         set_manner,
         has_explained_sharing,
+        chattiness,
         set_chattiness,
         set_relay_only,
         set_goes_by_itself,
@@ -232,7 +233,12 @@ async fn set_manner(handle: AppHandle, manner: Manner) -> Answer {
     if manner::choose(&handle, manner) { Ok(()) } else { Err("INTERNAL".into()) }
 }
 
-/// The person chooses this once, with the rest of what it is like.
+/// How much the own mascot talks by itself.
+#[tauri::command]
+async fn chattiness(handle: AppHandle) -> Chattiness {
+    chatter::chattiness(&handle)
+}
+
 #[tauri::command]
 async fn set_chattiness(handle: AppHandle, chattiness: Chattiness) -> Answer {
     if chatter::choose(&handle, chattiness) { Ok(()) } else { Err("INTERNAL".into()) }
