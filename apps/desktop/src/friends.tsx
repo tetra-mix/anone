@@ -1,6 +1,6 @@
 // How one makes friends, and where the mascot goes to see them. The first day and the home show the same pages; each has its own way
 // to put the mascots on them, and its own things to press below.
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useRef, useState } from 'react'
 import { host, useAction } from './host.ts'
 import { Big, Heading, Middle, Text, Up } from './setup/pieces.tsx'
 import { SwitchRow } from './Switch.tsx'
@@ -271,29 +271,42 @@ interface FacePlace {
   at: Place
 }
 
+/** Where it is in the window once it has come to rest. Unlike its rectangle, this leaves out how far an animation has moved it. */
+function restOf(element: HTMLElement) {
+  let [left, top] = [0, 0]
+  for (let at: Element | null = element; at instanceof HTMLElement; at = at.offsetParent) {
+    left += at.offsetLeft
+    top += at.offsetTop
+  }
+  return { left, top }
+}
+
 /** Where the faces in a list are to be drawn. The page only leaves room for them. Those that are scrolled away are not among them. */
 export function useFaces(scroller: RefObject<HTMLDivElement | null>, key: unknown): FacePlace[] {
   const [faces, setFaces] = useState<FacePlace[]>([])
-  const look = useCallback(() => {
-    const list = scroller.current
-    const area = list?.getBoundingClientRect()
-    const next = [...(list?.querySelectorAll<HTMLElement>('[data-face]') ?? [])].flatMap((element): FacePlace[] => {
-      const { left, top, width, height } = element.getBoundingClientRect()
-      const isSeen = area && top > area.top - 4 && top + height < area.bottom + 4
-      return isSeen ? [{ id: element.dataset.face!, at: [left + width / 2, top + height - 2, 74] }] : []
-    })
-    setFaces((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next))
-  }, [scroller])
   useEffect(() => {
-    look()
     const list = scroller.current
-    // It comes up into its place at first.
-    const timers = [200, 700].map((ms) => setTimeout(look, ms))
-    list?.addEventListener('scroll', look)
-    return () => {
-      timers.forEach(clearTimeout)
-      list?.removeEventListener('scroll', look)
+    if (!list) return setFaces([])
+    const look = () => {
+      const area = restOf(list)
+      const next = [...list.querySelectorAll<HTMLElement>('[data-face]')].flatMap((element): FacePlace[] => {
+        const rest = restOf(element)
+        const top = rest.top - list.scrollTop
+        const { offsetWidth: width, offsetHeight: height } = element
+        const isSeen = top > area.top - 4 && top + height < area.top + list.offsetHeight + 4
+        return isSeen ? [{ id: element.dataset.face!, at: [rest.left + width / 2, top + height - 2, 74] }] : []
+      })
+      setFaces((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next))
     }
-  }, [look, scroller, key])
+    look()
+    // The list moves when it or anything beside it gets another size, and its rows when what is in it does.
+    const sizes = new ResizeObserver(look)
+    for (const element of [...list.parentElement!.children, ...list.children]) sizes.observe(element)
+    list.addEventListener('scroll', look)
+    return () => {
+      sizes.disconnect()
+      list.removeEventListener('scroll', look)
+    }
+  }, [scroller, key])
   return faces
 }

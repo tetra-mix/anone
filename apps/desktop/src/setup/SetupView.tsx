@@ -113,7 +113,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
     return () => clearTimeout(timer)
   }, [met, newest?.userId])
   const list = useRef<HTMLDivElement>(null)
-  const faces = useFaces(list, `${scene} ${friends.length}`)
+  const faces = useFaces(list, [scene, ...friends.map((friend) => friend.userId)].join(' '))
   useEffect(() => {
     if (scene !== 'houses') return
     director.list(
