@@ -45,3 +45,15 @@ jobs:
           sleep 25; kill -0 $p && ps -o %cpu,rss,command -p $p; screencapture -x out/screen.png || true; kill $p; cat /tmp/log
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: out, compression-level: 0 }
+  # Whether the model for words runs on this virtual Mac, on its graphics chip or else on the processor.
+  words:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env: { LLAMA_LIB_PROFILE: Release }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release -p anone-voice --features llama --example say
+      - run: |
+          curl -fsSL -o m.gguf https://huggingface.co/mmnga/sarashina2.2-1b-instruct-v0.1-gguf/resolve/cd8b02dcc14f38a5101171f304ab269d514fafd4/sarashina2.2-1b-instruct-v0.1-Q4_K_M.gguf
+          system_profiler SPDisplaysDataType | head -20
+          /usr/bin/time -l target/release/examples/say m.gguf 2>&1 | tail -n 80
