@@ -1,0 +1,47 @@
+# Only on this branch: builds the app for the Mac from the commit below it. Nothing here is signed for updates or published.
+name: Mac
+on: { push: { branches: [build/mac-0.1.1] } }
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm ambit
+      - run: pnpm --filter @anone/desktop tauri build --bundles app --features ambit,llama --config src-tauri/tauri.ambit.conf.json
+        env: { ANONE_SERVER_URL: 'https://anone.ryouma1128.workers.dev' }
+      - name: Put it into a disk image
+        run: |
+          set -euo pipefail
+          app=target/release/bundle/macos/anone.app
+          codesign --verify --deep --strict "$app"
+          plutil -p "$app/Contents/Info.plist"
+          lipo -archs "$app/Contents/MacOS/anone-desktop"
+          otool -l "$app/Contents/MacOS/anone-desktop" | grep -A3 LC_BUILD_VERSION
+          otool -L "$app/Contents/MacOS/anone-desktop"
+          find "$app" | grep -iE 'generator|\.blend|boy|test' && exit 1 || true
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install dmgbuild
+          cat > /tmp/dmg.py <<'P'
+          files = [defines['app']]
+          symlinks = {'Applications': '/Applications'}
+          icon_locations = {'anone.app': (180, 190), 'Applications': (480, 190)}
+          background = 'apps/desktop/src-tauri/installer/dmg.png'
+          window_rect = ((200, 120), (660, 420))
+          icon_size = 128
+          format = 'UDZO'
+          P
+          mkdir out
+          /tmp/v/bin/dmgbuild -s /tmp/dmg.py -D app="$app" anone out/anone-mac.dmg
+          COPYFILE_DISABLE=1 tar -czf out/anone.app.tar.gz -C target/release/bundle/macos anone.app
+          hdiutil attach -nobrowse -mountpoint /tmp/m out/anone-mac.dmg && codesign --verify --deep --strict /tmp/m/anone.app && hdiutil detach /tmp/m
+          shasum -a 256 out/*
+      - name: See whether it starts
+        run: |
+          ANONE_PROFILE=check target/release/bundle/macos/anone.app/Contents/MacOS/anone-desktop > /tmp/log 2>&1 & p=$!
+          sleep 25; kill -0 $p && ps -o %cpu,rss,command -p $p; screencapture -x out/screen.png || true; kill $p; cat /tmp/log
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: out, compression-level: 0 }
