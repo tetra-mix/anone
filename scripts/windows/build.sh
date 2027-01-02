@@ -9,7 +9,7 @@ cd "$root"
 export CARGO_TARGET_DIR="$root/target/for-windows" CARGO_INCREMENTAL=0
 export ANONE_SERVER_URL="${ANONE_SERVER_URL:-https://anone.ryouma1128.workers.dev}"
 export CC_x86_64_pc_windows_gnu="$here/cc" CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++-posix
-export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$here/link"
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$here/link-gcc"
 pnpm --filter @anone/desktop tauri build --target x86_64-pc-windows-gnu --bundles nsis --features ambit,llama \
   --config src-tauri/tauri.ambit.conf.json
 mkdir -p target/windows

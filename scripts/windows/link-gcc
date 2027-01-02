@@ -1,6 +1,6 @@
 #!/bin/bash
 # The linker for Windows. The libraries of llama.cpp have names that rustc does not look for, and the C++ runtime goes into the app,
-# so that nobody has to install it.
+# so that nobody has to install it. rustc sees by the gcc in the name of this file how to talk to it.
 args=()
 for arg in "$@"; do
   [ "$arg" = -lstdc++ ] && arg=-l:libstdc++.a
