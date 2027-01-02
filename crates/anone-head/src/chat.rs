@@ -1,5 +1,5 @@
-//! When a mascot begins to talk with its person by itself, and what about. It is not asked to, and nobody can tell it how often: that
-//! depends on what it is like, and a little on how its person takes it. They can only ask it to be quiet.
+//! When a mascot begins to talk with its person by itself, and what about. It is not asked to. How often
+//! depends on what its person has chosen, and a little on how they take it. They can also ask it to be quiet.
 
 use crate::{
     chattiness::Chattiness,
