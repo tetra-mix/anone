@@ -26,8 +26,6 @@
 
 5. `target/release-files` の中身をすべて、`v<version>` という名前のリリースに載せる。公開した時点で、みんなのアプリに新しい版が見える。
 
-**最初のリリースのときだけ**、`apps/site/src/release.ts` の `isOut` を `true` にし、README の「最初の版を準備しています」の行を消す。
-
 Mac のアプリは、Apple の確認を受けていない（`signingIdentity` が `-`）。はじめて開く人には警告が出るので、開き方をリリースページに書いてある。固めたあとで `.app` の中を変えると封が壊れるので、変えない。
 
 ## 更新用の鍵
@@ -49,4 +47,4 @@ pnpm --filter @anone/site dev
 pnpm --filter @anone/site build    # dist/index.html に中身まで書き出す
 ```
 
-ダウンロードのボタンは、GitHub Releases の最新の版を指す。リリースには、いつも `anone-mac.dmg` と `anone-windows-setup.exe` の名前で載せる。`isOut` が `false` の間は「もうすぐ公開します」と出る。
+ダウンロードのボタンは、GitHub Releases の最新の版を指す。リリースには、いつも `anone-mac.dmg` と `anone-windows-setup.exe` の名前で載せる。`apps/site/src/release.ts` の `isOut` を `false` にすると、ボタンの代わりに「もうすぐ公開します」と出る。
