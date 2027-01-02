@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 use tokio::time::sleep;
 
-use crate::{App, log, menu};
+use crate::{App, gift, log, menu};
 
 /// The first time, the mascot is to be there before anything else happens.
 const FIRST: Duration = Duration::from_secs(60);
@@ -23,6 +23,14 @@ struct Inner {
     found: Option<Update>,
     /// How much of it is here, from 0 to 1.
     getting: Option<f64>,
+    /// The version that the person does not want to hear of beside the mascot until the app starts the next time.
+    put_off: Option<String>,
+}
+
+impl Inner {
+    fn tells(&self) -> bool {
+        self.found.as_ref().is_some_and(|update| self.put_off.as_ref() != Some(&update.version))
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -31,7 +39,9 @@ pub struct Shown {
     version: String,
     /// Whether this app can change to a newer one at all.
     possible: bool,
-    next: Option<String>,
+    pub next: Option<String>,
+    /// Whether it is said beside the mascot as well.
+    tells: bool,
     getting: Option<f64>,
 }
 
@@ -47,8 +57,25 @@ pub fn shown(handle: &AppHandle) -> Shown {
         version: handle.package_info().version.to_string(),
         possible: is_possible(handle),
         next: now.found.as_ref().map(|update| update.version.clone()),
+        tells: now.tells(),
         getting: now.getting,
     }
+}
+
+/// Whether the person is to hear of a newer one beside the mascot. See gift.rs.
+pub fn tells(handle: &AppHandle) -> bool {
+    handle.state::<Updates>().0.lock().unwrap().tells()
+}
+
+/// The page with what is new in the newer one. Every release has the name of its version, see docs/release.md.
+pub fn notes(handle: &AppHandle) -> Option<String> {
+    shown(handle).next.map(|version| format!("https://github.com/tetra-mix/anone/releases/tag/v{version}"))
+}
+
+/// Not now. The menus and the home go on saying that there is one.
+pub fn put_off(handle: &AppHandle) {
+    change(handle, |now| now.put_off = now.found.as_ref().map(|update| update.version.clone()));
+    gift::update(handle);
 }
 
 fn change(handle: &AppHandle, change: impl FnOnce(&mut Inner)) {
@@ -77,15 +104,17 @@ pub async fn look(handle: &AppHandle) -> Result<(), &'static str> {
         "OFFLINE"
     };
     let found = handle.updater().map_err(failed)?.check().await.map_err(failed)?;
-    if found.is_some() {
-        menu::tell_update(handle);
-    }
+    let version = found.as_ref().map(|update| update.version.clone());
     change(handle, |now| {
         // What is on its way stays what it is.
         if now.getting.is_none() {
             now.found = found;
         }
     });
+    if let Some(version) = version {
+        menu::tell_update(handle, &version);
+        gift::update(handle);
+    }
     Ok(())
 }
 
@@ -99,8 +128,12 @@ pub async fn install(handle: &AppHandle) -> Result<(), &'static str> {
         }
         let update = now.found.clone().ok_or("CONFLICT")?;
         now.getting = Some(0.0);
+        // From wherever they have begun it, beside the mascot is how far it is.
+        now.put_off = None;
         update
     };
+    let _ = handle.emit("update", shown(handle));
+    gift::update(handle);
     let done = change_to(handle, &update).await;
     change(handle, |now| now.getting = None);
     done

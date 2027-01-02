@@ -96,8 +96,8 @@ export const snapshot: Snapshot = {
   },
 }
 
-export const update: Update = { version: '0.1.0', possible: true, next: null, getting: null }
-export const newer: Update = { ...update, next: '0.2.0' }
+export const update: Update = { version: '0.1.0', possible: true, next: null, tells: false, getting: null }
+export const newer: Update = { ...update, next: '0.2.0', tells: true }
 
 export const newborn: Newborn = { mascotId: me.mascotId, look: FIRST, name: '', person: '', registered: false, friends: [], explained: false, sentTo: null }
 
