@@ -240,8 +240,7 @@ interface HousesProps {
 
 export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bottom, more }: HousesProps) {
   const { busy, error, code, run } = useAction()
-  const whoDecides = byItself ? '行き先を、あなたが選ぶこともできます。' : '行き先は、あなたが決めます。'
-  const note = byItself === null ? '' : (isOut ?? whoDecides)
+  const note = byItself === null ? '' : (isOut ?? (byItself ? '' : '行き先は、あなたが決めます。'))
   return (
     <>
       <div className="absolute inset-x-15 flex flex-col items-center text-center" style={{ top: 194, bottom }}>
