@@ -57,11 +57,11 @@ export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null
           {guest && <Wide onClick={go('dismiss')}>{guest.mascotName}を帰してあげる</Wide>}
 
           <div data-panel className="divide-y divide-line rounded-2xl bg-panel px-3">
-            <Choose label="今は静かに" all={QUIET} now={menu.quiet ? `quiet_${menu.quiet}` : 'may_talk'} choose={host.choose} />
+            <Choose label="話しかけない" all={QUIET} now={menu.quiet ? `quiet_${menu.quiet}` : 'may_talk'} choose={host.choose} />
             <Choose label="動き" all={ROAMS} now={`roams_${menu.roams}`} choose={host.choose} />
             {menu.watches !== null && <Setting label="アプリの画面を見る" on={menu.watches} onClick={set('watch')} />}
             {/* Before there is a friend, nobody comes anyway. */}
-            {(state.friends.length > 0 || rests) && <Setting label="今日はおやすみ" hint="誰も遊びに来ません" on={rests} onClick={set('rest')} />}
+            {(state.friends.length > 0 || rests) && <Setting label="友達が来ないようにする" hint="朝4時まで、誰も遊びに来ません" on={rests} onClick={set('rest')} />}
           </div>
 
           <div className="flex justify-between">
@@ -119,7 +119,7 @@ const Choose = <T extends Choice>({ label, all, now, choose }: { label: string; 
           key={id}
           type="button"
           aria-pressed={now === id}
-          className="min-h-7 rounded-full px-2.5 text-xs font-semibold whitespace-nowrap transition-colors aria-pressed:bg-ink aria-pressed:text-paper motion-reduce:transition-none"
+          className="min-h-7 rounded-full px-2 text-xs font-semibold whitespace-nowrap transition-colors aria-pressed:bg-ink aria-pressed:text-paper motion-reduce:transition-none"
           onClick={() => void choose(id)}
         >
           {name}
