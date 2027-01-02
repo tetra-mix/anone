@@ -53,3 +53,18 @@ test('it rests only once nothing moves any more', () => {
     expect(restsAfter(12)).toBe(true)
   }
 })
+
+test('a face at the edge of the list stays, and is cut off there', () => {
+  const room = new Room(false)
+  const face = (y: number) => ({ id: 'aki', look: null, at: [196, y, 74] as Place, within: [377, 569] as [number, number] })
+  const sideAt = (now: number) => room.frame(now).acts[0]?.side
+  room.list([face(480)], 1)
+  expect([sideAt(1), sideAt(2), room.frame(2).cuts]).toEqual([undefined, 74, []])
+  room.list([face(400)], 3)
+  const [[, y, , height]] = room.frame(3).cuts as [[number, number, number, number]]
+  expect(y + height).toBe(377)
+  // It has been there before, so it does not come up anew.
+  room.list([{ ...face(450), id: 'ren' }], 4)
+  room.list([face(450), { ...face(520), id: 'ren' }], 5)
+  expect(sideAt(5)).toBe(74)
+})

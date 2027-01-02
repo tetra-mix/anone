@@ -2,6 +2,7 @@
 // to put the mascots on them, and its own things to press below.
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { host, useAction } from './host.ts'
+import type { FacePlace } from './setup/faces.ts'
 import { Big, Heading, Middle, Text, Up } from './setup/pieces.tsx'
 import { SwitchRow } from './Switch.tsx'
 import { Button, Problem, Rows } from './ui.tsx'
@@ -217,8 +218,6 @@ export interface FriendsHome {
   id: string
   person: string
   mascot: string
-  /** What goes on there, as far as one is to know. */
-  now: string
   /** Their app is open. Not there: that is not known. */
   isOnline?: boolean
 }
@@ -260,7 +259,7 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
         </Up>
         <div ref={scroller} className="setup-up mt-3 min-h-0 w-150 overflow-y-auto rounded-[20px] text-left" style={{ '--i': 2 } as React.CSSProperties}>
           <Rows>
-            {homes.map(({ id, person, mascot, now, isOnline }) => {
+            {homes.map(({ id, person, mascot, isOnline }) => {
               const goes = canGo(id)
               return (
                 <div key={id} className="flex items-center gap-4 py-2!">
@@ -281,7 +280,7 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
                           <Presence isOnline={isOnline} />
                         </span>
                       )}
-                      {now}
+                      {mascot}
                     </p>
                   </div>
                   {byItself !== null && (
@@ -309,11 +308,6 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bott
   )
 }
 
-interface FacePlace {
-  id: string
-  at: Place
-}
-
 /** Where it is in the window once it has come to rest. Unlike its rectangle, this leaves out how far an animation has moved it. */
 function restOf(element: HTMLElement) {
   let [left, top] = [0, 0]
@@ -324,20 +318,22 @@ function restOf(element: HTMLElement) {
   return { left, top }
 }
 
-/** Where the faces in a list are to be drawn. The page only leaves room for them. Those that are scrolled away are not among them. */
+/** Where the faces in a list are to be drawn. The page only leaves room for them. Those that are scrolled away are not among them,
+ * and of those at an edge only the part in the list is to be seen. */
 export function useFaces(scroller: RefObject<HTMLDivElement | null>, key: unknown): FacePlace[] {
   const [faces, setFaces] = useState<FacePlace[]>([])
   useEffect(() => {
     const list = scroller.current
     if (!list) return setFaces([])
     const look = () => {
-      const area = restOf(list)
+      const upper = restOf(list).top
+      const lower = upper + list.offsetHeight
       const next = [...list.querySelectorAll<HTMLElement>('[data-face]')].flatMap((element): FacePlace[] => {
         const rest = restOf(element)
         const top = rest.top - list.scrollTop
         const { offsetWidth: width, offsetHeight: height } = element
-        const isSeen = top > area.top - 4 && top + height < area.top + list.offsetHeight + 4
-        return isSeen ? [{ id: element.dataset.face!, at: [rest.left + width / 2, top + height - 2, 74] }] : []
+        const isSeen = top + height > upper && top < lower
+        return isSeen ? [{ id: element.dataset.face!, at: [rest.left + width / 2, top + height - 2, 74], within: [upper, lower] }] : []
       })
       setFaces((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next))
     }
