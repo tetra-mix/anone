@@ -28,7 +28,7 @@ interface FriendsProps {
 export function Friends({ page, go, open, snapshot, state, room, invites, isExplained, explained, lookOf }: FriendsProps) {
   const { me, friends, visits } = state
   const list = useRef<HTMLDivElement>(null)
-  const faces = useFaces(list, `${page} ${friends.length}`)
+  const faces = useFaces(list, [page, ...friends.map((friend) => friend.userId)].join(' '))
   useEffect(() => {
     const looks = faces.flatMap(({ id, at }) => {
       const friend = friends.find((one) => one.userId === id)
