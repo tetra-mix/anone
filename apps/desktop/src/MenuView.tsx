@@ -4,7 +4,7 @@ import { Name, Toggle, useEscape } from './ui.tsx'
 
 const close = () => void host.close()
 
-/** What a right click on a mascot brings up, or on what the own one has left here. */
+/** What a right click on a mascot brings up, or on what the own one has left here. That of a guest has only what is done with this guest. */
 export function MenuView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const menu = useHost('menu', host.menu)
@@ -45,29 +45,37 @@ export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null
                 話す
               </Tile>
             )}
-            <Tile icon="M12 6.5C10 5 7 4.5 3.5 4.5v13C7 17.5 10 18 12 19.5c2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5Zm0 0v13" onClick={go('diary')}>
-              日記
-            </Tile>
-            <Tile icon="M3.5 11 12 4l8.5 7M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5M10 20v-5h4v5" onClick={go('home')}>
-              家
-            </Tile>
+            {!isGuest && (
+              <>
+                <Tile icon="M12 6.5C10 5 7 4.5 3.5 4.5v13C7 17.5 10 18 12 19.5c2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5Zm0 0v13" onClick={go('diary')}>
+                  日記
+                </Tile>
+                <Tile icon="M3.5 11 12 4l8.5 7M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5M10 20v-5h4v5" onClick={go('home')}>
+                  家
+                </Tile>
+              </>
+            )}
           </div>
 
-          {away && away.called !== 'coming' && <Wide onClick={go('call')}>そろそろ帰っておいで</Wide>}
+          {!isGuest && away && away.called !== 'coming' && <Wide onClick={go('call')}>そろそろ帰っておいで</Wide>}
           {guest && <Wide onClick={go('dismiss')}>{guest.mascotName}を帰してあげる</Wide>}
 
-          <div data-panel className="divide-y divide-line rounded-2xl bg-panel px-3">
-            <Choose label="話しかけない" all={QUIET} now={menu.quiet ? `quiet_${menu.quiet}` : 'may_talk'} choose={host.choose} />
-            <Choose label="動き" all={ROAMS} now={`roams_${menu.roams}`} choose={host.choose} />
-            {menu.watches !== null && <Setting label="アプリの画面を見る" on={menu.watches} onClick={set('watch')} />}
-            {/* Before there is a friend, nobody comes anyway. */}
-            {(state.friends.length > 0 || rests) && <Setting label="友達が来ないようにする" hint="朝4時まで、誰も遊びに来ません" on={rests} onClick={set('rest')} />}
-          </div>
+          {!isGuest && (
+            <>
+              <div data-panel className="divide-y divide-line rounded-2xl bg-panel px-3">
+                <Choose label="話しかけない" all={QUIET} now={menu.quiet ? `quiet_${menu.quiet}` : 'may_talk'} choose={host.choose} />
+                <Choose label="動き" all={ROAMS} now={`roams_${menu.roams}`} choose={host.choose} />
+                {menu.watches !== null && <Setting label="アプリの画面を見る" on={menu.watches} onClick={set('watch')} />}
+                {/* Before there is a friend, nobody comes anyway. */}
+                {(state.friends.length > 0 || rests) && <Setting label="友達が来ないようにする" hint="朝4時まで、誰も遊びに来ません" on={rests} onClick={set('rest')} />}
+              </div>
 
-          <div className="flex justify-between">
-            <Small onClick={go('hide')}>画面から隠す</Small>
-            <Small onClick={go('quit')}>終了</Small>
-          </div>
+              <div className="flex justify-between">
+                <Small onClick={go('hide')}>画面から隠す</Small>
+                <Small onClick={go('quit')}>終了</Small>
+              </div>
+            </>
+          )}
         </div>
       )}
     </Beside>
