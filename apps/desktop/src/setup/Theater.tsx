@@ -5,11 +5,17 @@ import type { Frame } from './director.ts'
 import { clamp, spring } from './motion.ts'
 
 const SIZE = { width: 900, height: 650 }
+/** From one picture to the next at rest, in milliseconds. As on the desktop, see IDLE in artist.rs. */
+const IDLE = 66
+/** A picture of the screen, which comes after the wait. */
+const REFRESH = 16
 
 /** Says what there is to see at a time, in seconds. */
 export interface Leads {
   /** The last picture stays. */
   waits: boolean
+  /** Nothing moves but what Ambit does by itself, as breathing. Fewer pictures do for that. */
+  rests?: boolean
   frame(now: number): Frame
 }
 
@@ -31,7 +37,12 @@ export function Theater({ director, still }: { director: Leads; still: boolean }
     canvas.current!.width = Math.round(SIZE.width * scale)
     canvas.current!.height = Math.round(SIZE.height * scale)
 
+    let timer = 0
     const next = () => requestAnimationFrame(() => live && void step())
+    // Each picture goes from the GPU through the app to the page, which costs a lot for someone who only stands there.
+    const later = () => {
+      timer = window.setTimeout(next, Math.max(0, before + IDLE - REFRESH - performance.now()))
+    }
     const step = async () => {
       if (director.waits) return next()
       const now = performance.now()
@@ -63,11 +74,13 @@ export function Theater({ director, still }: { director: Leads; still: boolean }
         plain.current.hidden = !own
         if (own) plain.current.style.transform = `translate(${own.x! - 128}px, ${own.y! - 200}px) scale(${own.side! / 256})`
       }
-      next()
+      if (director.rests) later()
+      else next()
     }
     void step()
     return () => {
       live = false
+      clearTimeout(timer)
     }
   }, [director, still])
 

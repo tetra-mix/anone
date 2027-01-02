@@ -27,6 +27,10 @@ const GLIDES = 0.5
 const FALLS = 0.5
 const LEAPS = 0.85
 const RIGHT = 1080
+/** For so long after a move a body still swings, in seconds. */
+const SWINGS = 1
+/** What is less than that cannot be seen. In the measure of the window, and in degrees. */
+const CLOSE = 0.1
 
 /** How long a bubble is there to be read, in seconds. As on the desktop, see speech.rs. */
 export const reading = (text: string) => 1.4 + 0.11 * [...text].length
@@ -109,12 +113,18 @@ class Member {
 /** Leads those who are at home through the window. Times are in seconds. */
 export class Room implements Leads {
   waits = false
+  private moved = -9
+  private acts: Act[] = []
   private members = new Map<string, Member>()
   private last = 0
   private pointer: [x: number, y: number] | null = null
   private readonly faces = new Faces()
 
   constructor(private readonly still: boolean) {}
+
+  get rests() {
+    return this.last - this.moved >= SWINGS
+  }
 
   /** From now on these are here. Whoever is not among them goes, and whoever is new comes. */
   set(cast: Cast[], now: number) {
@@ -190,6 +200,9 @@ export class Room implements Leads {
     frame.acts.push(...this.faces.acts(now, this.still))
     // The own one is in front.
     frame.acts.sort((a, b) => Number(a.who === 'own') - Number(b.who === 'own'))
+    const pops = frame.bubbles.some(({ since, left }) => since < 0.6 || left < 0.3)
+    if (pops || frame.acts.length !== this.acts.length || frame.acts.some((act, i) => hasMoved(act, this.acts[i]!))) this.moved = now
+    this.acts = frame.acts
     return frame
   }
 
@@ -256,4 +269,9 @@ export class Room implements Leads {
     const [toX, toY] = [this.pointer[0] - x, this.pointer[1] - (y - cast.at[2] * 0.35)]
     return [clamp(toX / 14, -28, 28), clamp(toY / 24, -10, 12)]
   }
+}
+
+function hasMoved(act: Act, before: Act): boolean {
+  const moves = ['x', 'y', 'side', 'yaw', 'pitch', 'lean', 'smile', 'surprise'] as const
+  return act.who !== before.who || act.lands !== undefined || moves.some((key) => Math.abs((act[key] ?? 0) - (before[key] ?? 0)) > CLOSE)
 }
