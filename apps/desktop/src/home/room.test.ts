@@ -27,3 +27,29 @@ test('it follows the slider at once, and glides to anywhere else', () => {
   expect(sideAt(166, true, 4, 0)).toBe(166)
   expect(sideAt(200, true, 5, 0)).toBe(200)
 })
+
+test('it rests only once nothing moves any more', () => {
+  const room = new Room(false)
+  const cast = { id: 'mimo', look: null, at: [222, 452, 385] as Place, yaw: 0, falls: true, attends: true }
+  let now = 1
+  const restsAfter = (seconds: number) => {
+    for (const end = now + seconds; now < end; now += 1 / 30) room.frame(now)
+    return room.rests
+  }
+  room.set([cast], now)
+  expect(restsAfter(0.8)).toBe(false)
+  expect(restsAfter(2)).toBe(true)
+  // It blinks and breathes meanwhile.
+  expect(restsAfter(20)).toBe(true)
+  for (const disturb of [
+    () => room.look([800, 100]),
+    () => room.cheer('mimo', now),
+    () => room.spin('mimo', now),
+    () => room.say('mimo', { turn: 'a', text: 'おかえり。', done: true }, now),
+    () => room.set([{ ...cast, at: [450, 452, 385] }], now),
+  ]) {
+    disturb()
+    expect(restsAfter(0.2)).toBe(false)
+    expect(restsAfter(12)).toBe(true)
+  }
+})
