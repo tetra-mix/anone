@@ -4,7 +4,6 @@ use crate::wire::{Ask, FromModel, ToModel, Why};
 use anone_mind::model::ModelError;
 use std::{
     io::{BufRead, Write},
-    process::exit,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -46,10 +45,10 @@ pub fn serve_with<E: Engine>(open: impl FnOnce() -> Option<E>) -> ! {
             }
         }
         // The app is gone, or wants the memory back. Whatever the model is at does not matter then.
-        exit(0);
+        end(0);
     });
 
-    let Some(mut engine) = open() else { exit(1) };
+    let Some(mut engine) = open() else { end(1) };
     answer(&FromModel::Ready);
     while let Ok((ask, since)) = asked.recv() {
         let within = Duration::from_millis(ask.within_ms);
@@ -74,7 +73,19 @@ pub fn serve_with<E: Engine>(open: impl FnOnce() -> Option<E>) -> ! {
             }
         });
     }
-    exit(0)
+    end(0)
+}
+
+/// Ends the process at once. An ordinary exit has the C++ parts clean up first, and on the graphics chip of a Mac llama.cpp aborts
+/// there while a model is open, which the person gets to see as a crash of the app. The system takes everything back anyway.
+fn end(code: i32) -> ! {
+    #[cfg(unix)]
+    // SAFETY: it only ends the process, and every answer is flushed by then.
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(unix))]
+    std::process::exit(code)
 }
 
 fn answer(what: &FromModel) {
@@ -82,6 +93,6 @@ fn answer(what: &FromModel) {
     line.push('\n');
     let mut out = std::io::stdout().lock();
     if out.write_all(line.as_bytes()).and_then(|()| out.flush()).is_err() {
-        exit(0);
+        end(0);
     }
 }

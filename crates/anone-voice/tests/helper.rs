@@ -2,6 +2,8 @@
 
 use anone_mind::model::{Limits, Model, ModelError, Prompt, Stop};
 use anone_voice::{Ask, Engine, Helper, Line, Rank, Timing, serve_with};
+#[cfg(unix)]
+use std::process::Stdio;
 use std::{
     fs::OpenOptions,
     io::Write,
@@ -38,11 +40,22 @@ impl Engine for Fake {
     }
 }
 
+/// As llama.cpp does on a Mac when its parts are cleaned up while a model is open.
+#[cfg(unix)]
+extern "C" fn cleans_up() {
+    std::process::abort();
+}
+
 /// Not a test, but what the others start.
 #[test]
 fn child() {
     if std::env::var_os(LOG).is_some() {
         note("start");
+        #[cfg(unix)]
+        // SAFETY: the function takes nothing and never returns.
+        unsafe {
+            libc::atexit(cleans_up);
+        }
         serve_with(|| Some(Fake));
     }
 }
@@ -104,6 +117,18 @@ fn it_starts_when_it_is_asked_and_ends_when_nobody_does() {
     until(|| !setup.helper.is_ready());
     assert_eq!(ask(&mut line, "c", LONG), Ok("c!".into()));
     assert_eq!(setup.starts(), 2);
+}
+
+#[test]
+#[cfg(unix)]
+fn it_ends_without_a_crash() {
+    let setup = Setup::new("end", Timing::default());
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", "child", "--nocapture"]).env(LOG, &setup.log);
+    // There is nothing to read, as when the app has let go of it.
+    let status = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+    assert!(status.success(), "{status}");
+    assert_eq!(setup.starts(), 1);
 }
 
 #[test]
