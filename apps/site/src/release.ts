@@ -1,5 +1,5 @@
 /** Whether there is a release on GitHub to download. Until then the page says that it is being prepared. */
-export const isOut: boolean = false
+export const isOut: boolean = true
 
 const REPOSITORY = 'https://github.com/tetra-mix/anone'
 
