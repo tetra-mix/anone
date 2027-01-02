@@ -66,12 +66,12 @@ export function MenuBubble({ snapshot, menu, update, tail }: { snapshot: Snapsho
             {(state.friends.length > 0 || rests) && <Setting label="今日はおやすみ" hint="誰も遊びに来ません" on={rests} onClick={set('rest')} />}
           </div>
 
+          {update?.next && <ToUpdate update={update} />}
+
           <div className="flex justify-between">
             <Small onClick={go('hide')}>画面から隠す</Small>
             <Small onClick={go('quit')}>終了</Small>
           </div>
-
-          {update?.next && <ToUpdate update={update} />}
         </div>
       )}
     </Beside>
