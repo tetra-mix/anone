@@ -46,7 +46,7 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
   return (
     // Below the picture, which has the faces in the list.
     <div className="absolute inset-0 z-1">
-      <div key={page} className="absolute inset-x-0 h-full" style={{ top: LOWER }}>
+      <div key={page} className="absolute inset-x-0 bottom-0" style={{ top: LOWER }}>
         {page === 'adds' && (
           <AddFriend
             invite={() => go(isExplained ? 'invite' : 'tells-invite')}
@@ -55,11 +55,10 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
         )}
         {page.startsWith('tells') && <TellsFriends />}
         {page === 'invite' && (
-          <InviteCode invites={invites} hides={snapshot.relayOnly} copied={() => room.cheer(me.mascotId, performance.now() / 1000)} />
+          <InviteCode invites={invites} copied={() => room.cheer(me.mascotId, performance.now() / 1000)} />
         )}
         {page === 'enter' && (
           <EnterCode
-            hides={snapshot.relayOnly}
             redeem={snapshot.alone ? host.join : host.redeemInvite}
             befriended={() => go('houses')}
           />
@@ -81,8 +80,9 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
             go={host.visit}
             open={open}
             scroller={list}
+            bottom={18}
             more={
-              <Button className="mt-3" onClick={() => go('adds')}>
+              <Button onClick={() => go('adds')}>
                 ＋ 友達を追加する
               </Button>
             }

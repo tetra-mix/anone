@@ -5,6 +5,7 @@ import { MOST_PER_DAY } from '../src/door.ts'
 import { doorOf, homeOf, mascotOf } from '../src/env.ts'
 import type { Ties } from '../src/bond.ts'
 import { type Diary, newborn, nothing } from '../src/growth.ts'
+import { digest } from '../src/secret.ts'
 import { traitsOf } from '../src/traits.ts'
 import { Person, arrive, call, dismiss, join, newId, newToken, pass, setOut } from './person.ts'
 
@@ -70,6 +71,10 @@ describe('joining', () => {
       door.now = () => tomorrow + 24 * 3_600_000
     })
     expect((await join({ code: undefined })).status).toBe(201)
+    // Or it would forget the codes of the other tests.
+    await runInDurableObject(doorOf(env), (door) => {
+      door.now = () => Date.now()
+    })
   })
 
   test('goes on where it stopped', async () => {
@@ -95,6 +100,56 @@ describe('joining', () => {
     expect((await join({ token, mascotId: aki.mascot })).status).toBe(409)
     expect((await call('GET', '/v1/state', undefined, { authorization: `Bearer ${token}` })).status).toBe(401)
     await aki.claim()
+  })
+
+  test('an invite is short, and works however it is typed', async () => {
+    const aki = await Person.join('アキ')
+    const invite = async () => (await aki.ok<Invite>('POST', '/v1/invites')).code
+    expect(await invite()).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/)
+    const wide = (code: string) => code.replace(/[!-~]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 0xfee0))
+    const ways = [
+      (code: string) => ` ${code.replace('-', '').toLowerCase()} `,
+      (code: string) => code.replace('-', 'ー'),
+      (code: string) => code.replaceAll('0', 'o').replaceAll('1', 'l'),
+      wide,
+    ]
+    for (const way of ways) await Person.join('レン', way(await invite()))
+    expect((await aki.state()).friends).toHaveLength(ways.length)
+  })
+
+  test('a long code of the first release still works', async () => {
+    const aki = await Person.join('アキ')
+    const code = `${aki.id}.${'a-_Z'.repeat(8)}`
+    const hash = await digest(code)
+    await runInDurableObject(homeOf(env, aki.id), (_, ctx) => {
+      ctx.storage.sql.exec('insert into invites (digest, created_at) values (?, ?)', hash, Date.now())
+    })
+    expect((await call('POST', '/v1/codes/check', { code })).status).toBe(200)
+    const ren = await Person.join('レン')
+    await ren.ok('POST', '/v1/friends', { code })
+    expect((await aki.state()).friends).toMatchObject([{ userId: ren.id }])
+  })
+
+  test('nobody can try many codes to find a friend', async () => {
+    const aki = await Person.join('アキ')
+    const answers = new Set<string>()
+    for (let i = 0; i < 30; i++) answers.add(await aki.refused('POST', '/v1/friends', { code: '0000-0000' }))
+    expect([...answers]).toEqual(['BAD_CODE', 'TOO_MANY'])
+  })
+
+  test('the door forgets a code after its day', async () => {
+    const day = 24 * 3_600_000
+    await runInDurableObject(doorOf(env), (door) => {
+      const now = door.now
+      door.keepCode('old', 'someone', now() + day)
+      door.now = () => now() + day - 1
+      door.keepCode('new', 'someone', now() + 2 * day)
+      expect(door.homeOfCode('old')).toBe('someone')
+      door.now = () => now() + day + 1_000
+      door.keepCode('newer', 'someone', now() + 3 * day)
+      expect([door.homeOfCode('old'), door.homeOfCode('new')]).toEqual([null, 'someone'])
+      door.now = now
+    })
   })
 
   test('an invite works once and makes two friends', async () => {

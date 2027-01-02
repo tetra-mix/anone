@@ -434,21 +434,34 @@ const Inhabitants = ({ cast, inside }: { cast: Cast[]; inside: Inside[] }) =>
   })
 
 /** Which friend to look at, or all of them. */
-const Faces = ({ friends, chosen, choose }: { friends: Friend[]; chosen: string | null; choose: (id: string | null) => void }) => (
-  <div role="group" aria-label="友達" className="absolute inset-x-15 top-83 z-4 flex justify-center-safe gap-2 overflow-x-auto p-1">
-    {[null, ...friends].map((friend) => (
-      <button
-        key={friend?.userId ?? 'all'}
-        type="button"
-        aria-pressed={(friend?.userId ?? null) === chosen}
-        className="min-h-9 shrink-0 rounded-full bg-paper/75 px-4 text-sm font-semibold transition-colors hover:bg-paper aria-pressed:bg-ink aria-pressed:text-paper motion-reduce:transition-none"
-        onClick={() => choose(friend?.userId ?? null)}
-      >
-        {friend ? <Name guest>{friend.mascotName}</Name> : 'みんな'}
-      </button>
-    ))}
-  </div>
-)
+function Faces({ friends, chosen, choose }: { friends: Friend[]; chosen: string | null; choose: (id: string | null) => void }) {
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => row.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [chosen])
+  return (
+    <div
+      ref={row}
+      role="group"
+      aria-label="友達"
+      // Most mice have only the one wheel.
+      onWheel={(e) => {
+        if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY
+      }}
+      className="absolute inset-x-15 top-83 z-4 flex justify-center-safe gap-2 overflow-x-auto p-1"
+    >
+      {[null, ...friends].map((friend) => (
+        <button
+          key={friend?.userId ?? 'all'}
+          type="button"
+          aria-pressed={(friend?.userId ?? null) === chosen}
+          className="min-h-9 shrink-0 rounded-full bg-paper/75 px-4 text-sm font-semibold transition-colors hover:bg-paper aria-pressed:bg-ink aria-pressed:text-paper motion-reduce:transition-none"
+          onClick={() => choose(friend?.userId ?? null)}
+        >
+          {friend ? <Name guest>{friend.mascotName}</Name> : 'みんな'}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 /** Where it has gone is for the card below, and only when asked. */
 function whereIs(snapshot: Snapshot, { me, visits }: State) {

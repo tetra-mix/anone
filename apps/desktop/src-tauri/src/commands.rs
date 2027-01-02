@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     App, Snapshot, chatter, diary,
     diary::Diary,
-    gift, log, manner, menu, network, newborn, outings, stage, update,
+    gift, log, manner, menu, newborn, outings, stage, update,
     wardrobe::{Found, Wardrobe},
     watch, windows, words,
 };
@@ -62,7 +62,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         has_explained_sharing,
         chattiness,
         set_chattiness,
-        set_relay_only,
         set_goes_by_itself,
         visit,
         ask_to_read,
@@ -279,17 +278,6 @@ async fn has_explained_sharing(handle: AppHandle, app: State<'_, App>) -> Answer
         return Ok(());
     }
     write(&handle, Store::has_explained)
-}
-
-/// Whether friends are only ever reached by way of a relay, and do not learn the address of this PC.
-#[tauri::command]
-async fn set_relay_only(handle: AppHandle, app: State<'_, App>, on: bool) -> Answer {
-    network::save(&handle, on)?;
-    if let Some(engine) = app.engine() {
-        engine.api().use_relay_only(on);
-    }
-    let _ = handle.emit("snapshot", app.snapshot(&handle));
-    Ok(())
 }
 
 /// Whether the own mascot visits friends when it feels like it.

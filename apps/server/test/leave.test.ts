@@ -1,7 +1,7 @@
 import type { Invite } from '@anone/contracts'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { expect, test, vi } from 'vitest'
-import { homeOf, mascotOf } from '../src/env.ts'
+import { doorOf, homeOf, mascotOf } from '../src/env.ts'
 import { Person, arrive, call, dismiss, join, pass } from './person.ts'
 
 /** Everything that is still kept under the two IDs, as text. */
@@ -30,6 +30,8 @@ test('whoever leaves is forgotten, and no token works any more', async () => {
   await aki.ok('DELETE', '/v1/me')
   for (const [method, path] of [['GET', '/v1/state'], ['DELETE', '/v1/me']] as const) expect(await aki.refused(method, path)).toBe('UNAUTHORIZED')
   await isGone(aki)
+  const codes = await runInDurableObject(doorOf(env), (_, ctx) => ctx.storage.sql.exec('select home_id from codes').toArray())
+  expect(codes).not.toContainEqual({ home_id: aki.id })
   const { friends, visits } = await ren.state()
   expect([friends, visits]).toEqual([[], []])
   expect(await left(ren)).not.toContain(aki.id)

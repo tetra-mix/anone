@@ -1,3 +1,5 @@
+import { SELF } from 'cloudflare:test'
+import { beforeAll } from 'vitest'
 import { dayOf, startOf } from '../src/growth.ts'
 
 interface Runner {
@@ -19,3 +21,6 @@ moduleRunner.import = async (url) => {
 const now = Date.now
 const ahead = startOf(dayOf(now()) + 1) + 3_600_000 - now()
 Date.now = () => now() + ahead
+
+// The Worker is loaded with the first call, and that can take seconds where much else runs. No test is to wait for it.
+beforeAll(() => SELF.fetch('https://anone.test/health').then((answer) => answer.text()), 30_000)

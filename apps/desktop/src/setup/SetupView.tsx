@@ -30,7 +30,7 @@ export function startOf({ newborn }: Pick<Snapshot, 'newborn'>, canDress: boolea
 }
 
 interface SetupProps {
-  snapshot: Pick<Snapshot, 'newborn' | 'unreadable' | 'relayOnly' | 'goesByItself'>
+  snapshot: Pick<Snapshot, 'newborn' | 'unreadable' | 'goesByItself'>
   /** None: this app draws its mascots simply, and there is nothing to choose. */
   wardrobe: Wardrobe | null
   start?: { scene: Scene; part?: number }
@@ -346,7 +346,7 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
         )}
         {scene === 'invite' && (
           <>
-            <InviteCode invites={invites} hides={snapshot.relayOnly} copied={() => director.run(performance.now() / 1000)} />
+            <InviteCode invites={invites} copied={() => director.run(performance.now() / 1000)} />
             <Foot>
               <Soft onClick={() => go('friends')}>戻る</Soft>
               {invites.error && !invites.invite ? (
@@ -367,7 +367,6 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
         {scene === 'enter' && (
           <>
             <EnterCode
-              hides={snapshot.relayOnly}
               redeem={host.join}
               befriended={() => {
                 setMet(true)
@@ -390,6 +389,8 @@ export function Setup({ snapshot, wardrobe, start }: SetupProps) {
                 director.cheer(performance.now() / 1000)
               }}
               scroller={list}
+              // The last line goes between the two buttons.
+              bottom={36}
             />
             <Foot>
               <Soft onClick={() => go('friends')}>戻る</Soft>

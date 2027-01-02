@@ -15,7 +15,8 @@ import type {
 } from '@anone/contracts'
 import { BRAIN_HEADER, CONVERSATION_MS, PEER_HEADER, PROTOCOL, peerKey, taleKind } from '@anone/contracts'
 import { DurableObject } from 'cloudflare:workers'
-import { type Env, homeOf, mascotOf } from './env.ts'
+import { inviteOf } from './door.ts'
+import { type Env, doorOf, homeOf, mascotOf } from './env.ts'
 import { dayOf, newborn, startOf } from './growth.ts'
 import { asksToKeep, conversations } from './hearsay.ts'
 import type { Audience } from './mascot.ts'
@@ -24,7 +25,7 @@ import { OpenAiResponder } from './openai.ts'
 import { type Hearsay, type Line, type Responder, ScriptedResponder, innocent } from './responder.ts'
 import { type Result, fail, ok } from './result.ts'
 import { upgrade } from './schema.ts'
-import { digest, homeIdOf, makeCode } from './secret.ts'
+import { digest, makeCode } from './secret.ts'
 import { isLoose } from './tale.ts'
 import { traitsOf } from './traits.ts'
 
@@ -177,6 +178,7 @@ export class Home extends DurableObject<Env> {
     const leaver = this.leaver()
     if (!leaver) return
     try {
+      await doorOf(this.env).forgetCodesOf(leaver.userId)
       await this.sayFarewells(leaver)
       if (this.sql.exec('select 1 from farewells').toArray().length) return
       if (await mascotOf(this.env, leaver.mascotId).leave(leaver.userId)) return await this.ctx.storage.deleteAll()
@@ -288,13 +290,15 @@ export class Home extends DurableObject<Env> {
 
   async createInvite(): Promise<Result<Invite>> {
     const now = this.now()
-    const code = makeCode(this.me()!.userId)
+    const code = makeCode()
     const hash = await digest(code)
     this.sql.exec('delete from invites where created_at < ?', now - INVITE_MS)
     const { count } = this.sql.exec<{ count: number }>('select count(*) count from invites').one()
     if (count >= MAX_INVITES_PER_DAY) return fail('TOO_MANY')
     this.sql.exec('insert into invites (digest, created_at) values (?, ?)', hash, now)
-    return ok({ code, expiresAt: now + INVITE_MS })
+    const expiresAt = now + INVITE_MS
+    await doorOf(this.env).keepCode(hash, this.me()!.userId, expiresAt)
+    return ok({ code, expiresAt })
   }
 
   /** Whether `welcome` would take the code. */
@@ -325,10 +329,11 @@ export class Home extends DurableObject<Env> {
     return again && this.friend(guest.userId) ? me : null
   }
 
-  async redeem(code: string): Promise<Result<null>> {
+  async redeem(typed: string): Promise<Result<null>> {
     const me = this.me()!
-    const peerId = homeIdOf(code)
-    if (!peerId || peerId === me.userId) return fail('BAD_CODE')
+    const invite = await inviteOf(this.env, typed)
+    if (!invite || invite.homeId === me.userId) return fail('BAD_CODE')
+    const { homeId: peerId, code } = invite
     if (this.friendCount() >= MAX_FRIENDS) return fail('TOO_MANY')
     const peer = await homeOf(this.env, peerId).welcome(code, me)
     if (!peer) return fail('BAD_CODE')
