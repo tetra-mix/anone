@@ -22,10 +22,19 @@ const runs = [
   { crate: 'anone-head', test: 'life', secrets: ['青い絵', '緑の手紙', WORD] },
 ].filter((run) => !process.argv[2] || run.test === process.argv[2])
 
-/** All are taken before the first is given back, so that no two are the same. */
+/**
+ * All are taken before the first is given back, so that no two are the same. They are below those that the system gives to whoever
+ * asks for any. Wrangler does that for its own parts, and while one server started it could take the port of the next.
+ */
 async function freePorts(count) {
-  const listen = () => new Promise((resolve) => { const probe = createServer().listen(0, '127.0.0.1', () => resolve(probe)) })
-  const probes = await Promise.all(Array.from({ length: count }, listen))
+  const listen = (port) => new Promise((resolve) => {
+    const probe = createServer().once('error', () => resolve(null)).listen(port, '127.0.0.1', () => resolve(probe))
+  })
+  const probes = []
+  for (let port = 20_000 + Math.floor(Math.random() * 10_000); probes.length < count; port++) {
+    const probe = await listen(port)
+    if (probe) probes.push(probe)
+  }
   return Promise.all(probes.map((probe) => {
     const { port } = probe.address()
     return new Promise((resolve) => probe.close(() => resolve(port)))
