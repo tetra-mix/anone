@@ -27,7 +27,17 @@ const INTERFACE = `<node><interface name="${NAME}">
 const at = ({ x, y, width, height }) => [x, y, width, height]
 
 export default class AnoneExtension extends Extension {
+  /** All of it or nothing. A GNOME that came after this may lack something, and then anone does without the extension. */
   enable() {
+    try {
+      this.start()
+    } catch (error) {
+      this.disable()
+      throw error
+    }
+  }
+
+  start() {
     /** By the name that an app has on the bus: its process, and where its windows go by their titles. */
     this.apps = new Map()
     /** What to let go of when a window is gone. */
@@ -37,7 +47,6 @@ export default class AnoneExtension extends Extension {
 
     this.object = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this)
     this.object.export(Gio.DBus.session, PATH)
-    this.name = Gio.DBus.session.own_name(NAME, Gio.BusNameOwnerFlags.NONE, null, null)
 
     const on = (object, name, then) => this.signals.push([object, object.connect(name, then)])
     on(global.display, 'window-created', (_, window) => this.follow(window))
@@ -58,18 +67,20 @@ export default class AnoneExtension extends Extension {
     })
     for (const actor of global.get_window_actors()) this.follow(actor.meta_window)
     this.hide()
+    // Last, because anone takes the name as the sign that all of this works.
+    this.name = Gio.DBus.session.own_name(NAME, Gio.BusNameOwnerFlags.NONE, null, null)
   }
 
   disable() {
-    this.injections.clear()
+    this.injections?.clear()
     this.injections = null
     for (const [object, id] of this.signals) object.disconnect(id)
     for (const [window, ids] of this.windows) for (const id of ids) window.disconnect(id)
     for (const { watch } of this.apps.values()) Gio.bus_unwatch_name(watch)
     for (const source of [this.soon, this.back]) if (source) GLib.source_remove(source)
-    Gio.DBus.session.unown_name(this.name)
-    this.object.unexport()
-    this.signals = this.windows = this.apps = this.object = this.held = this.soon = this.back = null
+    if (this.name) Gio.DBus.session.unown_name(this.name)
+    this.object?.unexport()
+    this.signals = this.windows = this.apps = this.object = this.name = this.held = this.soon = this.back = null
   }
 
   /** The mascots are no windows to the person. So they are not among the windows that one looks through. */

@@ -130,33 +130,37 @@ fn folder() -> std::path::PathBuf {
 
 /// The same as in metadata.json.
 const ID: &str = "anone@tetra-mix.dev";
-const FILES: [(&str, &str); 2] = [
-    ("metadata.json", include_str!("../../../gnome/metadata.json")),
-    ("extension.js", include_str!("../../../gnome/extension.js")),
-];
+
+/// GNOME runs an extension only in the versions that it names, and has no way to say "and all after". So this names them, as the
+/// extension itself finds out whether it can work. 46 is the first that it was tried in.
+const VERSIONS: std::ops::RangeInclusive<u32> = 46..=99;
+
+fn files() -> [(&'static str, String); 2] {
+    let mut metadata: serde_json::Value =
+        serde_json::from_str(include_str!("../../../gnome/metadata.json")).expect("it is JSON");
+    metadata["shell-version"] = VERSIONS.map(|version| version.to_string()).collect();
+    [("metadata.json", metadata.to_string()), ("extension.js", include_str!("../../../gnome/extension.js").into())]
+}
 
 /// Whether it is there in the version of this app. GNOME finds it when the person signs in the next time.
 pub fn is_installed() -> bool {
-    FILES.iter().all(|(name, text)| std::fs::read_to_string(folder().join(name)).is_ok_and(|there| there == *text))
+    files().iter().all(|(name, text)| std::fs::read_to_string(folder().join(name)).is_ok_and(|there| there == *text))
+}
+
+fn write() -> std::io::Result<()> {
+    files().iter().try_for_each(|(name, text)| std::fs::write(folder().join(name), text))
 }
 
 /// An extension from an older version of the app gives way to the one in this. GNOME takes it when the person signs in next.
 pub fn renew() {
-    let (name, text) = FILES[1];
-    if std::fs::read_to_string(folder().join(name)).is_ok_and(|there| there != text) {
-        for (name, text) in FILES {
-            let _ = std::fs::write(folder().join(name), text);
-        }
+    if folder().join("extension.js").exists() && !is_installed() {
+        let _ = write();
     }
 }
 
 /// Puts the extension where GNOME looks for it, and switches it on.
 pub fn install() -> Result<(), String> {
-    let folder = folder();
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    for (name, text) in FILES {
-        std::fs::write(folder.join(name), text).map_err(|error| error.to_string())?;
-    }
+    std::fs::create_dir_all(folder()).and_then(|()| write()).map_err(|error| error.to_string())?;
     // GNOME does not switch on what it has not seen yet. So that goes where it keeps what is on.
     let settings = gio::SettingsSchemaSource::default()
         .and_then(|source| source.lookup("org.gnome.shell", true))

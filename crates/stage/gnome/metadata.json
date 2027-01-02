@@ -2,6 +2,5 @@
   "uuid": "anone@tetra-mix.dev",
   "name": "anone",
   "description": "anone の子が、デスクトップの手前を歩き、ほかの窓に腰掛けられるようにします。anone に伝えるのは窓の位置と大きさだけで、名前や中身は伝えません。",
-  "shell-version": ["46", "47", "48", "49", "50"],
   "url": "https://github.com/tetra-mix/anone"
 }
