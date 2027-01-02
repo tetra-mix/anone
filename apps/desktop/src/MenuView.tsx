@@ -103,10 +103,10 @@ const Tile = ({ icon, children, onClick }: { icon: string; children: string; onC
   </button>
 )
 
-const Wide = ({ children, ...props }: { children: React.ReactNode; disabled?: boolean; onClick: () => void }) => (
+const Wide = ({ children, primary, ...props }: { children: React.ReactNode; primary?: boolean; disabled?: boolean; onClick: () => void }) => (
   <button
     type="button"
-    className="block min-h-10 w-full truncate rounded-full bg-quiet px-4 text-[13px] font-semibold transition hover:bg-line active:scale-98 disabled:opacity-45 motion-reduce:transition-none"
+    className={`block min-h-10 w-full truncate rounded-full px-4 text-[13px] font-semibold transition active:scale-98 disabled:opacity-45 motion-reduce:transition-none ${primary ? 'bg-ink text-paper hover:bg-ink/85' : 'bg-quiet hover:bg-line'}`}
     {...props}
   >
     {children}
@@ -119,7 +119,7 @@ function ToUpdate({ update }: { update: Update }) {
   return (
     <>
       {update.getting === null ? (
-        <Wide disabled={busy} onClick={() => run(host.installUpdate)}>
+        <Wide primary disabled={busy} onClick={() => run(host.installUpdate)}>
           v{update.next} に更新して開き直す
         </Wide>
       ) : (
