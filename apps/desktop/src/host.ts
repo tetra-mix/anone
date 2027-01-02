@@ -272,6 +272,8 @@ export const host = {
   lookForUpdate: () => invoke<void>('look_for_update'),
   /** The app ends with this, and the new one starts. */
   installUpdate: () => invoke<void>('install_update'),
+  /** Of the newer version. */
+  openReleaseNotes: () => invoke<void>('open_release_notes'),
   /** Nothing of it beside the mascot until the app starts the next time. */
   putOffUpdate: () => invoke<void>('put_off_update'),
   signOut: () => invoke<void>('sign_out'),

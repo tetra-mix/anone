@@ -24,7 +24,7 @@
      node scripts/release.mjs <anone.app のあるフォルダ> <dmg> <setup.exe> <AppImage> <deb> "変わったこと"
    ```
 
-5. `target/release-files` の中身をすべて、`v<version>` という名前のリリースに載せる。公開した時点で、みんなのアプリに新しい版が見える。
+5. `target/release-files` の中身をすべて、`v<version>` という名前のリリースに載せる。リリースの説明は、アプリの「リリースノートを開く」から読まれる。公開した時点で、みんなのアプリに新しい版が見える。
 
 Mac のアプリは、Apple の確認を受けていない（`signingIdentity` が `-`）。はじめて開く人には警告が出るので、開き方をリリースページに書いてある。固めたあとで `.app` の中を変えると封が壊れるので、変えない。
 

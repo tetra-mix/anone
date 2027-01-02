@@ -111,7 +111,7 @@ function Gallery() {
       <Section id="menu">
         <Grid>
           <Choices wall={wall} title="自分の子" snapshot={{ ...snapshot, state: { ...state, visits: [] } }} mascot={state.me.mascotId} />
-          <Choices wall={wall} title="新しい版がある" snapshot={{ ...snapshot, state: { ...state, visits: [] } }} mascot={state.me.mascotId} newer />
+          <Choices wall={wall} title="新しいバージョンがある" snapshot={{ ...snapshot, state: { ...state, visits: [] } }} mascot={state.me.mascotId} newer />
           <Choices wall={wall} title="遊びに来ている友達の子" snapshot={visited} mascot={aki.mascotId} />
           <Choices wall={wall} title="おでかけ中。座布団を右クリックしたとき" snapshot={snapshot} mascot={null} />
           <Choices wall={wall} title="まだ友達がいない" snapshot={{ ...snapshot, alone: true, state: { ...state, visits: [], friends: [] } }} mascot={state.me.mascotId} />
@@ -127,7 +127,7 @@ function Gallery() {
               <GiftBubble gift={gift} update={null} tail={{ side: 'above', at: 130 }} />
             </div>
           </Part>
-          <Part title="新しい版がある">
+          <Part title="新しいバージョンがある">
             <div className="max-w-90 space-y-4 rounded-xl p-6 outline outline-ink/12" style={{ background: WALLS[wall] }}>
               <GiftBubble gift={null} update={newer} tail={{ side: 'above', at: 130 }} />
               <GiftBubble gift={null} update={{ ...newer, getting: 0.4 }} tail={{ side: 'above', at: 130 }} />
@@ -254,10 +254,10 @@ function Gallery() {
           <Part title="友達">
             <FriendCard friend={aki} state={{ ...state, visits: [] }} />
           </Part>
-          <Part title="新しい版があるとき">
+          <Part title="新しいバージョンがあるとき">
             <Newer update={newer} />
           </Part>
-          <Part title="新しい版を受け取る間">
+          <Part title="新しいバージョンを受け取る間">
             <Newer update={{ ...newer, getting: 0.4 }} />
           </Part>
           <Part title="友達用の登録を消す">

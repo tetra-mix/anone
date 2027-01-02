@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { Getting, useUpdate } from './AboutView.tsx'
+import { Getting, ReleaseNotes, canChangeTo, useUpdate } from './AboutView.tsx'
 import { Beside, type Tail, useTail } from './Beside.tsx'
 import { type Gift, type Update, host, useAction, useHost } from './host.ts'
 import { Problem } from './ui.tsx'
@@ -59,8 +59,8 @@ function NewVersion({ update }: { update: Update }) {
   return (
     <div role="status" className="space-y-2.5 py-1">
       <div>
-        <p className="text-[15px] leading-snug font-semibold">新しい版があります</p>
-        <p className="mt-0.5 text-xs text-sub">{update.next}に更新できます。記憶と日記は残ります。</p>
+        <p className="text-[13px] leading-snug font-bold">{update.next && canChangeTo(update.next)}</p>
+        <ReleaseNotes />
       </div>
       {update.getting === null ? (
         <div className="flex gap-1.5">

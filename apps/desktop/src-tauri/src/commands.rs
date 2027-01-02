@@ -99,6 +99,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         look_for_update,
         install_update,
         put_off_update,
+        open_release_notes,
         create_invite,
         redeem_invite,
         set_receive,
@@ -534,6 +535,13 @@ async fn install_update(handle: AppHandle) -> Answer {
 #[tauri::command]
 async fn put_off_update(handle: AppHandle) {
     update::put_off(&handle);
+}
+
+/// What is new in the version that there is to change to.
+#[tauri::command]
+async fn open_release_notes(handle: AppHandle) -> Answer {
+    let page = update::notes(&handle).ok_or("CONFLICT")?;
+    tauri_plugin_opener::open_url(page, None::<&str>).map_err(|_| "INTERNAL".into())
 }
 
 #[tauri::command]

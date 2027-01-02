@@ -67,6 +67,11 @@ pub fn tells(handle: &AppHandle) -> bool {
     handle.state::<Updates>().0.lock().unwrap().tells()
 }
 
+/// The page with what is new in the newer one. Every release has the name of its version, see docs/release.md.
+pub fn notes(handle: &AppHandle) -> Option<String> {
+    shown(handle).next.map(|version| format!("https://github.com/tetra-mix/anone/releases/tag/v{version}"))
+}
+
 /// Not now. The menus and the home go on saying that there is one.
 pub fn put_off(handle: &AppHandle) {
     change(handle, |now| now.put_off = now.found.as_ref().map(|update| update.version.clone()));

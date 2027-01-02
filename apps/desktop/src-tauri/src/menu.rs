@@ -29,7 +29,7 @@ const HOW_OFTEN: [(&str, &str, Roams); 3] = [
     ("roams_sometimes", "ときどき", Roams::Sometimes),
     ("roams_often", "よく動く", Roams::Often),
 ];
-const UPDATE: &str = "新しい版があります";
+const UPDATE: &str = "新しいバージョンがあります";
 const NO_UPDATE: &str = concat!("anone ", env!("CARGO_PKG_VERSION"));
 const QUIT: &str = "終了";
 
