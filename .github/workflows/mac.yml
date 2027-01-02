@@ -1,6 +1,6 @@
 # Only on this branch: builds the app for the Mac from the commit below it. Nothing here is signed for updates or published.
 name: Mac
-on: { push: { branches: [build/mac-0.1.1] } }
+on: { push: { branches: [build/mac-0.1.1], paths: [.github/workflows/mac.yml] } }
 permissions: { contents: read }
 jobs:
   mac:

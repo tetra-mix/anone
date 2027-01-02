@@ -1,0 +1,14 @@
+# Only on this branch: builds the app for Linux with scripts/linux/build.sh. Nothing here is signed or published.
+name: Linux
+on: { push: { branches: [build/mac-0.1.1], paths: [.github/workflows/linux.yml] } }
+permissions: { contents: read }
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/ambit.mjs
+      - run: scripts/linux/build.sh
+      - run: sha256sum target/linux/*
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: target/linux, compression-level: 0 }
