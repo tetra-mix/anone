@@ -196,18 +196,22 @@ export interface FriendsHome {
 
 interface HousesProps {
   homes: FriendsHome[]
-  /** The mascot goes when it feels like it, and nobody sends it. None: that is not for this PC to say. */
+  /** The mascot also goes when it feels like it. Its person can send it either way. None: that is not for this PC to say. */
   byItself: boolean | null
   /** Or else what it does there already. */
   canGo: (id: string) => boolean | string
   go: (id: string) => Promise<void>
+  /** That it is out, when nobody can be sent anywhere. */
+  isOut?: string
   open?: (id: string) => void
   scroller: RefObject<HTMLDivElement | null>
   more?: React.ReactNode
 }
 
-export function Houses({ homes, byItself, canGo, go, open, scroller, more }: HousesProps) {
+export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, more }: HousesProps) {
   const { busy, error, code, run } = useAction()
+  const whoDecides = byItself ? '行き先を、あなたが選ぶこともできます。' : '行き先は、あなたが決めます。'
+  const note = byItself === null ? '' : (isOut ?? whoDecides)
   return (
     <>
       <Middle top={194}>
@@ -238,7 +242,7 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
                     </p>
                     <p className="truncate text-sm text-sub">{now}</p>
                   </div>
-                  {byItself === false && (
+                  {byItself !== null && (
                     <Button primary disabled={busy || goes !== true} onClick={() => run(() => go(id))}>
                       {typeof goes === 'string' ? goes : '遊びに行く'}
                     </Button>
@@ -248,7 +252,7 @@ export function Houses({ homes, byItself, canGo, go, open, scroller, more }: Hou
             })}
           </Rows>
         </div>
-        <p className="mt-3 text-sub">{byItself === null ? '' : byItself ? 'オフにすると、行き先はあなたが決めます。' : '行き先は、あなたが決めます。'}</p>
+        <p className="mt-3 text-sub">{note}</p>
         <div className="mt-2">
           {/* Why, it is not told either. */}
           <Problem text={code === 'UNAVAILABLE' ? 'いまは遊びに行けません。あとでもう一度どうぞ' : error} />

@@ -75,7 +75,9 @@ export function Friends({ page, go, open, snapshot, state, room, invites, isExpl
                 : `${friend.mascotName}と暮らしています`,
             }))}
             byItself={snapshot.ownHead ? snapshot.goesByItself : null}
-            canGo={(id) => (out?.hostId === id ? 'おでかけ中' : isHome && !out)}
+            // Where it went by itself is for it to tell. Only the cushion gives that away.
+            canGo={(id) => (out?.hostId === id && !snapshot.goesByItself ? 'おでかけ中' : isHome && !out)}
+            isOut={out && snapshot.goesByItself ? `${me.mascotName}は、おでかけ中です。` : undefined}
             go={host.visit}
             open={open}
             scroller={list}
