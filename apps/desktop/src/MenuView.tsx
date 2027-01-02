@@ -55,7 +55,6 @@ export function MenuBubble({ snapshot, menu, update, tail }: { snapshot: Snapsho
             </Tile>
           </div>
 
-          {update?.next && <ToUpdate update={update} />}
           {away && away.called !== 'coming' && <Wide onClick={go('call')}>そろそろ帰っておいで</Wide>}
           {guest && <Wide onClick={go('dismiss')}>{guest.mascotName}を帰してあげる</Wide>}
 
@@ -71,6 +70,8 @@ export function MenuBubble({ snapshot, menu, update, tail }: { snapshot: Snapsho
             <Small onClick={go('hide')}>画面から隠す</Small>
             <Small onClick={go('quit')}>終了</Small>
           </div>
+
+          {update?.next && <ToUpdate update={update} />}
         </div>
       )}
     </Beside>
