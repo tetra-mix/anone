@@ -29,7 +29,6 @@ const HOW_OFTEN: [(&str, &str, Roams); 3] = [
     ("roams_sometimes", "ときどき", Roams::Sometimes),
     ("roams_often", "よく動く", Roams::Often),
 ];
-const UPDATE: &str = "新しいバージョンがあります";
 const NO_UPDATE: &str = concat!("anone ", env!("CARGO_PKG_VERSION"));
 const QUIT: &str = "終了";
 
@@ -126,9 +125,17 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 /// What is chosen in the tray, and in the menu beside a mascot.
 pub fn choose(app: &AppHandle, id: &str) {
     match id {
-        // The window of the home says what comes with it, and has the button.
-        "home" | "update" => {
+        "home" => {
             let _ = windows::open_home(app);
+        }
+        "update" => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                // The tray cannot say that it failed. The home can try again.
+                if updates::install(&app).await.is_err() {
+                    let _ = windows::open_home(&app);
+                }
+            });
         }
         "diary" => {
             let _ = windows::open_diary(app);
@@ -203,12 +210,11 @@ pub fn check_watch(app: &AppHandle, on: bool) {
     tell(app);
 }
 
-/// Says in the tray, and in the menu beside a mascot, that there is a newer version.
-pub fn tell_update(app: &AppHandle) {
+/// Lets the person change to a newer version from the tray.
+pub fn tell_update(app: &AppHandle, version: &str) {
     let item = &app.state::<Items>().update;
-    let _ = item.set_text(UPDATE);
+    let _ = item.set_text(format!("v{version} に更新して開き直す"));
     let _ = item.set_enabled(true);
-    tell(app);
 }
 
 fn talk(app: &AppHandle, place: Place) {
@@ -227,8 +233,6 @@ pub struct Shown {
     watches: Option<bool>,
     /// None: it may talk.
     quiet: Option<Quiet>,
-    /// There is a newer version of the app.
-    newer: bool,
 }
 
 pub fn shown(app: &AppHandle) -> Shown {
@@ -237,7 +241,6 @@ pub fn shown(app: &AppHandle) -> Shown {
         roams: stage::roams(app),
         watches: watch::is_possible(app).then(|| watch::is_on(app)),
         quiet: chatter::quiet(app).map(|(quiet, _)| quiet),
-        newer: updates::shown(app).next.is_some(),
     }
 }
 

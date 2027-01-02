@@ -1,6 +1,7 @@
+import { Getting, useUpdate } from './AboutView.tsx'
 import { Beside, type Tail, useTail } from './Beside.tsx'
-import { type Choice, type Menu, type Snapshot, host, useHost } from './host.ts'
-import { Name, Toggle, useEscape } from './ui.tsx'
+import { type Choice, type Menu, type Snapshot, type Update, host, useAction, useHost } from './host.ts'
+import { Name, Problem, Toggle, useEscape } from './ui.tsx'
 
 const close = () => void host.close()
 
@@ -8,15 +9,16 @@ const close = () => void host.close()
 export function MenuView() {
   const snapshot = useHost('snapshot', host.snapshot)
   const menu = useHost('menu', host.menu)
+  const update = useUpdate()
   const tail = useTail()
   useEscape(close)
-  return <MenuBubble snapshot={snapshot} menu={menu} tail={tail} />
+  return <MenuBubble snapshot={snapshot} menu={menu} update={update} tail={tail} />
 }
 
 const ROAMS = { roams_never: '動かない', roams_sometimes: 'ときどき', roams_often: 'よく動く' }
 const QUIET = { may_talk: 'オフ', quiet_hour: '1時間', quiet_today: '今日だけ' }
 
-export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null; menu: Menu | null; tail: Tail | null }) {
+export function MenuBubble({ snapshot, menu, update, tail }: { snapshot: Snapshot | null; menu: Menu | null; update: Update | null; tail: Tail | null }) {
   const state = snapshot?.state
   const visits = state?.visits.filter((visit) => visit.state === 'active') ?? []
   const guest = visits.find((visit) => visit.hostId === state?.me.userId)
@@ -53,7 +55,7 @@ export function MenuBubble({ snapshot, menu, tail }: { snapshot: Snapshot | null
             </Tile>
           </div>
 
-          {menu.newer && <Wide onClick={go('update')}>新しいバージョンがあります</Wide>}
+          {update?.next && <ToUpdate update={update} />}
           {away && away.called !== 'coming' && <Wide onClick={go('call')}>そろそろ帰っておいで</Wide>}
           {guest && <Wide onClick={go('dismiss')}>{guest.mascotName}を帰してあげる</Wide>}
 
@@ -101,15 +103,34 @@ const Tile = ({ icon, children, onClick }: { icon: string; children: string; onC
   </button>
 )
 
-const Wide = ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => (
+const Wide = ({ children, ...props }: { children: React.ReactNode; disabled?: boolean; onClick: () => void }) => (
   <button
     type="button"
-    className="block min-h-10 w-full truncate rounded-full bg-quiet px-4 text-[13px] font-semibold transition hover:bg-line active:scale-98 motion-reduce:transition-none"
-    onClick={onClick}
+    className="block min-h-10 w-full truncate rounded-full bg-quiet px-4 text-[13px] font-semibold transition hover:bg-line active:scale-98 disabled:opacity-45 motion-reduce:transition-none"
+    {...props}
   >
     {children}
   </button>
 )
+
+/** The app ends with it, so the menu stays until then and shows how far it is. */
+function ToUpdate({ update }: { update: Update }) {
+  const { busy, error, run } = useAction()
+  return (
+    <>
+      {update.getting === null ? (
+        <Wide disabled={busy} onClick={() => run(host.installUpdate)}>
+          v{update.next} に更新して開き直す
+        </Wide>
+      ) : (
+        <div className="flex min-h-10 flex-col justify-center px-1">
+          <Getting part={update.getting} />
+        </div>
+      )}
+      <Problem text={error} />
+    </>
+  )
+}
 
 const Choose = <T extends Choice>({ label, all, now, choose }: { label: string; all: Record<T, string>; now: T; choose: (id: T) => Promise<void> }) => (
   <div role="group" aria-label={label} className="flex min-h-11 items-center justify-between gap-2">

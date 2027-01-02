@@ -59,7 +59,7 @@ function NewVersion({ update }: { update: Update }) {
   return (
     <div role="status" className="space-y-2.5 py-1">
       <div>
-        <p className="text-[13px] leading-snug font-bold">{update.next && canChangeTo(update.next)}</p>
+        <p className="text-[15px] leading-snug font-semibold">{update.next && canChangeTo(update.next)}</p>
         <ReleaseNotes />
       </div>
       {update.getting === null ? (

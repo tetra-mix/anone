@@ -104,15 +104,15 @@ pub async fn look(handle: &AppHandle) -> Result<(), &'static str> {
         "OFFLINE"
     };
     let found = handle.updater().map_err(failed)?.check().await.map_err(failed)?;
-    let is_newer = found.is_some();
+    let version = found.as_ref().map(|update| update.version.clone());
     change(handle, |now| {
         // What is on its way stays what it is.
         if now.getting.is_none() {
             now.found = found;
         }
     });
-    if is_newer {
-        menu::tell_update(handle);
+    if let Some(version) = version {
+        menu::tell_update(handle, &version);
         gift::update(handle);
     }
     Ok(())
@@ -128,8 +128,12 @@ pub async fn install(handle: &AppHandle) -> Result<(), &'static str> {
         }
         let update = now.found.clone().ok_or("CONFLICT")?;
         now.getting = Some(0.0);
+        // From wherever they have begun it, beside the mascot is how far it is.
+        now.put_off = None;
         update
     };
+    let _ = handle.emit("update", shown(handle));
+    gift::update(handle);
     let done = change_to(handle, &update).await;
     change(handle, |now| now.getting = None);
     done

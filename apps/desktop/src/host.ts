@@ -191,13 +191,11 @@ export interface Menu {
   watches: boolean | null
   /** null: it may talk. */
   quiet: 'hour' | 'today' | null
-  /** There is a newer version of the app. */
-  newer: boolean
 }
 
 /** What menu.rs knows to do. */
 export type Choice =
-  | 'talk_to_own' | 'talk_to_guest' | 'home' | 'diary' | 'call' | 'dismiss' | 'rest' | 'watch' | 'hide' | 'update' | 'quit'
+  | 'talk_to_own' | 'talk_to_guest' | 'home' | 'diary' | 'call' | 'dismiss' | 'rest' | 'watch' | 'hide' | 'quit'
   | `roams_${Menu['roams']}` | 'quiet_hour' | 'quiet_today' | 'may_talk'
 
 /** Which windows the own mascot may look at. See watch.rs. */

@@ -4,13 +4,13 @@ import { Button, Card, Link, Problem, Row, Rows, Tabs, useEscape } from './ui.ts
 
 /** `part`: how much of the newer version is here, from 0 to 1. */
 export const Getting = ({ part }: { part: number }) => (
-  <div role="progressbar" aria-label="新しいバージョンを受け取っています" aria-valuenow={Math.floor(part * 100)} className="h-2.5 overflow-hidden rounded-full bg-line">
+  <div role="progressbar" aria-label="更新を受け取っています" aria-valuenow={Math.floor(part * 100)} className="h-2.5 overflow-hidden rounded-full bg-line">
     <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${part * 100}%` }} />
   </div>
 )
 
 /** `next`: the newer version. */
-export const canChangeTo = (next: string) => `新しいバージョン(v${next})に更新できます`
+export const canChangeTo = (next: string) => `v${next} に更新できます`
 
 /** What is new in it, in the browser. */
 export function ReleaseNotes() {
@@ -66,7 +66,7 @@ export function Outdated({ update }: { update: Update | null }) {
     if (mayLook) void run(host.lookForUpdate)
   }, [mayLook])
   if (update?.next) return <Newer update={update} />
-  return <p className="text-center text-sub">{busy ? '新しいバージョンを探しています…' : 'リリースページから、新しいバージョンを入れてください。'}</p>
+  return <p className="text-center text-sub">{busy ? '更新を探しています…' : 'リリースページから更新できます。'}</p>
 }
 
 export function About({ update, licenses }: { update: Update | null; licenses: () => void }) {
@@ -79,7 +79,7 @@ export function About({ update, licenses }: { update: Update | null; licenses: (
       <Rows>
         {update && (
           <div className="space-y-3">
-            <Row title={`anone ${update.version}`} hint={isNewest && !update.next ? '最新のバージョンです' : undefined}>
+            <Row title={`anone ${update.version}`} hint={isNewest && !update.next ? '最新です' : undefined}>
               {update.possible && !update.next && (
                 <Button disabled={busy} onClick={async () => setNewest(await run(host.lookForUpdate))}>
                   更新を確認
