@@ -1,0 +1,157 @@
+# Builds the app for all systems, signs what the app updates itself with, and publishes it all as the release of the version in
+# tauri.conf.json. Someone starts it by hand, on main. See docs/release.md.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 公開する（外すと、作って署名するところまで）
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency: release
+
+jobs:
+  # Before an hour of building, whatever would stop it at the end.
+  ready:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
+    outputs: { version: '${{ steps.version.outputs.version }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          version=$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::main から動かしてください"; exit 1; }
+          [ -s "docs/releases/$version.md" ] || { echo "::error::docs/releases/$version.md がありません"; exit 1; }
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+            echo "::error::v$version はもう出ています。版を上げてください"; exit 1
+          fi
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+          [ "$passed" -gt 0 ] || { echo "::error::このコミットの自動テストが、まだ通っていません"; exit 1; }
+
+  mac:
+    needs: ready
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm ambit
+      - run: scripts/mac/build.sh
+      - name: It starts
+        run: |
+          ANONE_PROFILE=try target/mac/anone.app/Contents/MacOS/anone-desktop & app=$!
+          sleep 20; screencapture -x mac.png || true; kill "$app"
+      # As a file of its own: what is uploaded loses which files can be run.
+      - run: COPYFILE_DISABLE=1 tar -czf target/mac/anone.app.tar.gz -C target/mac anone.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-mac
+          path: |
+            target/mac/anone-mac.dmg
+            target/mac/anone.app.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with: { name: screen-mac, path: mac.png, if-no-files-found: ignore }
+
+  linux:
+    needs: ready
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/ambit.mjs
+      - run: scripts/linux/build.sh
+      - name: It starts
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb imagemagick
+          Xvfb :9 -screen 0 1100x800x24 &
+          sleep 2
+          DISPLAY=:9 APPIMAGE_EXTRACT_AND_RUN=1 target/linux/anone-linux.AppImage & app=$!
+          sleep 30; DISPLAY=:9 import -window root linux.png; kill "$app"
+      - uses: actions/upload-artifact@v4
+        with: { name: app-linux, path: target/linux, compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: screen-linux, path: linux.png }
+
+  windows:
+    needs: ready
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis cmake libclang-dev
+      - run: rustup target add x86_64-pc-windows-gnu
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm ambit
+      - run: scripts/windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: app-windows, path: target/windows, compression-level: 0, if-no-files-found: error }
+
+  # The only one that is built on another system than its own.
+  windows-starts:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: app-windows }
+      - shell: pwsh
+        run: |
+          Start-Process .\anone-windows-setup.exe -ArgumentList /S -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\anone", "$env:ProgramFiles\anone" -Filter anone-desktop.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          $app = Start-Process $exe.FullName -PassThru
+          Start-Sleep 30
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          $picture.Save("$pwd\windows.png")
+          if ($app.HasExited) { throw "the app has ended with $($app.ExitCode)" }
+          Stop-Process $app.Id
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screen-windows, path: windows.png, if-no-files-found: ignore }
+
+  # The keys are in the environment "release", which only main can use. No other job gets to see them.
+  publish:
+    needs: [ready, mac, linux, windows-starts]
+    runs-on: macos-latest
+    environment: release
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: { pattern: app-*, path: apps-built, merge-multiple: true }
+      - run: tar -xzf apps-built/anone.app.tar.gz -C apps-built
+      - name: Sign
+        env:
+          VERSION: ${{ needs.ready.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::更新用の鍵が、environment の release に登録されていません"; exit 1; }
+          node scripts/release.mjs apps-built apps-built/anone-mac.dmg apps-built/anone-windows-setup.exe apps-built/anone-linux.AppImage \
+            apps-built/anone-linux.deb "$(head -n 1 "docs/releases/$VERSION.md")"
+      - uses: actions/upload-artifact@v4
+        with: { name: release-files, path: target/release-files, compression-level: 0 }
+      # A draft until all of it is there. An app that looked in between would not find its file.
+      - if: inputs.publish
+        env:
+          VERSION: ${{ needs.ready.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cat "docs/releases/$VERSION.md"; echo; cat docs/releases/always.md) > notes.md
+          gh release create "v$VERSION" target/release-files/* --draft --target "$GITHUB_SHA" --title "anone $VERSION" --notes-file notes.md
+          gh release edit "v$VERSION" --draft=false --latest
