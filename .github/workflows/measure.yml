@@ -1,5 +1,4 @@
-# Only on this branch: how much of the processor the published app and the new one take with the home open, and a try of the
-# script that signs, with a key that is thrown away.
+# Only on this branch: how much of the processor the published app and the new one take with the home open.
 name: Measure
 on: { push: { branches: [build/mac-0.1.1], paths: [.github/workflows/measure.yml] } }
 permissions: { contents: read, actions: read }
@@ -11,6 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - env: { GH_TOKEN: '${{ github.token }}' }
         run: |
+          brew install -q cliclick >/dev/null
           mkdir old new out
           curl -fsSL https://github.com/tetra-mix/anone/releases/download/v0.1.0/anone-mac.app.tar.gz | tar -xzf - -C old
           gh run download 53303481426 -R tetra-mix/anone -n mac -D dl && tar -xzf dl/anone.app.tar.gz -C new
@@ -21,7 +21,7 @@ jobs:
           print(json.dumps(dict(mascotId=str(uuid.uuid4()),look=json.load(open('try/look.json')),name='ミモ',person='テスト',movedIn=True)))" > "$data/newborn-m$round$v.json"
             ANONE_PROFILE=m$round$v $v/anone.app/Contents/MacOS/anone-desktop 2>/dev/null & p=$!
             sleep 15
-            osascript -e 'tell application "System Events" to tell process "anone-desktop"' -e 'click menu bar item 1 of menu bar 2' -e 'delay 1' -e 'click menu item 1 of menu 1 of menu bar item 1 of menu bar 2' -e 'end tell' || true
+            cliclick m:700,300 w:300 c:792,16 w:1200 kp:arrow-down w:300 kp:return
             sleep 12
             echo "== $v $round"
             screencapture -x out/$v$round.png || true
@@ -31,27 +31,3 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: measure, path: out }
-  sign:
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { ref: ffb4f721b29a8165282f4e694b786884f77201fc, path: repo }
-      - uses: pnpm/action-setup@v4
-        with: { package_json_file: repo/package.json }
-      - env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          set -euo pipefail
-          gh run download 53303481426 -R tetra-mix/anone -n mac -D try
-          gh run download 53303984371 -R tetra-mix/anone -n linux -D try
-          echo pretend > try/anone-windows-setup.exe
-          sed -i '' "s/^same anone-windows-setup.exe .*/same anone-windows-setup.exe $(shasum -a 256 try/anone-windows-setup.exe | cut -d' ' -f1)/" try/sign.sh
-          cd repo && pnpm install --frozen-lockfile
-          pnpm --filter @anone/desktop exec tauri signer generate --ci -p secret -w "$RUNNER_TEMP/k" > /dev/null
-          KEY=$(cat "$RUNNER_TEMP/k.pub") node -e "const f='apps/desktop/src-tauri/tauri.conf.json',fs=require('fs');const c=JSON.parse(fs.readFileSync(f));c.plugins.updater.pubkey=process.env.KEY.trim();fs.writeFileSync(f,JSON.stringify(c))"
-          cd ..
-          echo secret | ANONE="$PWD/repo" TAURI_SIGNING_PRIVATE_KEY_PATH="$RUNNER_TEMP/k" bash try/sign.sh
-          ls -la repo/target/release-files
-          cut -c1-160 repo/target/release-files/latest.json
-          cat "$HOME/Library/Application Support/dev.tetra-mix.anone/profile"
