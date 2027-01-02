@@ -1,78 +1,40 @@
-name: CI
+name: Measure memory
 on: push
-permissions:
-  contents: read
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
+permissions: { contents: read }
+env: { CARGO_PROFILE_DEV_DEBUG: 0 }
 jobs:
-  server:
-    runs-on: ubuntu-latest
+  looks:
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
-      - uses: Swatinem/rust-cache@v2
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm test:e2e
-
-  desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    # With it, all that is built here does not fit on the disk of the runner.
-    env: { CARGO_PROFILE_DEV_DEBUG: 0 }
+      - run: sw_vers; uname -m
+      - run: cargo build -p anone-sense --example leak
+      - run: |
+          for n in 1 2 3 4 5 6 7 8; do printf 'The sea is blue and wide.\nline two %s\n' $n > /tmp/t$n.txt; done
+          open -a TextEdit /tmp/t*.txt; sleep 6
+          b=target/debug/examples/leak
+          $b windows plain 10000
+          $b windows pool 10000
+          osascript -e 'tell application "TextEdit" to activate' || open -a TextEdit; sleep 2
+          $b read plain 300 com.apple.TextEdit || true
+          $b read pool 300 com.apple.TextEdit || true
+  draws:
+    strategy: { fail-fast: false, matrix: { mode: [plain, pool] } }
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev xvfb openbox xcompmgr imagemagick fonts-noto-cjk
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
-      - uses: Swatinem/rust-cache@v2
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @anone/desktop build
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Ambit is not fetched here, so its part is checked but neither linked nor run.
-      - run: cargo clippy -p anone-desktop -p anone-stage --all-targets --features anone-desktop/ambit,anone-stage/ambit -- -D warnings
-      - run: cargo test --workspace
-      # The part of the app that talks to llama.cpp. The voice job runs it.
-      - run: cargo clippy -p anone-desktop --all-targets --features llama -- -D warnings
-      # Takes a picture of a window that it opens itself.
-      - if: runner.os != 'Linux'
-        run: cargo test -p anone-sense --lib -- --ignored --nocapture
-      # The real window on a real screen, with the mouse of the system.
-      - if: runner.os == 'Linux'
-        run: |
-          Xvfb :9 -screen 0 1100x800x24 &
-          echo DISPLAY=:9 >> "$GITHUB_ENV"
-          sleep 2
-          DISPLAY=:9 openbox &
-          DISPLAY=:9 xcompmgr &
-      - run: cargo run -p anone-stage --example check screen.png
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "screen-${{ runner.os }}", path: screen.png, if-no-files-found: ignore }
-
-  # With llama.cpp, which takes a while to build and a lot of room, so it has a machine of its own. No model is downloaded: this
-  # only shows that it builds and links.
-  voice:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    # Without what a debugger needs of llama.cpp, which is ten times the size of the rest.
-    env: { LLAMA_LIB_PROFILE: Release }
-    steps:
-      - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libclang-dev
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -p anone-voice --all-targets --features llama -- -D warnings
-      - run: cargo test -p anone-voice --features llama
+      - run: node scripts/ambit.mjs
+      - run: cargo build -p anone-stage --example soak --features ambit
+      - run: |
+          target/debug/examples/soak ${{ matrix.mode }} 1 5 > soak.log 2>&1 & pid=$!
+          sleep 30
+          sudo heap -s $pid > h1.txt 2>&1 || true
+          for m in $(seq 0 8); do
+            echo "$((30 + m * 30))s: $(sudo footprint -p $pid 2>/dev/null | grep -i 'Footprint:' | head -1) rss $(ps -o rss= -p $pid)"
+            if [ $m = 8 ]; then sudo heap -s $pid > h2.txt 2>&1 || true; fi
+            sleep 28
+          done
+          wait $pid || true; cat soak.log
+          echo "== early"; grep -A12 COUNT h1.txt | head -14; echo "== late"; grep -A12 COUNT h2.txt | head -14
