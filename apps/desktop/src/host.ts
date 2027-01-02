@@ -222,6 +222,7 @@ export const host = {
   removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
   manners: () => invoke<Manner[]>('manners'),
   setManner: (manner: Manner['id']) => invoke<void>('set_manner', { manner }),
+  chattiness: () => invoke<Chattiness>('chattiness'),
   setChattiness: (chattiness: Chattiness) => invoke<void>('set_chattiness', { chattiness }),
   isSharingExplained: () => invoke<boolean>('is_sharing_explained'),
   hasExplainedSharing: () => invoke<void>('has_explained_sharing'),

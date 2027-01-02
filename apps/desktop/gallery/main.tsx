@@ -12,6 +12,7 @@ import { House, Rejected, Remembers } from '../src/HomeView.tsx'
 import { Offers, Readers } from '../src/offers.tsx'
 import { useInvite } from '../src/friends.tsx'
 import type { Menu, Snapshot, Wardrobe } from '../src/host.ts'
+import { Chattinesses } from '../src/Chattinesses.tsx'
 import { Manners } from '../src/Manners.tsx'
 import { MenuBubble } from '../src/MenuView.tsx'
 import type { Scene } from '../src/setup/director.ts'
@@ -205,6 +206,11 @@ function Gallery() {
           <Window title="話し方を選ぶ" height={560}>
             <Page>
               <Manners name={state.me.mascotName} />
+            </Page>
+          </Window>
+          <Window title="話しかける頻度を選ぶ" height={290}>
+            <Page>
+              <Chattinesses name={state.me.mascotName} />
             </Page>
           </Window>
           <Window title="はじめての友達ができたとき" height={200}>
