@@ -1,13 +1,8 @@
+# A try with a key that is thrown away; it publishes nothing.
 # Builds the app for all systems, signs what the app updates itself with, and publishes it all as the release of the version in
 # tauri.conf.json. Someone starts it by hand, on main. See docs/release.md.
 name: Release
-on:
-  workflow_dispatch:
-    inputs:
-      publish:
-        description: 公開する（外すと、作って署名するところまで）
-        type: boolean
-        default: true
+on: { push: { branches: [build/mac-0.1.1], paths: [.github/workflows/release.yml] } }
 permissions:
   contents: read
 concurrency: release
@@ -25,13 +20,12 @@ jobs:
         run: |
           version=$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::main から動かしてください"; exit 1; }
           [ -s "docs/releases/$version.md" ] || { echo "::error::docs/releases/$version.md がありません"; exit 1; }
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
-            echo "::error::v$version はもう出ています。版を上げてください"; exit 1
+            echo out
           fi
           passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
-          [ "$passed" -gt 0 ] || { echo "::error::このコミットの自動テストが、まだ通っていません"; exit 1; }
+          echo "$passed"
 
   mac:
     needs: ready
@@ -124,8 +118,7 @@ jobs:
   publish:
     needs: [ready, mac, linux, windows-starts]
     runs-on: macos-latest
-    environment: release
-    permissions: { contents: write }
+    permissions: { contents: read }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -138,16 +131,18 @@ jobs:
       - name: Sign
         env:
           VERSION: ${{ needs.ready.outputs.version }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: pretend
         run: |
+          pnpm --filter @anone/desktop exec tauri signer generate --ci -p pretend -w "$RUNNER_TEMP/k" > /dev/null
+          KEY=$(cat "$RUNNER_TEMP/k.pub") node -e "const f='apps/desktop/src-tauri/tauri.conf.json',fs=require('fs');const c=JSON.parse(fs.readFileSync(f));c.plugins.updater.pubkey=process.env.KEY.trim();fs.writeFileSync(f,JSON.stringify(c))"
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/k")"
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::更新用の鍵が、environment の release に登録されていません"; exit 1; }
           node scripts/release.mjs apps-built apps-built/anone-mac.dmg apps-built/anone-windows-setup.exe apps-built/anone-linux.AppImage \
             apps-built/anone-linux.deb "$(head -n 1 "docs/releases/$VERSION.md")"
       - uses: actions/upload-artifact@v4
         with: { name: release-files, path: target/release-files, compression-level: 0 }
       # A draft until all of it is there. An app that looked in between would not find its file.
-      - if: inputs.publish
+      - if: false
         env:
           VERSION: ${{ needs.ready.outputs.version }}
           GH_TOKEN: ${{ github.token }}
