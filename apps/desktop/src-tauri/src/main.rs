@@ -11,7 +11,6 @@ mod keep;
 mod log;
 mod manner;
 mod menu;
-mod network;
 mod newborn;
 mod outings;
 #[cfg(target_os = "linux")]
@@ -100,8 +99,6 @@ pub struct Snapshot {
     drawn_simply: bool,
     /// Whatever the own mascot hears and says stays on this PC.
     own_head: bool,
-    /// Friends do not learn the address of this PC.
-    relay_only: bool,
     /// The own mascot visits friends when it feels like it.
     goes_by_itself: bool,
     newborn: Option<newborn::Newborn>,
@@ -138,14 +135,13 @@ impl App {
 
     pub fn snapshot(&self, handle: &AppHandle) -> Snapshot {
         let drawn_simply = self.drawn_simply.load(Ordering::Relaxed);
-        let (relay_only, goes_by_itself) = (network::relay_only(handle), outings::by_itself(handle));
+        let goes_by_itself = outings::by_itself(handle);
         match &*self.session.lock().unwrap() {
             Some(session) => Snapshot {
                 signed_in: true,
                 saved: session.saved,
                 alone: session.alone,
                 own_head: session.head.is_some(),
-                relay_only,
                 goes_by_itself,
                 drawn_simply,
                 view: session.engine.view().borrow().clone(),
@@ -154,7 +150,7 @@ impl App {
             None => {
                 let newborn = self.newborn.lock().unwrap().clone();
                 let unreadable = self.unreadable.load(Ordering::Relaxed);
-                Snapshot { newborn, unreadable, drawn_simply, relay_only, goes_by_itself, ..Snapshot::default() }
+                Snapshot { newborn, unreadable, drawn_simply, goes_by_itself, ..Snapshot::default() }
             }
         }
     }
@@ -229,7 +225,6 @@ impl App {
     fn begin_with(&self, handle: &AppHandle, api: Api, mascot: Uuid, kind: Kind) {
         let Kind { has_own_head, saved, alone } = kind;
         windows::set_in_dock(handle, false);
-        api.use_relay_only(network::relay_only(handle));
         let engine = Arc::new(Engine::start(api, stage::WindowStage::new(handle.clone())));
         let mut view = engine.view();
         *self.session.lock().unwrap() = Some(Session { mascot, head: None, engine: engine.clone(), saved, alone });

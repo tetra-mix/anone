@@ -29,8 +29,6 @@ export interface Snapshot {
   drawnSimply: boolean
   /** What the own mascot hears and says stays on this PC. */
   ownHead: boolean
-  /** Friends do not learn the address of this PC. */
-  relayOnly: boolean
   /** The own mascot visits friends when it feels like it. */
   goesByItself: boolean
   /** The mascot that is being made. */
@@ -230,7 +228,6 @@ export const host = {
   /** Sends the mascot to a friend. Before it has moved in, it goes right after that. */
   visit: (friend: string) => invoke<void>('visit', { friend }),
   askToRead: () => invoke<void>('ask_to_read'),
-  setRelayOnly: (on: boolean) => invoke<void>('set_relay_only', { on }),
   watching: () => invoke<Watching>('watching'),
   setWatching: (on: boolean) => invoke<void>('set_watching', { on }),
   allowApp: (id: string, name: string, allowed: boolean) => invoke<void>('allow_app', { id, name, allowed }),

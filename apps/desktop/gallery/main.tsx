@@ -24,7 +24,7 @@ import front from './made/front.png'
 import toLeft from './made/to-left.png'
 import toRight from './made/to-right.png'
 import wardrobe from './made/wardrobe.json'
-import { aki, coming, diary, gift, going, newborn, snapshot, state, newer, offers, reader, update, visited, watching } from './sample.ts'
+import { aki, coming, diary, gift, going, many, newborn, snapshot, state, newer, offers, reader, update, visited, watching } from './sample.ts'
 import './style.css'
 
 const WALLS = { light: '#ffffff', dark: '#20242c', photo: 'linear-gradient(160deg, #6f9c8c, #c9b48a 60%, #8a5f55)' }
@@ -176,6 +176,9 @@ function Gallery() {
           </Window>
           <Window title="友達" height={650} width={900}>
             <Home snapshot={snapshot} state={{ ...state, visits: [] }} start="friends" />
+          </Window>
+          <Window title="友達が多い" height={650} width={900}>
+            <Home snapshot={snapshot} state={{ ...state, visits: [], friends: many }} start="friends" />
           </Window>
           <Window title="友達（行き先を自分で選ぶ）" height={650} width={900}>
             <Home snapshot={{ ...snapshot, goesByItself: false }} state={{ ...state, visits: [] }} start="friends" />

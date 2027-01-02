@@ -2,7 +2,7 @@
 // to put the mascots on them, and its own things to press below.
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { host, useAction } from './host.ts'
-import { Big, Heading, Middle, Text } from './setup/pieces.tsx'
+import { Big, Heading, Middle, Text, Up } from './setup/pieces.tsx'
 import { SwitchRow } from './Switch.tsx'
 import { Button, Problem, Rows } from './ui.tsx'
 
@@ -89,8 +89,7 @@ export function useInvite() {
   return { invite: given, busy, error, make, renew: () => setInvite(null) }
 }
 
-/** `hides`: whether friends do not learn the address of this PC. */
-export function InviteCode({ invites: { invite, error, make }, hides, copied }: { invites: ReturnType<typeof useInvite>; hides: boolean; copied: () => void }) {
+export function InviteCode({ invites: { invite, error, make }, copied }: { invites: ReturnType<typeof useInvite>; copied: () => void }) {
   useEffect(() => void make(), [])
   const [isCopied, setCopied] = useState(false)
   const field = useRef<HTMLInputElement>(null)
@@ -122,7 +121,7 @@ export function InviteCode({ invites: { invite, error, make }, hides, copied }: 
             <span aria-live="polite">{isCopied ? 'コピーしました' : 'コピー'}</span>
           </Big>
         </div>
-        <Address hides={hides} />
+        <Sudden />
         <div className="mt-3">
           <Problem text={error} />
         </div>
@@ -132,7 +131,7 @@ export function InviteCode({ invites: { invite, error, make }, hides, copied }: 
 }
 
 /** `befriended`: the code was right, and there is a new friend. */
-export function EnterCode({ hides, redeem, befriended }: { hides: boolean; redeem: (code: string) => Promise<void>; befriended: () => void }) {
+export function EnterCode({ redeem, befriended }: { redeem: (code: string) => Promise<void>; befriended: () => void }) {
   const [code, setCode] = useState('')
   const [isDone, setDone] = useState(false)
   const { busy, error, run } = useAction()
@@ -160,13 +159,14 @@ export function EnterCode({ hides, redeem, befriended }: { hides: boolean; redee
             autoComplete="off"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            className="h-13.5 w-105 rounded-[18px] bg-field px-5 text-[17px] font-medium select-text placeholder:text-sub"
+            // The codes of the first release are longer, and there it matters which letters are small.
+            className={`h-13.5 w-65 rounded-[18px] bg-field px-5 text-center font-medium select-text placeholder:text-sub ${code && code.trim().length < 12 ? 'text-[26px] tracking-[0.06em] uppercase' : 'text-[17px]'}`}
           />
           <Big type="submit" className="min-w-37.5" disabled={busy || isDone || !code.trim()}>
             友達になる
           </Big>
         </form>
-        <Address hides={hides} />
+        <Sudden />
         <div className="mt-3">
           <Problem text={error} />
         </div>
@@ -176,14 +176,7 @@ export function EnterCode({ hides, redeem, befriended }: { hides: boolean; redee
 }
 
 /** What one should know before the first friend comes. */
-const Address = ({ hides }: { hides: boolean }) => (
-  <div className="mt-4 w-145 text-left">
-    <Rows>
-      <SwitchRow label="友達にIPアドレスを見せない" hint="中継のサーバーを通してつながります。オフにすると、直接つながることがあります。" on={hides} change={host.setRelayOnly} />
-    </Rows>
-    <p className="mt-2 text-center text-[13px] text-sub">友達の子は、突然遊びに来ます。</p>
-  </div>
-)
+const Sudden = () => <p className="mt-4 text-[13px] text-sub">友達の子は、突然遊びに来ます。</p>
 
 /** A friend's home, as the list shows it. */
 export interface FriendsHome {
@@ -205,25 +198,31 @@ interface HousesProps {
   isOut?: string
   open?: (id: string) => void
   scroller: RefObject<HTMLDivElement | null>
+  /** How far above the lower edge it all ends. The list is as long as there is room, and the rest of it can be scrolled to. */
+  bottom: number
   more?: React.ReactNode
 }
 
-export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, more }: HousesProps) {
+export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, bottom, more }: HousesProps) {
   const { busy, error, code, run } = useAction()
   const whoDecides = byItself ? '行き先を、あなたが選ぶこともできます。' : '行き先は、あなたが決めます。'
   const note = byItself === null ? '' : (isOut ?? whoDecides)
   return (
     <>
-      <Middle top={194}>
-        <Heading size={36}>{byItself === false ? 'どこへ遊びに行く？' : '友達のおうち'}</Heading>
-        <div className="mt-4 w-150 text-left">
-          {byItself !== null && (
-            <Rows>
-              <SwitchRow label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
-            </Rows>
-          )}
-        </div>
-        <div ref={scroller} className="mt-3 max-h-54 w-150 overflow-y-auto rounded-[20px] text-left">
+      <div className="absolute inset-x-15 flex flex-col items-center text-center" style={{ top: 194, bottom }}>
+        <Up>
+          <Heading size={36}>{byItself === false ? 'どこへ遊びに行く？' : '友達のおうち'}</Heading>
+        </Up>
+        <Up i={1}>
+          <div className="mt-4 w-150 text-left">
+            {byItself !== null && (
+              <Rows>
+                <SwitchRow label="自分で遊びに行く" hint="気が向いたら、行き先を決めて出かけます。" on={byItself} change={host.setGoesByItself} />
+              </Rows>
+            )}
+          </div>
+        </Up>
+        <div ref={scroller} className="setup-up mt-3 min-h-0 w-150 overflow-y-auto rounded-[20px] text-left" style={{ '--i': 2 } as React.CSSProperties}>
           <Rows>
             {homes.map(({ id, person, mascot, now }) => {
               const goes = canGo(id)
@@ -252,13 +251,17 @@ export function Houses({ homes, byItself, canGo, go, isOut, open, scroller, more
             })}
           </Rows>
         </div>
-        <p className="mt-3 text-sub">{note}</p>
+        <Up i={3}>
+          <div className={`mt-3 flex w-150 items-center gap-4 ${more ? 'justify-between' : 'justify-center'}`}>
+            <p className="text-sub">{note}</p>
+            {more}
+          </div>
+        </Up>
         <div className="mt-2">
           {/* Why, it is not told either. */}
           <Problem text={code === 'UNAVAILABLE' ? 'いまは遊びに行けません。あとでもう一度どうぞ' : error} />
         </div>
-        {more}
-      </Middle>
+      </div>
     </>
   )
 }

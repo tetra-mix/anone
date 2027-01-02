@@ -49,6 +49,10 @@ export const going: Visit = {
   bond: null,
 }
 
+const NAMES = ['アキ', 'レン', 'ユウ', 'ソラ', 'ミオ', 'ハル', 'ナギ', 'リク', 'サキ', 'トワ', 'ヒナ', 'カイ']
+/** More than fit on the page. */
+export const many = NAMES.map((name, i) => ({ ...aki, userId: id(100 + i), mascotId: id(200 + i), name, mascotName: `${name}の子` }))
+
 export const state: State = {
   protocol: 1,
   revision: 1,
@@ -76,7 +80,6 @@ export const snapshot: Snapshot = {
   unreadable: false,
   drawnSimply: false,
   ownHead: true,
-  relayOnly: true,
   goesByItself: true,
   newborn: null,
   online: true,
